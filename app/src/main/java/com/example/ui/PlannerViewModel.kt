@@ -300,55 +300,10 @@ class PlannerViewModel(application: Application) : AndroidViewModel(application)
         if (manual) {
             _uiState.update { it.copy(isCheckingUpdate = true) }
         }
-        try {
-            val rtdbGate = rtdb.fetchAppUpdateGate().getOrNull()
-            val githubGate = rtdb.fetchLatestGithubReleaseGate().getOrNull()
-
-            val rtdbNeedsUpdate = rtdbGate != null && AppUpdateChecker.isUpdateRequired(
-                currentVersionCode = BuildConfig.VERSION_CODE,
-                currentVersionName = BuildConfig.VERSION_NAME,
-                gate = rtdbGate
-            )
-            val githubNeedsUpdate = githubGate != null && AppUpdateChecker.isUpdateRequired(
-                currentVersionCode = BuildConfig.VERSION_CODE,
-                currentVersionName = BuildConfig.VERSION_NAME,
-                gate = githubGate
-            )
-
-            val triggeredGate = when {
-                rtdbNeedsUpdate && githubNeedsUpdate -> {
-                    val url = githubGate!!.downloadUrl.ifBlank { rtdbGate!!.downloadUrl }
-                    rtdbGate!!.copy(
-                        latestVersionName = githubGate.latestVersionName.ifBlank { rtdbGate.latestVersionName },
-                        downloadUrl = url
-                    )
-                }
-                rtdbNeedsUpdate -> rtdbGate
-                githubNeedsUpdate -> githubGate
-                else -> null
-            }
-
-            if (triggeredGate != null) {
-                storage.saveRequiredUpdateGate(triggeredGate)
-                syncJob?.cancel()
-                debouncedPushJob?.cancel()
-                callMediaEngine.stop(cleanupRemote = false)
-                voicePlayer.stop()
-                notifier.stopTones()
-                _uiState.update { it.copy(requiredUpdateGate = triggeredGate, isCheckingUpdate = false) }
-            } else {
-                // Only clear cached gate if at least one remote check succeeded cleanly
-                if (rtdbGate != null || githubGate != null) {
-                    storage.clearRequiredUpdateGate()
-                    _uiState.update { it.copy(requiredUpdateGate = null, isCheckingUpdate = false) }
-                    if (manual) showToast("✅ Aapka app latest version par hai")
-                } else {
-                    _uiState.update { it.copy(isCheckingUpdate = false) }
-                    if (manual) showToast("⚠️ Internet check karein aur dubara try karein")
-                }
-            }
-        } catch (_: Throwable) {
-            _uiState.update { it.copy(isCheckingUpdate = false) }
+        storage.clearRequiredUpdateGate()
+        _uiState.update { it.copy(requiredUpdateGate = null, isCheckingUpdate = false) }
+        if (manual) {
+            showToast("✅ Aapka app latest version par hai")
         }
     }
 

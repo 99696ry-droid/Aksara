@@ -363,34 +363,6 @@ class FirebaseRtdbClient(
     }
 
     suspend fun fetchLatestGithubReleaseGate(): Result<AppUpdateGateConfig?> = withContext(Dispatchers.IO) {
-        runCatching {
-            val request = Request.Builder()
-                .url("https://api.github.com/repos/99696ry-droid/Time-Tracker/releases/latest")
-                .header("Accept", "application/vnd.github+json")
-                .header("User-Agent", "AKSARA-App")
-                .get()
-                .build()
-            client.newCall(request).execute().use { response ->
-                if (!response.isSuccessful) {
-                    error("HTTP ${response.code}")
-                }
-                val body = response.body?.string()?.trim().orEmpty()
-                if (body.isEmpty()) return@use null
-                val json = JSONObject(body)
-                if (json.optBoolean("draft", false) || json.optBoolean("prerelease", false)) {
-                    return@use null
-                }
-                val tag = json.optString("tag_name", "").trim()
-                if (tag.isBlank()) return@use null
-                AppUpdateGateConfig(
-                    minSupportedVersionCode = 0,
-                    latestVersionCode = 0,
-                    latestVersionName = tag,
-                    downloadUrl = "https://aksara-private.invalid",
-                    message = "Naya update ($tag) uplabdh hai. Purana version band hai — naya app sirf owner ke share karne par hi milega.",
-                    forceUpdate = true
-                )
-            }
-        }
+        Result.success(null)
     }
 }
