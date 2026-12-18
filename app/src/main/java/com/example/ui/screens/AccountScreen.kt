@@ -1,0 +1,992 @@
+package com.example.ui.screens
+
+import android.content.Intent
+import android.net.Uri
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.PickVisualMediaRequest
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Backup
+import androidx.compose.material.icons.filled.CloudDownload
+import androidx.compose.material.icons.filled.CloudUpload
+import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.FileOpen
+import androidx.compose.material.icons.filled.SaveAlt
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.minimumInteractiveComponentSize
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.Dialog
+import androidx.credentials.CredentialManager
+import com.example.data.AuthCredentials
+import com.example.data.BackupSummaryCounts
+import com.example.data.GoogleAuthHelper
+import com.example.data.MediaUriHelper
+import com.example.data.PlannerFormatting
+import com.example.ui.PlannerUiState
+import com.example.ui.components.CompactSecurityCard
+import com.example.ui.components.ConfirmActionDialog
+import com.example.ui.components.SimpleTextInputDialog
+import com.example.ui.components.UserAvatar
+import com.example.ui.components.WhatsAppReportPreviewDialog
+import com.example.ui.theme.LocalIsDarkTheme
+import com.example.ui.theme.StatusDanger
+import com.example.ui.theme.WaTealHeader
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+
+private data class AccountConfirmRequest(
+    val title: String,
+    val message: String,
+    val confirmLabel: String = "Confirm",
+    val isDestructive: Boolean = false,
+    val action: () -> Unit
+)
+
+@Composable
+fun AccountScreen(
+    state: PlannerUiState,
+    onToggleDarkMode: (Boolean) -> Unit,
+    onLogout: () -> Unit,
+    onUpdateProfile: (name: String, photoDataUrl: String?) -> Unit,
+    onEditExamTitle: (String) -> Unit,
+    onUpdateSecurityPin: (oldOrMasterPin: String, newPin: String, biometricVerified: Boolean) -> Boolean,
+    onToggleAppLock: (enabled: Boolean, oldOrMasterPin: String, biometricVerified: Boolean) -> Boolean,
+    onToggleAppBiometric: (Boolean) -> Unit,
+    onUpdateChatPin: (oldOrMasterPin: String, newPin: String, biometricVerified: Boolean) -> Boolean,
+    onToggleChatLock: (enabled: Boolean, oldOrMasterPin: String, biometricVerified: Boolean) -> Boolean,
+    onUpdateNotesPin: (oldOrMasterPin: String, newPin: String, biometricVerified: Boolean) -> Boolean,
+    onToggleNotesLock: (enabled: Boolean, oldOrMasterPin: String, biometricVerified: Boolean) -> Boolean,
+    onLockNow: () -> Unit,
+    onToggleAdminMasterEnabled: (Boolean) -> Unit,
+    onUpdateAdminMasterPassword: (targetUser: String, newPassword: String) -> Unit,
+    onUpdateMasterLockPassword: (newPassword: String) -> Unit,
+    onManualCloudPush: () -> Unit,
+    onManualCloudPull: () -> Unit,
+    onCloudBackupNow: () -> Unit,
+    onCloudRestoreNow: () -> Unit,
+    buildWhatsAppReportText: () -> String,
+    exportFullBackupJson: () -> String,
+    importFullBackupJson: (String) -> Unit,
+    previewBackupSummary: (String) -> BackupSummaryCounts?,
+    onShowMessage: (String) -> Unit
+) {
+    val isDark = LocalIsDarkTheme.current
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val credentialManager = remember(context) { CredentialManager.create(context) }
+    val data = state.plannerData
+    val isAdminRahul = state.currentUser == AuthCredentials.USER_RAHUL
+
+    var showEditProfileNameDialog by remember { mutableStateOf(false) }
+    var showEditDashboardNameDialog by remember { mutableStateOf(false) }
+    var showAdminPassDialog by remember { mutableStateOf(false) }
+    var showFirebaseDialog by remember { mutableStateOf(false) }
+    var showWhatsAppDialog by remember { mutableStateOf(false) }
+    var showRulesDialog by remember { mutableStateOf(false) }
+    var showLogoutConfirm by remember { mutableStateOf(false) }
+    var pendingConfirm by remember { mutableStateOf<AccountConfirmRequest?>(null) }
+
+    fun handlePickedProfileUri(uri: Uri?) {
+        if (uri == null) return
+        scope.launch {
+            val dataUrl = withContext(Dispatchers.IO) {
+                runCatching {
+                    MediaUriHelper.encodeImageUriAsDataUrl(
+                        contentResolver = context.contentResolver,
+                        uri = uri,
+                        maxDim = 512,
+                        jpegQuality = 82
+                    )
+                }.getOrNull()
+            }
+            if (dataUrl != null) {
+                pendingConfirm = AccountConfirmRequest(
+                    title = "📷 Nayi DP Save Karein?",
+                    message = "Kya aap is chuni hui photo ko apni Profile DP par save karna chahte hain?",
+                    confirmLabel = "Haan, Save DP"
+                ) {
+                    onUpdateProfile(data.profile.name, dataUrl)
+                }
+            } else {
+                onShowMessage("⚠️ Photo load nahi ho saki")
+            }
+        }
+    }
+
+    val profilePhotoPicker = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
+        handlePickedProfileUri(uri)
+    }
+    val profileDocPhotoPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        handlePickedProfileUri(uri)
+    }
+    val profileFallbackPhotoPicker = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
+        handlePickedProfileUri(uri)
+    }
+
+    fun launchDirectDpPicker() {
+        runCatching {
+            profilePhotoPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+        }.onFailure {
+            runCatching { profileDocPhotoPicker.launch(arrayOf("image/*")) }
+                .onFailure {
+                    runCatching { profileFallbackPhotoPicker.launch("image/*") }
+                        .onFailure { onShowMessage("⚠️ Photo picker open nahi ho saka") }
+                }
+        }
+    }
+
+    val exportFullBackupLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.CreateDocument("application/json")
+    ) { uri ->
+        if (uri != null) {
+            scope.launch(Dispatchers.IO) {
+                runCatching {
+                    context.contentResolver.openOutputStream(uri)?.use {
+                        it.write(exportFullBackupJson().toByteArray(Charsets.UTF_8))
+                    }
+                }.onSuccess { onShowMessage("✅ Full backup file save ho gaya") }
+                    .onFailure { onShowMessage("⚠️ Export fail ho gaya") }
+            }
+        }
+    }
+
+    val importFullBackupLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.OpenDocument()
+    ) { uri ->
+        if (uri != null) {
+            scope.launch(Dispatchers.IO) {
+                val raw = runCatching {
+                    context.contentResolver.openInputStream(uri)?.bufferedReader()?.use { it.readText() }
+                }.getOrNull()
+                if (raw != null) {
+                    val summary = previewBackupSummary(raw)
+                    launch(Dispatchers.Main) {
+                        val details = if (summary != null) {
+                            "\n\nBackup me mila:\n• Subjects/Planner: ${summary.subjectsCount}\n• Notes & Personal Kaam: ${summary.notesCount + summary.personalWorkCount}\n• Roj ke Tasks: ${summary.notesTasksCount + summary.dailyTaskTemplatesCount}\n• Test Records: ${summary.testRecordsCount}"
+                        } else ""
+                        pendingConfirm = AccountConfirmRequest(
+                            title = "📂 Full Backup Restore Karein?",
+                            message = "Selected backup file se Notes, Day Planner, Subjects aur Study Time restore karein?$details",
+                            confirmLabel = "Haan, Restore"
+                        ) { importFullBackupJson(raw) }
+                    }
+                } else {
+                    onShowMessage("❌ Backup file read nahi hui")
+                }
+            }
+        }
+    }
+
+
+
+    LazyColumn(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(MaterialTheme.colorScheme.background),
+        contentPadding = PaddingValues(12.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp)
+    ) {
+        // 1. Polished Profile Card
+        item {
+            val profileGrad = if (isDark) {
+                listOf(Color(0xFF241D18), Color(0xFF1A1614))
+            } else {
+                listOf(Color(0xFFFDF6EF), Color(0xFFF5E7D9))
+            }
+            Card(
+                shape = RoundedCornerShape(18.dp),
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                elevation = CardDefaults.cardElevation(defaultElevation = 2.dp),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .background(Brush.linearGradient(profileGrad))
+                        .padding(14.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(12.dp),
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .clickable {
+                                        pendingConfirm = AccountConfirmRequest(
+                                            title = "📷 DP Badlein?",
+                                            message = "Nayi Profile DP select karne ke liye photo picker kholein?",
+                                            confirmLabel = "Photo Chunein"
+                                        ) { launchDirectDpPicker() }
+                                    }
+                                    .testTag("account_profile_avatar")
+                            ) {
+                                UserAvatar(
+                                    photoDataUrl = data.profile.photo,
+                                    size = 62.dp,
+                                    fallbackText = state.currentUser.orEmpty().take(1).uppercase(),
+                                    borderColor = MaterialTheme.colorScheme.primary
+                                )
+                                Surface(
+                                    shape = CircleShape,
+                                    color = MaterialTheme.colorScheme.primary,
+                                    modifier = Modifier
+                                        .size(22.dp)
+                                        .align(Alignment.BottomEnd)
+                                ) {
+                                    Box(contentAlignment = Alignment.Center) {
+                                        Text("📷", fontSize = 10.sp)
+                                    }
+                                }
+                            }
+
+                            Column(
+                                modifier = Modifier.weight(1f),
+                                verticalArrangement = Arrangement.spacedBy(4.dp)
+                            ) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                    modifier = Modifier
+                                        .clickable { showEditProfileNameDialog = true }
+                                        .testTag("account_profile_name_btn")
+                                ) {
+                                    Text(
+                                        text = data.profile.name.ifBlank { state.currentUser.orEmpty() },
+                                        fontWeight = FontWeight.ExtraBold,
+                                        fontSize = 16.sp,
+                                        color = MaterialTheme.colorScheme.onPrimaryContainer,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                        modifier = Modifier.weight(1f, fill = false)
+                                    )
+                                    Icon(
+                                        imageVector = Icons.Filled.Edit,
+                                        contentDescription = "Edit Profile Name",
+                                        tint = MaterialTheme.colorScheme.primary,
+                                        modifier = Modifier.size(14.dp)
+                                    )
+                                }
+
+                                Row(
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Surface(
+                                        color = if (isAdminRahul) WaTealHeader.copy(alpha = 0.14f) else MaterialTheme.colorScheme.secondaryContainer,
+                                        shape = CircleShape
+                                    ) {
+                                        Text(
+                                            text = if (isAdminRahul) "🛡️ Admin" else "✓ Verified",
+                                            fontSize = 10.sp,
+                                            fontWeight = FontWeight.ExtraBold,
+                                            color = if (isAdminRahul) WaTealHeader else MaterialTheme.colorScheme.onSecondaryContainer,
+                                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
+                                        )
+                                    }
+                                    Surface(
+                                        color = MaterialTheme.colorScheme.surfaceVariant,
+                                        shape = CircleShape
+                                    ) {
+                                        Text(
+                                            text = if (state.loginMethod == "admin_master") "Master" else "Google",
+                                            fontSize = 10.sp,
+                                            fontWeight = FontWeight.Bold,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
+                                        )
+                                    }
+                                }
+
+                                Surface(
+                                    color = MaterialTheme.colorScheme.surface.copy(alpha = 0.85f),
+                                    shape = RoundedCornerShape(8.dp),
+                                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                                    modifier = Modifier
+                                        .clickable { showEditDashboardNameDialog = true }
+                                        .testTag("account_dashboard_name_btn")
+                                ) {
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                                    ) {
+                                        Text(
+                                            text = "Dashboard: ${data.examTitle}",
+                                            fontSize = 11.sp,
+                                            fontWeight = FontWeight.Bold,
+                                            color = MaterialTheme.colorScheme.onPrimaryContainer,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                            modifier = Modifier.weight(1f, fill = false)
+                                        )
+                                        Icon(
+                                            imageVector = Icons.Filled.Edit,
+                                            contentDescription = "Edit Dashboard Name",
+                                            tint = MaterialTheme.colorScheme.primary,
+                                            modifier = Modifier.size(12.dp)
+                                        )
+                                    }
+                                }
+
+                                state.currentUserEmail?.takeIf { it.isNotBlank() }?.let { email ->
+                                    Text(
+                                        text = "${state.currentUser.orEmpty()} • $email",
+                                        fontSize = 10.5.sp,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
+                            }
+                        }
+
+                        Button(
+                            onClick = { showLogoutConfirm = true },
+                            colors = ButtonDefaults.buttonColors(containerColor = StatusDanger),
+                            shape = RoundedCornerShape(12.dp),
+                            modifier = Modifier
+                                .height(48.dp)
+                                .testTag("account_logout_button")
+                        ) {
+                            Text("Logout", fontWeight = FontWeight.Bold, fontSize = 12.sp, color = Color.White)
+                        }
+                    }
+                }
+            }
+        }
+
+        // 2. Compact Backup & Restore Card (Auto-backup runs silently in background)
+        item {
+            Card(
+                shape = RoundedCornerShape(16.dp),
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                elevation = CardDefaults.cardElevation(defaultElevation = 1.dp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("account_full_backup_card")
+            ) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 12.dp, vertical = 10.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Filled.Backup,
+                                contentDescription = "Backup & Restore",
+                                tint = WaTealHeader,
+                                modifier = Modifier.size(18.dp)
+                            )
+                            Text(
+                                text = "Backup & Restore",
+                                fontWeight = FontWeight.ExtraBold,
+                                fontSize = 14.sp,
+                                color = MaterialTheme.colorScheme.onPrimaryContainer
+                            )
+                        }
+                        if (state.isBackupBusy) {
+                            CircularProgressIndicator(
+                                strokeWidth = 2.dp,
+                                modifier = Modifier.size(16.dp)
+                            )
+                        }
+                    }
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Button(
+                            onClick = {
+                                pendingConfirm = AccountConfirmRequest(
+                                    title = "☁️ Cloud Backup Karein?",
+                                    message = "Aapke saare data ka backup abhi cloud par save kiya jayega.",
+                                    confirmLabel = "Haan, Backup"
+                                ) { onCloudBackupNow() }
+                            },
+                            enabled = !state.isBackupBusy,
+                            colors = ButtonDefaults.buttonColors(containerColor = WaTealHeader),
+                            shape = RoundedCornerShape(10.dp),
+                            contentPadding = PaddingValues(horizontal = 8.dp),
+                            modifier = Modifier
+                                .weight(1f)
+                                .height(48.dp)
+                                .testTag("account_cloud_backup_btn")
+                        ) {
+                            Icon(Icons.Filled.CloudUpload, contentDescription = null, modifier = Modifier.size(15.dp), tint = Color.White)
+                            Spacer(Modifier.width(5.dp))
+                            Text("Cloud Backup", fontSize = 11.5.sp, fontWeight = FontWeight.Bold, color = Color.White, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        }
+
+                        OutlinedButton(
+                            onClick = {
+                                pendingConfirm = AccountConfirmRequest(
+                                    title = "⬇️ Cloud Restore Karein?",
+                                    message = "Aakhri backup se saara data restore karein?",
+                                    confirmLabel = "Haan, Restore"
+                                ) { onCloudRestoreNow() }
+                            },
+                            enabled = !state.isBackupBusy,
+                            shape = RoundedCornerShape(10.dp),
+                            contentPadding = PaddingValues(horizontal = 8.dp),
+                            modifier = Modifier
+                                .weight(1f)
+                                .height(48.dp)
+                                .testTag("account_cloud_restore_btn")
+                        ) {
+                            Icon(Icons.Filled.CloudDownload, contentDescription = null, modifier = Modifier.size(15.dp))
+                            Spacer(Modifier.width(5.dp))
+                            Text("Cloud Restore", fontSize = 11.5.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        }
+                    }
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        OutlinedButton(
+                            onClick = {
+                                exportFullBackupLauncher.launch("AKSARA_Full_Backup_${PlannerFormatting.todayIso()}.json")
+                            },
+                            enabled = !state.isBackupBusy,
+                            shape = RoundedCornerShape(10.dp),
+                            contentPadding = PaddingValues(horizontal = 8.dp),
+                            modifier = Modifier
+                                .weight(1f)
+                                .height(48.dp)
+                                .testTag("account_export_full_btn")
+                        ) {
+                            Icon(Icons.Filled.SaveAlt, contentDescription = null, modifier = Modifier.size(15.dp))
+                            Spacer(Modifier.width(5.dp))
+                            Text("Export File", fontSize = 11.5.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        }
+
+                        OutlinedButton(
+                            onClick = {
+                                importFullBackupLauncher.launch(arrayOf("application/json", "*/*"))
+                            },
+                            enabled = !state.isBackupBusy,
+                            shape = RoundedCornerShape(10.dp),
+                            contentPadding = PaddingValues(horizontal = 8.dp),
+                            modifier = Modifier
+                                .weight(1f)
+                                .height(48.dp)
+                                .testTag("account_import_full_btn")
+                        ) {
+                            Icon(Icons.Filled.FileOpen, contentDescription = null, modifier = Modifier.size(15.dp))
+                            Spacer(Modifier.width(5.dp))
+                            Text("Restore File", fontSize = 11.5.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        }
+                    }
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        OutlinedButton(
+                            onClick = { showFirebaseDialog = true },
+                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp),
+                            shape = RoundedCornerShape(10.dp),
+                            modifier = Modifier
+                                .weight(1f)
+                                .minimumInteractiveComponentSize()
+                                .heightIn(min = 48.dp)
+                                .testTag("compact_firebase_btn")
+                        ) {
+                            Text("☁️ Firebase", fontSize = 11.5.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        }
+
+                        OutlinedButton(
+                            onClick = { showWhatsAppDialog = true },
+                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp),
+                            shape = RoundedCornerShape(10.dp),
+                            modifier = Modifier
+                                .weight(1f)
+                                .minimumInteractiveComponentSize()
+                                .heightIn(min = 48.dp)
+                                .testTag("compact_whatsapp_btn")
+                        ) {
+                            Text("📤 WhatsApp", fontSize = 11.5.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        }
+                    }
+                }
+            }
+        }
+
+        // 3. Compact Security Card (4-button Admin grid / 2-button User row)
+        item {
+            CompactSecurityCard(
+                security = data.security,
+                isAdmin = isAdminRahul,
+                masterLoginEnabled = state.authConfig.adminMasterLoginEnabled,
+                onToggleMasterLogin = { nextEnabled ->
+                    pendingConfirm = AccountConfirmRequest(
+                        title = if (nextEnabled) "🛡️ Master Login ON Karein?" else "🔒 Master Login OFF Karein?",
+                        message = if (nextEnabled) {
+                            "Login screen par Master Password login chalu karein?"
+                        } else {
+                            "Master Password login band karein? Iske baad sirf Google Sign-In chalega."
+                        },
+                        confirmLabel = if (nextEnabled) "ON Karein" else "OFF Karein",
+                        isDestructive = !nextEnabled
+                    ) { onToggleAdminMasterEnabled(nextEnabled) }
+                },
+                onOpenMasterPassDialog = { showAdminPassDialog = true },
+                onUpdateAppPin = onUpdateSecurityPin,
+                onToggleAppLock = onToggleAppLock,
+                onToggleAppBiometric = onToggleAppBiometric,
+                onUpdateChatPin = onUpdateChatPin,
+                onToggleChatLock = onToggleChatLock,
+                onUpdateNotesPin = onUpdateNotesPin,
+                onToggleNotesLock = onToggleNotesLock,
+                onLockAppNow = {
+                    pendingConfirm = AccountConfirmRequest(
+                        title = "🔒 App Lock Karein?",
+                        message = "Kya aap abhi App lock karna chahte hain?"
+                    ) { onLockNow() }
+                }
+            )
+        }
+
+        // 6. Theme Mode (Dark / Light) Toggle Card
+        item {
+            Surface(
+                shape = RoundedCornerShape(16.dp),
+                color = MaterialTheme.colorScheme.surface,
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clickable {
+                        val nextDark = !state.isDarkMode
+                        pendingConfirm = AccountConfirmRequest(
+                            title = if (nextDark) "🌙 Dark Mode ON?" else "☀️ Light Mode ON?",
+                            message = "App ki theme ko ${if (nextDark) "Dark Mode" else "Light Mode"} par badlein?"
+                        ) { onToggleDarkMode(nextDark) }
+                    }
+                    .testTag("account_theme_toggle_card")
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 14.dp, vertical = 12.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = if (state.isDarkMode) "🌙 Dark Mode ON" else "☀️ Light Mode ON",
+                            fontWeight = FontWeight.ExtraBold,
+                            fontSize = 14.sp,
+                            color = MaterialTheme.colorScheme.onPrimaryContainer
+                        )
+                        Text(
+                            text = "App ki theme Light aur Dark ke beech badlein",
+                            fontSize = 11.sp,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                    Switch(
+                        checked = state.isDarkMode,
+                        onCheckedChange = { nextDark ->
+                            pendingConfirm = AccountConfirmRequest(
+                                title = if (nextDark) "🌙 Dark Mode ON?" else "☀️ Light Mode ON?",
+                                message = "App ki theme ko ${if (nextDark) "Dark Mode" else "Light Mode"} par badlein?"
+                            ) { onToggleDarkMode(nextDark) }
+                        },
+                        modifier = Modifier.testTag("theme_mode_switch")
+                    )
+                }
+            }
+        }
+    }
+
+    if (showEditProfileNameDialog) {
+        SimpleTextInputDialog(
+            title = "✏️ Profile Name Badlein",
+            label = "Aapka Naam",
+            initialValue = data.profile.name,
+            confirmLabel = "Next",
+            onConfirm = { newName ->
+                showEditProfileNameDialog = false
+                val clean = newName.trim()
+                if (clean.isNotBlank()) {
+                    pendingConfirm = AccountConfirmRequest(
+                        title = "👤 Profile Name Save Karein?",
+                        message = "Profile name ko \"$clean\" par update karein?"
+                    ) { onUpdateProfile(clean, null) }
+                }
+            },
+            onDismiss = { showEditProfileNameDialog = false }
+        )
+    }
+
+    if (showEditDashboardNameDialog) {
+        SimpleTextInputDialog(
+            title = "🎯 Dashboard Name Badlein",
+            label = "Dashboard Heading",
+            initialValue = data.examTitle,
+            confirmLabel = "Next",
+            onConfirm = { newTitle ->
+                showEditDashboardNameDialog = false
+                val clean = newTitle.trim()
+                if (clean.isNotBlank()) {
+                    pendingConfirm = AccountConfirmRequest(
+                        title = "🎯 Dashboard Name Save Karein?",
+                        message = "Dashboard heading ko \"$clean\" par update karein?"
+                    ) { onEditExamTitle(clean) }
+                }
+            },
+            onDismiss = { showEditDashboardNameDialog = false }
+        )
+    }
+
+    if (showAdminPassDialog) {
+        var passTarget by remember { mutableStateOf("admin_login") }
+        var newPassInput by remember { mutableStateOf("") }
+        Dialog(onDismissRequest = { showAdminPassDialog = false }) {
+            Surface(
+                shape = RoundedCornerShape(16.dp),
+                color = MaterialTheme.colorScheme.surface,
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                tonalElevation = 6.dp,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .widthIn(max = 330.dp)
+                    .testTag("admin_master_pass_dialog")
+            ) {
+                Column(
+                    modifier = Modifier.padding(14.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Text(
+                        text = "🔑 Master Passwords",
+                        fontWeight = FontWeight.ExtraBold,
+                        fontSize = 14.sp,
+                        color = MaterialTheme.colorScheme.onPrimaryContainer
+                    )
+                    Text(
+                        text = when (passTarget) {
+                            "admin_login" -> "Admin Login (${AuthCredentials.EMAIL_RAHUL}) ka Master Password badlein"
+                            "user_login" -> "User Login (${AuthCredentials.EMAIL_AKSHANSHI}) ka Master Password badlein"
+                            else -> "App Lock, Chat Lock aur Note Lock teeno ka universal Master Password badlein"
+                        },
+                        fontSize = 11.sp,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        val options = listOf(
+                            "admin_login" to "Admin Login",
+                            "user_login" to "User Login",
+                            "master_lock" to "Lock/Chat/Note"
+                        )
+                        options.forEach { (key, label) ->
+                            val selected = passTarget == key
+                            OutlinedButton(
+                                onClick = {
+                                    passTarget = key
+                                    newPassInput = ""
+                                },
+                                colors = if (selected) {
+                                    ButtonDefaults.outlinedButtonColors(
+                                        containerColor = MaterialTheme.colorScheme.primaryContainer
+                                    )
+                                } else {
+                                    ButtonDefaults.outlinedButtonColors()
+                                },
+                                contentPadding = PaddingValues(horizontal = 4.dp, vertical = 0.dp),
+                                shape = RoundedCornerShape(10.dp),
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .minimumInteractiveComponentSize()
+                                    .heightIn(min = 48.dp)
+                                    .testTag("admin_master_target_$key")
+                            ) {
+                                Text(
+                                    text = label,
+                                    fontWeight = FontWeight.Bold,
+                                    fontSize = 10.5.sp,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                        }
+                    }
+                    OutlinedTextField(
+                        value = newPassInput,
+                        onValueChange = { newPassInput = it },
+                        label = {
+                            Text(
+                                text = if (passTarget == "master_lock") "Naya Lock Master Password" else "Naya Login Master Password",
+                                fontSize = 12.sp
+                            )
+                        },
+                        placeholder = { Text("Kam se kam 4 akshar") },
+                        singleLine = true,
+                        visualTransformation = PasswordVisualTransformation(),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("admin_master_pass_input")
+                    )
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End)
+                    ) {
+                        TextButton(
+                            onClick = { showAdminPassDialog = false },
+                            modifier = Modifier.minimumInteractiveComponentSize()
+                        ) {
+                            Text("Cancel", fontSize = 12.sp)
+                        }
+                        Button(
+                            onClick = {
+                                val clean = newPassInput.trim()
+                                showAdminPassDialog = false
+                                if (clean.length < 4) {
+                                    onShowMessage("⚠️ Kam se kam 4 akshar ka password dalein")
+                                } else if (passTarget == "master_lock") {
+                                    pendingConfirm = AccountConfirmRequest(
+                                        title = "🔐 Lock Master Password Badlein?",
+                                        message = "App Lock, Chat Lock aur Note Lock ke liye naya Master Password save karein?"
+                                    ) { onUpdateMasterLockPassword(clean) }
+                                } else {
+                                    val targetAcc = if (passTarget == "admin_login") AuthCredentials.USER_RAHUL else AuthCredentials.USER_AKSHANSHI
+                                    val roleLabel = if (passTarget == "admin_login") "Admin" else "User"
+                                    pendingConfirm = AccountConfirmRequest(
+                                        title = "🔑 Password Update Karein?",
+                                        message = "$roleLabel ke liye naya Master Login Password save karein?"
+                                    ) { onUpdateAdminMasterPassword(targetAcc, clean) }
+                                }
+                            },
+                            shape = RoundedCornerShape(10.dp),
+                            modifier = Modifier
+                                .minimumInteractiveComponentSize()
+                                .testTag("admin_master_pass_save")
+                        ) {
+                            Text("Save", fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    if (showFirebaseDialog) {
+        AlertDialog(
+            onDismissRequest = { showFirebaseDialog = false },
+            title = { Text("☁️ Firebase Cloud Sync", fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onPrimaryContainer) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Surface(
+                        color = MaterialTheme.colorScheme.background,
+                        shape = RoundedCornerShape(10.dp),
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(10.dp),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text("Unified Cloud Sync", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                Text(
+                                    text = "Google + Master dono par same live data",
+                                    fontWeight = FontWeight.ExtraBold,
+                                    fontSize = 12.sp,
+                                    color = MaterialTheme.colorScheme.onPrimaryContainer
+                                )
+                            }
+                            Surface(
+                                shape = CircleShape,
+                                color = MaterialTheme.colorScheme.primaryContainer
+                            ) {
+                                Text(
+                                    text = "Active",
+                                    fontSize = 10.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = MaterialTheme.colorScheme.onPrimaryContainer,
+                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+                                )
+                            }
+                        }
+                    }
+                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Button(
+                            onClick = {
+                                pendingConfirm = AccountConfirmRequest(
+                                    title = "⬆️ Cloud Save Karein?",
+                                    message = "Apna latest local study data Cloud par save karein?"
+                                ) { onManualCloudPush() }
+                            },
+                            modifier = Modifier.weight(1f).height(48.dp)
+                        ) {
+                            Text("⬆️ Save", fontSize = 12.sp)
+                        }
+                        OutlinedButton(
+                            onClick = {
+                                pendingConfirm = AccountConfirmRequest(
+                                    title = "⬇️ Cloud Load Karein?",
+                                    message = "Cloud se latest study data load karein?"
+                                ) { onManualCloudPull() }
+                            },
+                            modifier = Modifier.weight(1f).height(48.dp)
+                        ) {
+                            Text("⬇️ Load", fontSize = 12.sp)
+                        }
+                    }
+                    OutlinedButton(onClick = { showRulesDialog = true }, modifier = Modifier.fillMaxWidth().height(48.dp)) {
+                        Text("⚙️ Database Rules Dekhein", fontSize = 12.sp)
+                    }
+                }
+            },
+            confirmButton = {
+                Button(onClick = { showFirebaseDialog = false }) { Text("Band Karein") }
+            }
+        )
+    }
+
+    if (showWhatsAppDialog) {
+        WhatsAppReportPreviewDialog(
+            initialReport = buildWhatsAppReportText(),
+            onShare = { finalMsg ->
+                showWhatsAppDialog = false
+                val intent = Intent(Intent.ACTION_VIEW, Uri.parse("https://wa.me/?text=${Uri.encode(finalMsg)}"))
+                runCatching { context.startActivity(intent) }.onFailure {
+                    val shareIntent = Intent(Intent.ACTION_SEND).apply {
+                        type = "text/plain"
+                        putExtra(Intent.EXTRA_TEXT, finalMsg)
+                    }
+                    context.startActivity(Intent.createChooser(shareIntent, "Share Study Report"))
+                }
+            },
+            onDismiss = { showWhatsAppDialog = false }
+        )
+    }
+
+    if (showRulesDialog) {
+        AlertDialog(
+            onDismissRequest = { showRulesDialog = false },
+            title = { Text("⚙️ Firebase Realtime Database Rules", fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onPrimaryContainer) },
+            text = {
+                Surface(color = MaterialTheme.colorScheme.surfaceVariant, shape = RoundedCornerShape(10.dp), modifier = Modifier.fillMaxWidth()) {
+                    Text(
+                        text = "{\n  \"rules\": {\n    \".read\": true,\n    \".write\": true\n  }\n}",
+                        fontFamily = FontFamily.Monospace,
+                        fontSize = 12.sp,
+                        color = MaterialTheme.colorScheme.onSurface,
+                        modifier = Modifier.padding(12.dp)
+                    )
+                }
+            },
+            confirmButton = {
+                Button(onClick = { showRulesDialog = false }) { Text("Samajh Gaya") }
+            }
+        )
+    }
+
+    if (showLogoutConfirm) {
+        ConfirmActionDialog(
+            title = "🚪 Confirm Logout",
+            message = "Kya aap is device se account logout karna chahte hain? Doosre logged-in devices par iska koi asar nahi padega.",
+            confirmLabel = "Haan, Logout Karein",
+            isDestructive = true,
+            onConfirm = {
+                showLogoutConfirm = false
+                GoogleAuthHelper.signOut(credentialManager, scope) {
+                    onLogout()
+                }
+            },
+            onDismiss = { showLogoutConfirm = false }
+        )
+    }
+
+    pendingConfirm?.let { req ->
+        ConfirmActionDialog(
+            title = req.title,
+            message = req.message,
+            confirmLabel = req.confirmLabel,
+            isDestructive = req.isDestructive,
+            onConfirm = {
+                val act = req.action
+                pendingConfirm = null
+                act()
+            },
+            onDismiss = { pendingConfirm = null }
+        )
+    }
+}

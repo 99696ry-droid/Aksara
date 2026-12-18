@@ -1,0 +1,2223 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+<title>Time Tracker — Study Planner & Dual Chat</title>
+<style>
+  :root {
+    --bg: #FDFAF5;
+    --nav-bg: #F6EDE4;
+    --nav-pill: #EED9CE;
+    --card: #FFFFFF;
+    --primary: #8C5A48;
+    --primary-dark: #6B4233;
+    --text: #2C2420;
+    --muted: #786B64;
+    --border: #EBE1D7;
+    --success: #16A34A;
+    --success-bg: #DCFCE7;
+    --success-border: #22C55E;
+    --success-text: #166534;
+    --warning: #D97706;
+    --warning-bg: #FEF9C3;
+    --warning-border: #EAB308;
+    --warning-text: #854D0E;
+    --danger: #DC2626;
+    --danger-bg: #FEE2E2;
+    --danger-border: #F28B82;
+    --danger-text: #991B1B;
+    --high-bg: #FFECE8;
+    --high-text: #E11D48;
+    --wa-teal: #008069;
+    --wa-bg: #EFEAE2;
+    --wa-out: #D9FDD3;
+    --wa-out-border: #B7EBAE;
+  }
+
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+  html, body {
+    margin: 0; padding: 0;
+    background: #EFE7DE;
+    color: var(--text);
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+    height: 100%;
+  }
+
+  .app-shell {
+    max-width: 520px;
+    margin: 0 auto;
+    min-height: 100vh;
+    height: 100vh;
+    display: flex;
+    flex-direction: column;
+    background: var(--bg);
+    box-shadow: 0 0 28px rgba(44, 36, 32, 0.12);
+    position: relative;
+    overflow: hidden;
+  }
+
+  .scroll-main {
+    flex: 1;
+    overflow-y: auto;
+    padding: 10px;
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+  }
+
+  .card {
+    background: var(--card);
+    border: 1px solid var(--border);
+    border-radius: 14px;
+    padding: 12px;
+  }
+
+  .row { display: flex; align-items: center; gap: 8px; }
+  .row-between { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+  .col { display: flex; flex-direction: column; gap: 6px; }
+  .flex-1 { flex: 1; min-width: 0; }
+
+  .btn {
+    border: none;
+    border-radius: 10px;
+    padding: 8px 12px;
+    font-weight: 700;
+    font-size: 12px;
+    cursor: pointer;
+    background: var(--primary);
+    color: #fff;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 4px;
+    transition: opacity 0.15s ease, transform 0.1s ease;
+  }
+  .btn:active { transform: scale(0.97); }
+  .btn:disabled { opacity: 0.5; cursor: not-allowed; }
+  .btn-sm { padding: 5px 9px; font-size: 11px; border-radius: 8px; min-height: 30px; }
+  .btn-outline { background: #fff; color: var(--primary-dark); border: 1px solid var(--border); }
+  .btn-success { background: var(--success); color: #fff; }
+  .btn-warning { background: var(--warning); color: #fff; }
+  .btn-danger { background: var(--danger); color: #fff; }
+  .btn-danger-outline { background: #fff; color: var(--danger); border: 1px solid var(--danger-border); }
+
+  .pill {
+    display: inline-flex; align-items: center; gap: 4px;
+    border-radius: 999px;
+    padding: 4px 9px;
+    font-size: 11px;
+    font-weight: 700;
+    border: 1px solid var(--border);
+    background: var(--nav-pill);
+    color: var(--primary-dark);
+    cursor: pointer;
+    white-space: nowrap;
+  }
+  .pill-success { background: var(--success-bg); color: var(--success-text); border-color: var(--success-border); }
+  .pill-warning { background: var(--warning-bg); color: var(--warning-text); border-color: var(--warning-border); }
+  .pill-danger { background: var(--danger-bg); color: var(--danger-text); border-color: var(--danger-border); }
+
+  .badge-high { background: var(--high-bg); color: var(--high-text); font-size: 9px; font-weight: 800; padding: 2px 6px; border-radius: 999px; }
+
+  .input, .textarea {
+    width: 100%;
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    padding: 9px 11px;
+    font-size: 13px;
+    color: var(--text);
+    background: #fff;
+    font-family: inherit;
+    outline: none;
+  }
+  .input:focus, .textarea:focus { border-color: var(--primary); }
+  .textarea { resize: vertical; min-height: 76px; }
+
+  .top-bar {
+    background: #fff;
+    border-bottom: 1px solid var(--border);
+    padding: 10px 12px;
+    box-shadow: 0 1px 4px rgba(0,0,0,0.04);
+  }
+
+  .avatar {
+    border-radius: 50%;
+    background: var(--nav-bg);
+    color: var(--primary-dark);
+    border: 1.5px solid var(--primary);
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    font-weight: 800;
+    overflow: hidden;
+    flex-shrink: 0;
+  }
+  .avatar img { width: 100%; height: 100%; object-fit: cover; }
+
+  .timer-card {
+    background: linear-gradient(135deg, #FBF4ED, #F4E5D8);
+    border: 1px solid #E4CFC0;
+    border-radius: 14px;
+    padding: 12px;
+    text-align: center;
+  }
+  .timer-display {
+    font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    font-size: 32px;
+    font-weight: 800;
+    color: var(--primary-dark);
+    margin: 4px 0;
+  }
+
+  .step-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; }
+  .step-box {
+    border-radius: 7px; padding: 6px 4px; font-size: 10px; font-weight: 700; text-align: center; cursor: pointer;
+    border: 1px solid #F4A49C; background: #FFF4F2; color: var(--danger-text);
+  }
+  .step-box.done { background: var(--success-bg); border-color: var(--success-border); color: var(--success-text); }
+
+  .rev-chip { padding: 3px 8px; border-radius: 6px; font-size: 10px; font-weight: 700; border: 1px solid #D6C8C0; background: #fff; color: var(--text); cursor: pointer; }
+  .rev-chip.done { background: var(--success-bg); border-color: var(--success-border); color: var(--success-text); }
+  .weak-chip { padding: 3px 8px; border-radius: 6px; font-size: 10px; font-weight: 700; border: 1px solid #FECDD3; background: #FFF5F7; color: var(--high-text); cursor: pointer; }
+  .weak-chip.active { background: #FFE4E6; border-color: var(--high-text); }
+
+  .class-grid-7 { display: grid; grid-template-columns: repeat(7, 1fr); gap: 4px; }
+  .class-grid-8 { display: grid; grid-template-columns: repeat(8, 1fr); gap: 4px; }
+  .cls-cell {
+    border-radius: 6px; padding: 5px 2px; font-size: 11px; font-weight: 800; text-align: center; cursor: pointer;
+    border: 1px solid #F4A49C; background: #FFF4F2; color: var(--danger-text);
+  }
+  .cls-cell.partial { background: var(--warning-bg); border-color: var(--warning-border); color: var(--warning-text); }
+  .cls-cell.done { background: var(--success-bg); border-color: var(--success-border); color: var(--success-text); }
+  .cls-cell.active { border: 2px solid #5C3A2E; }
+
+  .task-item {
+    display: flex; align-items: center; justify-content: space-between; gap: 8px;
+    padding: 7px 9px; border-radius: 9px; border: 1px solid var(--border); background: #fff; cursor: pointer;
+  }
+  .task-item.done { background: #F0FDF4; border-color: #86EFAC; }
+  .task-item.done .task-title { text-decoration: line-through; color: var(--success-text); }
+  .task-check {
+    width: 20px; height: 20px; border-radius: 5px; border: 1.5px solid var(--primary);
+    display: inline-flex; align-items: center; justify-content: center;
+    font-size: 12px; font-weight: 800; color: var(--success); background: #fff; flex-shrink: 0;
+  }
+  .task-item.done .task-check { background: var(--success-bg); border-color: var(--success); }
+
+  .bottom-nav {
+    display: grid; grid-template-columns: repeat(4, 1fr); gap: 4px;
+    background: var(--nav-bg); border-top: 1px solid var(--border); padding: 6px;
+  }
+  .nav-btn {
+    border: none; background: transparent; border-radius: 12px; padding: 7px 4px;
+    display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px;
+    cursor: pointer; color: var(--muted); font-size: 11px; font-weight: 600; position: relative;
+  }
+  .nav-btn.active { background: var(--nav-pill); color: var(--primary-dark); font-weight: 800; }
+  .badge-count {
+    position: absolute; top: 3px; right: 16px; background: var(--danger); color: #fff;
+    border-radius: 999px; font-size: 9px; font-weight: 800; padding: 1px 5px;
+  }
+
+  .cal-grid { display: grid; grid-template-columns: repeat(7, 1fr); gap: 5px; }
+  .cal-day {
+    border-radius: 10px; background: #FAF7F4; border: 1px solid var(--border); padding: 5px 2px;
+    text-align: center; cursor: pointer; min-height: 44px;
+    display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px;
+  }
+  .cal-day.today { background: #FFF8F3; border: 1.8px solid var(--primary); }
+  .cal-day.selected { background: var(--nav-pill); border: 1.8px solid var(--primary-dark); }
+  .dot { width: 6px; height: 6px; border-radius: 50%; background: var(--border); }
+
+  .chat-wrap { display: flex; flex-direction: column; flex: 1; min-height: 0; background: var(--wa-bg); }
+  .chat-header { background: var(--wa-teal); color: #fff; padding: 10px 12px; display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+  .chat-messages { flex: 1; overflow-y: auto; padding: 10px; display: flex; flex-direction: column; gap: 8px; }
+  .bubble {
+    max-width: 82%; padding: 8px 10px; border-radius: 12px; font-size: 13px;
+    border: 1px solid var(--border); background: #fff; align-self: flex-start; word-break: break-word;
+  }
+  .bubble.me { background: var(--wa-out); border-color: var(--wa-out-border); align-self: flex-end; }
+  .bubble.marked { border: 1.8px solid var(--warning-border); background: var(--warning-bg); }
+  .bubble-meta { font-size: 10px; color: #667781; display: flex; align-items: center; justify-content: flex-end; gap: 4px; margin-top: 3px; }
+  .chat-input-bar { background: #F0F2F5; border-top: 1px solid #D1D7DB; padding: 7px 8px; display: flex; flex-direction: column; gap: 6px; }
+
+  .note-cream { background: #FFFBEB; border-color: #FDE68A; }
+  .note-rose { background: #FFF1F2; border-color: #FECDD3; }
+  .note-mint { background: #ECFDF5; border-color: #A7F3D0; }
+  .note-sky { background: #F0F9FF; border-color: #BAE6FD; }
+  .note-amber { background: #FFF7ED; border-color: #FED7AA; }
+  .note-lavender { background: #F5F3FF; border-color: #DDD6FE; }
+
+  .fullscreen-overlay {
+    position: absolute; inset: 0; z-index: 50; background: var(--bg);
+    display: flex; align-items: center; justify-content: center; padding: 20px;
+  }
+  .modal-backdrop {
+    position: fixed; inset: 0; z-index: 80; background: rgba(20, 14, 10, 0.55);
+    display: flex; align-items: center; justify-content: center; padding: 16px;
+  }
+  .modal-card {
+    background: #fff; border-radius: 18px; padding: 16px; width: 100%; max-width: 400px;
+    max-height: 85vh; overflow-y: auto; box-shadow: 0 12px 32px rgba(0,0,0,0.22);
+    display: flex; flex-direction: column; gap: 10px;
+  }
+  .toast {
+    position: fixed; bottom: 72px; left: 50%; transform: translateX(-50%); z-index: 100;
+    background: #2C2420; color: #fff; padding: 9px 15px; border-radius: 999px;
+    font-size: 12px; font-weight: 700; box-shadow: 0 4px 16px rgba(0,0,0,0.22);
+    max-width: 90%; text-align: center;
+  }
+  .svg-chart { width: 100%; height: 92px; display: block; }
+  .muted { color: var(--muted); font-size: 11px; }
+  .h-title { font-weight: 800; font-size: 15px; color: var(--primary-dark); margin: 0; }
+  .sr-file { position: absolute; width: 1px; height: 1px; opacity: 0; overflow: hidden; pointer-events: none; }
+</style>
+</head>
+<body>
+<div class="app-shell" id="app"></div>
+<div id="modal-root"></div>
+<div id="toast-root"></div>
+<script>
+(() => {
+  'use strict';
+
+  const RTDB_BASE_URL = 'https://time-tracker-8591d-default-rtdb.firebaseio.com';
+  const DEFAULT_SYNC_ID = 'civil_je_default_user';
+  const MASTER_LOGIN_PASS = 'Rahul&Akshanshi';
+  const MASTER_PIN = '0330';
+  const AUTO_LOCK_MS = 5 * 60 * 1000;
+  const CHAT_EDIT_WINDOW_MS = 5 * 60 * 1000;
+
+  const USERS = {
+    '9415251458': { phone: '9415251458', name: 'Rahul Yadav', defaultPass: '0330', isAdmin: true },
+    '7068433071': { phone: '7068433071', name: 'Akshanshi Yadav', defaultPass: '3071', isAdmin: false }
+  };
+
+  const NOTE_THEMES = [
+    { key: 'CREAM', cls: 'note-cream', label: 'Cream', swatch: '#FEF3C7' },
+    { key: 'ROSE', cls: 'note-rose', label: 'Rose', swatch: '#FFE4E6' },
+    { key: 'MINT', cls: 'note-mint', label: 'Mint', swatch: '#D1FAE5' },
+    { key: 'SKY', cls: 'note-sky', label: 'Sky', swatch: '#E0F2FE' },
+    { key: 'AMBER', cls: 'note-amber', label: 'Amber', swatch: '#FFEDD5' },
+    { key: 'LAVENDER', cls: 'note-lavender', label: 'Lavender', swatch: '#EDE9FE' }
+  ];
+
+  const CHAT_EMOJIS = ['😀','😂','😍','🥰','👍','🙏','🔥','🎉','❤️','🥳','📚','✅','💪','😴','🤝','💯'];
+
+  const LS = {
+    session: 'tt_session_v2',
+    authCfg: 'tt_auth_cfg_v2',
+    plannerPrefix: 'tt_planner_v2_',
+    chat: 'tt_chat_v2',
+    notesPrefix: 'tt_notes_v2_',
+    cleanReset: 'tt_clean_reset_v2',
+    deviceId: 'tt_device_id_v2',
+    appPinPrefix: 'tt_app_pin_v2_',
+    chatPinPrefix: 'tt_chat_pin_v2_',
+    dpPrefix: 'tt_dp_v2_'
+  };
+
+   
+
+  const uid = () => 'id_' + Date.now() + '_' + Math.random().toString(36).slice(2, 8);
+
+  function getDeviceId() {
+    let id = localStorage.getItem(LS.deviceId);
+    if (!id) { id = 'web_' + uid(); localStorage.setItem(LS.deviceId, id); }
+    return id;
+  }
+
+  const slugOf = (name) => (name || 'user').trim().toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_|_$/g, '') || 'user';
+
+  function istParts(ts = Date.now()) {
+    const d = new Date(ts);
+    const fmt = new Intl.DateTimeFormat('en-CA', {
+      timeZone: 'Asia/Kolkata',
+      year: 'numeric', month: '2-digit', day: '2-digit',
+      hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: false
+    });
+    const map = {};
+    fmt.formatToParts(d).forEach(p => { if (p.type !== 'literal') map[p.type] = p.value; });
+    if (map.hour === '24') map.hour = '00';
+    return map;
+  }
+
+  function todayDateKey(ts = Date.now()) {
+    const p = istParts(ts);
+    return `${p.year}-${p.month}-${p.day}`;
+  }
+
+  function shiftDateKey(baseKey, deltaDays) {
+    const [y, m, d] = baseKey.split('-').map(Number);
+    const dt = new Date(Date.UTC(y, m - 1, d + deltaDays, 12, 0, 0));
+    return todayDateKey(dt.getTime());
+  }
+
+  function formatDisplayDate(dateKey) {
+    const [y, m, d] = dateKey.split('-').map(Number);
+    const dt = new Date(Date.UTC(y, m - 1, d, 12, 0, 0));
+    return new Intl.DateTimeFormat('en-IN', { timeZone: 'Asia/Kolkata', day: '2-digit', month: 'short', year: 'numeric' }).format(dt);
+  }
+
+  function formatIstClock(ts = Date.now()) {
+    return new Intl.DateTimeFormat('en-IN', {
+      timeZone: 'Asia/Kolkata', weekday: 'short', day: '2-digit', month: 'short',
+      hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: true
+    }).format(new Date(ts));
+  }
+
+  function formatTimeShort(ts) {
+    return new Intl.DateTimeFormat('en-IN', {
+      timeZone: 'Asia/Kolkata', hour: '2-digit', minute: '2-digit', hour12: true
+    }).format(new Date(ts));
+  }
+
+  function formatTimer(sec) {
+    const s = Math.max(0, Math.floor(sec || 0));
+    const h = String(Math.floor(s / 3600)).padStart(2, '0');
+    const m = String(Math.floor((s % 3600) / 60)).padStart(2, '0');
+    const r = String(s % 60).padStart(2, '0');
+    return `${h}:${m}:${r}`;
+  }
+
+  function formatStudyHours(sec) {
+    const s = Math.max(0, Math.floor(sec || 0));
+    const h = Math.floor(s / 3600);
+    const m = Math.floor((s % 3600) / 60);
+    return h > 0 ? `${h}h ${m}m` : `${m}m`;
+  }
+
+  function esc(str) {
+    return String(str == null ? '' : str)
+      .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;').replace(/'/g, '&#39;');
+  }
+
+  function compressImageFile(file, maxDim = 1080, quality = 0.80) {
+    return new Promise((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onerror = () => reject(new Error('Read failed'));
+      reader.onload = () => {
+        const rawDataUrl = String(reader.result || '');
+        const img = new Image();
+        img.onerror = () => resolve(rawDataUrl);
+        img.onload = () => {
+          const w = img.naturalWidth || img.width || maxDim;
+          const h = img.naturalHeight || img.height || maxDim;
+          const scale = Math.min(1, maxDim / Math.max(w, h));
+          const tw = Math.max(1, Math.round(w * scale));
+          const th = Math.max(1, Math.round(h * scale));
+          const canvas = document.createElement('canvas');
+          canvas.width = tw;
+          canvas.height = th;
+          const ctx = canvas.getContext('2d');
+          if (!ctx) { resolve(rawDataUrl); return; }
+          ctx.drawImage(img, 0, 0, tw, th);
+          resolve(canvas.toDataURL('image/jpeg', quality));
+        };
+        img.src = rawDataUrl;
+      };
+      reader.readAsDataURL(file);
+    });
+  }
+
+  function defaultSubjects() {
+    return [{
+      id: 'subject_1',
+      name: 'Subject 1',
+      totalClasses: 20,
+      classes: {},
+      classRevisions: {},
+      classWeak: {},
+      studyHours: 0,
+      notes: '',
+      isHighPriority: false,
+      active: true,
+      currentClass: 1
+    }];
+  }
+
+  function emptyPlannerState(resetAt = 0) {
+    return {
+      subjects: defaultSubjects(),
+      dailyLogs: {},
+      dailyTasksByDate: {},
+      timerSeconds: 0,
+      timerRunning: false,
+      timerStartedAtMs: 0,
+      activeSubjectId: 'subject_1',
+      activeClassNumber: 1,
+      plannerResetAt: resetAt
+    };
+  }
+
+  function isClassDone(sub, cls) {
+    const st = (sub.classes && sub.classes[String(cls)]) || {};
+    return !!(st.lec && st.rev && st.prac);
+  }
+
+  function firstIncompleteClass(sub) {
+    for (let c = 1; c <= (sub.totalClasses || 1); c++) {
+      if (!isClassDone(sub, c)) return c;
+    }
+    return null;
+  }
+
+  function subjectCompletionPct(sub) {
+    const total = (sub.totalClasses || 1) * 3;
+    let done = 0;
+    for (let c = 1; c <= (sub.totalClasses || 1); c++) {
+      const st = (sub.classes && sub.classes[String(c)]) || {};
+      if (st.lec) done++;
+      if (st.rev) done++;
+      if (st.prac) done++;
+    }
+    return Math.round((done / total) * 100);
+  }
+
+  function parseAutoClassTask(id) {
+    if (!id || !id.startsWith('auto_cls_')) return null;
+    const rest = id.slice(9);
+    const idx = rest.lastIndexOf('_');
+    if (idx <= 0) return null;
+    const cls = Number(rest.slice(idx + 1));
+    if (!cls) return null;
+    return { subjectId: rest.slice(0, idx), classNumber: cls };
+  }
+
+  function ensureTasksForDate(planner, dateKey) {
+    const tasks = [...(planner.dailyTasksByDate[dateKey] || [])];
+    const autoKeys = new Set(tasks.map(t => parseAutoClassTask(t.id)).filter(Boolean).map(p => `${p.subjectId}:${p.classNumber}`));
+    let changed = false;
+    (planner.subjects || []).forEach(sub => {
+      if (!sub.active) return;
+      const nextCls = firstIncompleteClass(sub);
+      if (nextCls == null) return;
+      const key = `${sub.id}:${nextCls}`;
+      if (!autoKeys.has(key)) {
+        const expectedId = `auto_cls_${sub.id}_${nextCls}`;
+        if (!tasks.some(t => t.id === expectedId)) {
+          tasks.push({ id: expectedId, title: `${sub.name} — Class ${nextCls}`, done: false });
+          autoKeys.add(key);
+          changed = true;
+        }
+      }
+    });
+    if (changed) {
+      planner.dailyTasksByDate = { ...planner.dailyTasksByDate, [dateKey]: tasks };
+    }
+    return planner;
+  }
+
+  function loadJson(key, fallback) {
+    try {
+      const raw = localStorage.getItem(key);
+      return raw ? JSON.parse(raw) : fallback;
+    } catch { return fallback; }
+  }
+  function saveJson(key, val) {
+    try { localStorage.setItem(key, JSON.stringify(val)); } catch {}
+  }
+
+  async function rtdbRequest(path, method = 'GET', body = null) {
+    const url = `${RTDB_BASE_URL}/${path}`;
+    const opts = { method, headers: { 'Content-Type': 'application/json' } };
+    if (body !== null) opts.body = JSON.stringify(body);
+    const res = await fetch(url, opts);
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    const text = await res.text();
+    return text ? JSON.parse(text) : null;
+  }
+
+  function mergeChatStates(local, remote) {
+    const effectiveClearedAt = Math.max(local.clearedAt || 0, remote.clearedAt || 0);
+    const byId = new Map();
+    [...(remote.messages || []), ...(local.messages || [])].forEach(m => {
+      if (!m || !m.id) return;
+      if (effectiveClearedAt > 0 && (m.sentAt || 0) <= effectiveClearedAt) return;
+      const prev = byId.get(m.id);
+      if (!prev) byId.set(m.id, m);
+      else {
+        byId.set(m.id, {
+          ...prev, ...m,
+          text: m.editedAt >= prev.editedAt ? m.text : prev.text,
+          editedAt: Math.max(m.editedAt || 0, prev.editedAt || 0),
+          deletedForEveryone: !!(m.deletedForEveryone || prev.deletedForEveryone),
+          seenByOther: !!(m.seenByOther || prev.seenByOther),
+          markedBy: Array.from(new Set([...(prev.markedBy || []), ...(m.markedBy || [])]))
+        });
+      }
+    });
+    const messages = Array.from(byId.values()).sort((a, b) => (a.sentAt || 0) - (b.sentAt || 0));
+    const clearedReadAt = {};
+    [remote.lastReadAtByUser || {}, local.lastReadAtByUser || {}].forEach(map => {
+      Object.entries(map).forEach(([k, v]) => { clearedReadAt[k] = Math.max(clearedReadAt[k] || 0, Number(v) || 0); });
+    });
+    const avatars = { ...(remote.avatarsByPhone || {}), ...(local.avatarsByPhone || {}) };
+    return { messages, lastReadAtByUser: clearedReadAt, avatarsByPhone: avatars, clearedAt: effectiveClearedAt };
+  }
+
+  // Global App State
+  const state = {
+    session: loadJson(LS.session, null),
+    authConfig: loadJson(LS.authCfg, { passwordsByPhone: { '9415251458': '0330', '7068433071': '3071' } }),
+    tab: 'dashboard',
+    showChatScreen: false,
+    planner: emptyPlannerState(0),
+    chat: loadJson(LS.chat, { messages: [], lastReadAtByUser: {}, avatarsByPhone: {}, clearedAt: 0 }),
+    notes: [],
+    selectedDateKey: todayDateKey(),
+    calYear: Number(istParts().year),
+    calMonth: Number(istParts().month) - 1,
+    plannerFilter: 'All',
+    plannerSearch: '',
+    chartMode: 'week',
+    chatOpenUnlock: false,
+    isAppLocked: false,
+    lockUseLoginPass: false,
+    lastActivityAt: Date.now(),
+    modal: null,
+    toast: null,
+    syncStatus: 'Idle',
+    replyToId: null,
+    editingMsgId: null,
+    chatInputText: '',
+    showEmojiBar: false,
+    pendingMedia: null,
+    incomingCall: null,
+    activeCall: null,
+    callSeconds: 0,
+    lastHandledCallId: null,
+    loginForm: { phone: '', pass: '', showPass: false, error: '' }
+  };
+
+  let toastTimer = null;
+  function showToast(msg) {
+    state.toast = msg;
+    renderToast();
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => { state.toast = null; renderToast(); }, 2800);
+  }
+
+  function showConfirm(title, message, onConfirm, danger = false) {
+    state.modal = { type: 'confirm', title, message, onConfirm, danger };
+    renderModal();
+  }
+
+  function closeModal() {
+    state.modal = null;
+    renderModal();
+  }
+
+  function touchActivity() {
+    state.lastActivityAt = Date.now();
+  }
+
+  function currentUserKey() {
+    return state.session ? slugOf(state.session.name) : 'guest';
+  }
+
+  function getAppPin() {
+    if (!state.session) return '';
+    return localStorage.getItem(LS.appPinPrefix + state.session.phone) || '';
+  }
+
+  function getChatPin() {
+    if (!state.session) return '';
+    return localStorage.getItem(LS.chatPinPrefix + state.session.phone) || '';
+  }
+
+  function enterSession(user) {
+    state.session = { phone: user.phone, name: user.name, isAdmin: user.isAdmin };
+    saveJson(LS.session, state.session);
+    const pKey = LS.plannerPrefix + currentUserKey();
+    if (!localStorage.getItem(LS.cleanReset)) {
+      const now = Date.now();
+      state.planner = emptyPlannerState(now);
+      state.chat = { messages: [], lastReadAtByUser: {}, avatarsByPhone: {}, clearedAt: now };
+      saveJson(pKey, state.planner);
+      saveJson(LS.chat, state.chat);
+      localStorage.setItem(LS.cleanReset, '1');
+    } else {
+      const saved = loadJson(pKey, null);
+      state.planner = saved && Array.isArray(saved.subjects) && saved.subjects.length ? saved : emptyPlannerState(0);
+    }
+    state.planner = ensureTasksForDate(state.planner, todayDateKey());
+    saveJson(pKey, state.planner);
+    state.notes = loadJson(LS.notesPrefix + user.phone, []);
+    const customDp = localStorage.getItem(LS.dpPrefix + user.phone);
+    if (customDp) {
+      state.chat.avatarsByPhone = { ...(state.chat.avatarsByPhone || {}), [user.phone]: customDp };
+      saveJson(LS.chat, state.chat);
+    }
+    state.tab = 'dashboard';
+    state.showChatScreen = false;
+    state.isAppLocked = false;
+    touchActivity();
+    syncAllCloud();
+  }
+
+  if (state.session) {
+    const pKey = LS.plannerPrefix + currentUserKey();
+    const saved = loadJson(pKey, null);
+    state.planner = saved && Array.isArray(saved.subjects) && saved.subjects.length ? saved : emptyPlannerState(0);
+    state.planner = ensureTasksForDate(state.planner, todayDateKey());
+    state.notes = loadJson(LS.notesPrefix + state.session.phone, []);
+  }
+
+  function savePlannerLocal(push = true) {
+    if (!state.session) return;
+    saveJson(LS.plannerPrefix + currentUserKey(), state.planner);
+    if (push) pushPlannerToCloud();
+  }
+
+  function saveChatLocal(push = true) {
+    saveJson(LS.chat, state.chat);
+    if (push) pushChatToCloud();
+  }
+
+  async function pushPlannerToCloud() {
+    if (!state.session) return;
+    try {
+      await rtdbRequest(`planners/${DEFAULT_SYNC_ID}/${currentUserKey()}.json`, 'PUT', state.planner);
+      state.syncStatus = 'Synced ' + formatTimeShort(Date.now());
+    } catch {
+      state.syncStatus = 'Offline (saved locally)';
+    }
+  }
+
+  async function pullPlannerFromCloud() {
+    if (!state.session) return;
+    try {
+      const remote = await rtdbRequest(`planners/${DEFAULT_SYNC_ID}/${currentUserKey()}.json`, 'GET');
+      if (remote && typeof remote === 'object') {
+        const localReset = state.planner.plannerResetAt || 0;
+        const remoteReset = remote.plannerResetAt || 0;
+        if (localReset > remoteReset) {
+          await pushPlannerToCloud();
+          return;
+        }
+        const merged = {
+          subjects: Array.isArray(remote.subjects) && remote.subjects.length ? remote.subjects : defaultSubjects(),
+          dailyLogs: remote.dailyLogs || {},
+          dailyTasksByDate: remote.dailyTasksByDate || {},
+          timerSeconds: remote.timerSeconds || 0,
+          timerRunning: !!remote.timerRunning,
+          timerStartedAtMs: remote.timerStartedAtMs || 0,
+          activeSubjectId: remote.activeSubjectId || (remote.subjects?.[0]?.id || 'subject_1'),
+          activeClassNumber: remote.activeClassNumber || 1,
+          plannerResetAt: Math.max(localReset, remoteReset)
+        };
+        state.planner = ensureTasksForDate(merged, todayDateKey());
+        saveJson(LS.plannerPrefix + currentUserKey(), state.planner);
+      }
+      state.syncStatus = 'Synced ' + formatTimeShort(Date.now());
+    } catch {}
+  }
+
+  async function pushChatToCloud() {
+    try {
+      await rtdbRequest('chats/shared_dual_chat.json', 'PUT', state.chat);
+    } catch {}
+  }
+
+  async function pullChatAndSignals() {
+    if (!state.session) return;
+    try {
+      const [remoteChat, remoteAuth, remoteCall] = await Promise.all([
+        rtdbRequest('chats/shared_dual_chat.json', 'GET').catch(() => null),
+        rtdbRequest('auth/credentials_config.json', 'GET').catch(() => null),
+        rtdbRequest('chats/call_session.json', 'GET').catch(() => null)
+      ]);
+      if (remoteAuth && remoteAuth.passwordsByPhone) {
+        state.authConfig = remoteAuth;
+        saveJson(LS.authCfg, remoteAuth);
+      }
+      if (remoteChat) {
+        state.chat = mergeChatStates(state.chat, remoteChat);
+        saveJson(LS.chat, state.chat);
+      }
+      if (remoteCall && remoteCall.callId) {
+        if (remoteCall.callerPhone !== state.session.phone && remoteCall.status === 'ringing' && remoteCall.callId !== state.lastHandledCallId && !state.activeCall) {
+          state.incomingCall = remoteCall;
+        } else if (state.activeCall && remoteCall.callId === state.activeCall.callId) {
+          if (remoteCall.status === 'ended' || remoteCall.status === 'rejected') {
+            showToast(`Call ${remoteCall.status}`);
+            state.activeCall = null;
+            state.callSeconds = 0;
+          } else {
+            state.activeCall = remoteCall;
+          }
+        } else if (state.incomingCall && remoteCall.callId === state.incomingCall.callId && remoteCall.status !== 'ringing') {
+          state.incomingCall = null;
+        }
+      }
+    } catch {}
+  }
+
+  async function syncAllCloud(isBackground = false) {
+    if (!state.session) return;
+    await Promise.all([pullPlannerFromCloud(), pullChatAndSignals()]);
+    const tag = document.activeElement?.tagName;
+    if (isBackground && (state.modal || tag === 'INPUT' || tag === 'TEXTAREA')) return;
+    render();
+  }
+
+  // Live Ticker (clock, timer, call timer, auto-lock, midnight auto-task roll)
+  let lastSeenDate = todayDateKey();
+  setInterval(() => {
+    const now = Date.now();
+    const clockEl = document.getElementById('live-clock');
+    if (clockEl) clockEl.textContent = formatIstClock(now);
+
+    if (state.session) {
+      const curDate = todayDateKey(now);
+      if (curDate !== lastSeenDate) {
+        lastSeenDate = curDate;
+        state.planner = ensureTasksForDate(state.planner, curDate);
+        savePlannerLocal(true);
+        render();
+      }
+      if (!state.isAppLocked && now - state.lastActivityAt >= AUTO_LOCK_MS) {
+        state.isAppLocked = true;
+        state.lockUseLoginPass = false;
+        render();
+      }
+      if (state.planner.timerRunning) {
+        const elapsed = (state.planner.timerSeconds || 0) + Math.floor((now - (state.planner.timerStartedAtMs || now)) / 1000);
+        const timerEl = document.getElementById('timer-display');
+        if (timerEl) timerEl.textContent = formatTimer(elapsed);
+      }
+      if (state.activeCall && state.activeCall.status === 'accepted') {
+        state.callSeconds += 1;
+        const callEl = document.getElementById('call-elapsed');
+        if (callEl) callEl.textContent = formatTimer(state.callSeconds);
+      }
+    }
+  }, 1000);
+
+  setInterval(() => {
+    if (state.session && !state.isAppLocked) syncAllCloud(true);
+  }, 4500);
+
+  ['click', 'keydown', 'touchstart'].forEach(ev => {
+    document.addEventListener(ev, () => { if (state.session && !state.isAppLocked) touchActivity(); }, { passive: true });
+  });
+
+  function buildLineChartSvg(points, accent = '#8C5A48') {
+    const w = 340, h = 92, padX = 18, padTop = 18, padBot = 20;
+    const maxVal = Math.max(1, ...points.map(p => p.hours));
+    const innerW = w - padX * 2;
+    const innerH = h - padTop - padBot;
+    const coords = points.map((p, i) => {
+      const x = points.length === 1 ? w / 2 : padX + (i / (points.length - 1)) * innerW;
+      const y = padTop + innerH - (p.hours / maxVal) * innerH;
+      return { ...p, x, y };
+    });
+    const linePts = coords.map(c => `${c.x.toFixed(1)},${c.y.toFixed(1)}`).join(' ');
+    const areaPts = `${coords[0].x.toFixed(1)},${padTop + innerH} ${linePts} ${coords[coords.length - 1].x.toFixed(1)},${padTop + innerH}`;
+    return `
+      <svg viewBox="0 0 ${w} ${h}" class="svg-chart">
+        <line x1="${padX}" y1="${padTop + innerH}" x2="${w - padX}" y2="${padTop + innerH}" stroke="#EBE1D7" stroke-width="1"/>
+        <polygon points="${areaPts}" fill="${accent}" fill-opacity="0.14" />
+        <polyline points="${linePts}" fill="none" stroke="${accent}" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" />
+        ${coords.map((c, idx) => `
+          <circle cx="${c.x.toFixed(1)}" cy="${c.y.toFixed(1)}" r="3.4" fill="${c.hours > 0 ? accent : '#D6C8C0'}" />
+          ${(points.length <= 10 || idx % 5 === 0 || idx === points.length - 1) ? `<text x="${c.x.toFixed(1)}" y="${h - 5}" font-size="8.5" text-anchor="middle" fill="#786B64">${esc(c.label)}</text>` : ''}
+          ${c.hours > 0 && points.length <= 10 ? `<text x="${c.x.toFixed(1)}" y="${(c.y - 6).toFixed(1)}" font-size="8" font-weight="700" text-anchor="middle" fill="#6B4233">${c.hours.toFixed(1)}h</text>` : ''}
+        `).join('')}
+      </svg>`;
+  }
+
+  function renderToast() {
+    const root = document.getElementById('toast-root');
+    root.innerHTML = state.toast ? `<div class="toast">${esc(state.toast)}</div>` : '';
+  }
+
+  function renderAppLockScreen() {
+    const pinConfigured = !!getAppPin();
+    const usePass = state.lockUseLoginPass || !pinConfigured;
+    return `
+      <div class="fullscreen-overlay">
+        <div class="card" style="width:100%;max-width:360px;text-align:center;padding:20px;">
+          <div style="font-size:34px;">🔒</div>
+          <h2 class="h-title" style="font-size:18px;margin-top:4px;">App Locked</h2>
+          <p class="muted" style="margin:4px 0 12px;">${usePass ? 'Enter your Login Password to unlock' : 'Enter 4-digit App Lock PIN to unlock'}</p>
+          <input id="unlock-input" class="input" type="${usePass ? 'password' : 'tel'}" ${usePass ? '' : 'maxlength="4" inputmode="numeric"'} placeholder="${usePass ? 'Login Password' : '4-digit PIN'}" style="text-align:center;font-size:16px;letter-spacing:${usePass ? '1px' : '6px'};font-weight:700;" />
+          <div id="unlock-err" class="muted" style="color:var(--danger);margin-top:6px;"></div>
+          <button id="unlock-btn" class="btn" style="width:100%;margin-top:10px;">Unlock App</button>
+          ${pinConfigured ? `<button id="unlock-toggle-mode" class="btn btn-outline btn-sm" style="width:100%;margin-top:8px;">${usePass ? 'Use 4-digit App PIN instead' : 'Use Login Password instead'}</button>` : ''}
+        </div>
+      </div>`;
+  }
+
+  function bindAppLockScreen() {
+    const inp = document.getElementById('unlock-input');
+    const err = document.getElementById('unlock-err');
+    const btn = document.getElementById('unlock-btn');
+    const toggle = document.getElementById('unlock-toggle-mode');
+    if (btn) btn.onclick = () => {
+      const val = (inp.value || '').trim();
+      const usePass = state.lockUseLoginPass || !getAppPin();
+      if (usePass) {
+        const expected = state.authConfig.passwordsByPhone?.[state.session.phone] || USERS[state.session.phone]?.defaultPass;
+        if (val === expected || val === MASTER_LOGIN_PASS) {
+          state.isAppLocked = false;
+          touchActivity();
+          render();
+        } else { err.textContent = 'Incorrect login password'; }
+      } else {
+        if (val === getAppPin() || val === MASTER_PIN) {
+          state.isAppLocked = false;
+          touchActivity();
+          render();
+        } else { err.textContent = 'Incorrect 4-digit PIN'; }
+      }
+    };
+    if (inp) inp.onkeydown = (e) => { if (e.key === 'Enter' && btn) btn.click(); };
+    if (toggle) toggle.onclick = () => { state.lockUseLoginPass = !state.lockUseLoginPass; render(); };
+  }
+
+  function renderLoginScreen() {
+    const f = state.loginForm;
+    return `
+      <div class="scroll-main" style="justify-content:center;padding:20px;">
+        <div class="card" style="padding:22px;display:flex;flex-direction:column;gap:12px;">
+          <div style="text-align:center;">
+            <div style="font-size:38px;">📚</div>
+            <h1 class="h-title" style="font-size:20px;margin-top:4px;">Time Tracker</h1>
+            <p class="muted" style="margin:4px 0 0;">Study Planner • Study Day • Private Chat</p>
+          </div>
+          <div>
+            <label class="muted" style="font-weight:700;display:block;margin-bottom:4px;">Mobile Number</label>
+            <input id="login-phone" class="input" type="tel" maxlength="10" inputmode="numeric" placeholder="Enter 10-digit mobile number" value="${esc(f.phone)}" />
+          </div>
+          <div>
+            <label class="muted" style="font-weight:700;display:block;margin-bottom:4px;">Password</label>
+            <div class="row">
+              <input id="login-pass" class="input flex-1" type="${f.showPass ? 'text' : 'password'}" placeholder="Enter password" value="${esc(f.pass)}" />
+              <button id="login-toggle-pass" class="btn btn-outline btn-sm" type="button">${f.showPass ? 'Hide' : 'Show'}</button>
+            </div>
+          </div>
+          ${f.error ? `<div class="muted" style="color:var(--danger);font-weight:700;">${esc(f.error)}</div>` : ''}
+          <button id="login-submit" class="btn" style="padding:11px;">Sign In</button>
+          <div class="muted" style="text-align:center;">Authorized Users Only • Cloud Synced</div>
+        </div>
+      </div>`;
+  }
+
+  function bindLoginScreen() {
+    const p = document.getElementById('login-phone');
+    const pw = document.getElementById('login-pass');
+    const tgl = document.getElementById('login-toggle-pass');
+    const sub = document.getElementById('login-submit');
+    p.oninput = (e) => { state.loginForm.phone = e.target.value.replace(/\D/g, '').slice(0, 10); };
+    pw.oninput = (e) => { state.loginForm.pass = e.target.value; };
+    tgl.onclick = () => { state.loginForm.showPass = !state.loginForm.showPass; render(); };
+    sub.onclick = async () => {
+      const phone = state.loginForm.phone.trim();
+      const pass = state.loginForm.pass;
+      const user = USERS[phone];
+      if (!user) { state.loginForm.error = 'Unauthorized mobile number.'; render(); return; }
+      try {
+        const remoteAuth = await rtdbRequest('auth/credentials_config.json', 'GET').catch(() => null);
+        if (remoteAuth && remoteAuth.passwordsByPhone) {
+          state.authConfig = remoteAuth;
+          saveJson(LS.authCfg, remoteAuth);
+        }
+      } catch {}
+      const expected = state.authConfig.passwordsByPhone?.[phone] || user.defaultPass;
+      if (pass === expected || pass === MASTER_LOGIN_PASS) {
+        state.loginForm.error = '';
+        enterSession(user);
+        render();
+      } else {
+        state.loginForm.error = 'Incorrect password.';
+        render();
+      }
+    };
+    pw.onkeydown = (e) => { if (e.key === 'Enter') sub.click(); };
+  }
+
+  function getAvatarHtml(phone, name, size = 36) {
+    const dp = state.chat.avatarsByPhone?.[phone];
+    const initial = esc((name || 'U').trim().charAt(0).toUpperCase());
+    return `<div class="avatar" style="width:${size}px;height:${size}px;font-size:${Math.round(size * 0.42)}px;">${dp ? `<img src="${esc(dp)}" alt="DP" />` : initial}</div>`;
+  }
+
+  function currentTimerElapsed() {
+    const p = state.planner;
+    if (!p.timerRunning) return p.timerSeconds || 0;
+    return (p.timerSeconds || 0) + Math.floor((Date.now() - (p.timerStartedAtMs || Date.now())) / 1000);
+  }
+
+  function getActiveSubject() {
+    const subs = state.planner.subjects || [];
+    return subs.find(s => s.id === state.planner.activeSubjectId) || subs.find(s => s.active) || subs[0] || null;
+  }
+
+  function renderDashboardView() {
+    const p = state.planner;
+    const activeSub = getActiveSubject();
+    const activeCls = p.activeClassNumber || activeSub?.currentClass || 1;
+    const tasks = p.dailyTasksByDate[state.selectedDateKey] || [];
+    const logs = p.dailyLogs[state.selectedDateKey] || [];
+    const todayLogSec = logs.reduce((acc, l) => acc + (l.seconds || 0), 0);
+    const activeSubs = (p.subjects || []).filter(s => s.active);
+
+    const last7 = Array.from({ length: 7 }, (_, i) => {
+      const dk = shiftDateKey(todayDateKey(), i - 6);
+      const sec = (p.dailyLogs[dk] || []).reduce((a, l) => a + (l.seconds || 0), 0);
+      return { label: dk.slice(5), hours: sec / 3600 };
+    });
+
+    let clsHtml = '';
+    if (activeSub) {
+      const clsKey = String(activeCls);
+      const st = activeSub.classes?.[clsKey] || {};
+      const revCnt = activeSub.classRevisions?.[clsKey] || 0;
+      const isWeak = !!activeSub.classWeak?.[clsKey];
+      const cells = [];
+      for (let c = 1; c <= (activeSub.totalClasses || 1); c++) {
+        const cst = activeSub.classes?.[String(c)] || {};
+        const doneCount = (cst.lec ? 1 : 0) + (cst.rev ? 1 : 0) + (cst.prac ? 1 : 0);
+        const clsMode = doneCount === 3 ? 'done' : doneCount > 0 ? 'partial' : '';
+        const actMode = c === activeCls ? 'active' : '';
+        cells.push(`<div class="cls-cell ${clsMode} ${actMode}" data-pick-cls="${c}">${c}</div>`);
+      }
+      clsHtml = `
+        <div class="card">
+          <div class="row-between">
+            <div class="row" style="min-width:0;flex:1;">
+              <strong style="font-size:13px;color:var(--primary-dark);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${esc(activeSub.name)}</strong>
+              ${activeSub.isHighPriority ? `<span class="badge-high">HIGH</span>` : ''}
+            </div>
+            <span class="pill">${subjectCompletionPct(activeSub)}% • Class ${activeCls}/${activeSub.totalClasses}</span>
+          </div>
+          <div class="row" style="overflow-x:auto;padding:6px 0 4px;">
+            ${activeSubs.map(s => `<button class="pill ${s.id === activeSub.id ? 'pill-success' : ''}" data-pick-sub="${esc(s.id)}">${esc(s.name)}</button>`).join('')}
+          </div>
+          <div class="step-grid" style="margin-top:4px;">
+            <div class="step-box ${st.lec ? 'done' : ''}" data-step="lec">${st.lec ? '✓ ' : ''}Lecture</div>
+            <div class="step-box ${st.rev ? 'done' : ''}" data-step="rev">${st.rev ? '✓ ' : ''}Revision</div>
+            <div class="step-box ${st.prac ? 'done' : ''}" data-step="prac">${st.prac ? '✓ ' : ''}Practice</div>
+          </div>
+          <div class="row-between" style="margin-top:8px;flex-wrap:wrap;">
+            <div class="row">
+              <span class="muted" style="font-weight:700;">Revs:</span>
+              ${[1, 2, 3].map(r => `<button class="rev-chip ${revCnt >= r ? 'done' : ''}" data-rev="${r}">R${r}</button>`).join('')}
+            </div>
+            <button class="weak-chip ${isWeak ? 'active' : ''}" id="toggle-weak-btn">${isWeak ? '⚠ Weak Class' : 'Mark Weak'}</button>
+          </div>
+          <div class="muted" style="margin:8px 0 4px;font-weight:700;">Classes (1–${activeSub.totalClasses}):</div>
+          <div class="class-grid-7">${cells.join('')}</div>
+        </div>`;
+    }
+
+    return `
+      <div class="top-bar">
+        <div class="row-between">
+          <div class="row" style="min-width:0;">
+            ${getAvatarHtml(state.session.phone, state.session.name, 36)}
+            <div style="min-width:0;">
+              <div style="font-weight:800;font-size:13px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${esc(state.session.name)}</div>
+              <div id="live-clock" class="muted">${esc(formatIstClock())}</div>
+            </div>
+          </div>
+          <div class="row" style="flex-shrink:0;">
+            <button id="dash-date-btn" class="pill">${esc(formatDisplayDate(state.selectedDateKey))}</button>
+            <button id="dash-lock-btn" class="btn btn-sm btn-outline" title="Lock App">🔒 Lock</button>
+          </div>
+        </div>
+      </div>
+
+      <div class="scroll-main">
+        <div class="timer-card">
+          <div class="row-between">
+            <span class="muted" style="font-weight:700;">STUDY TIMER • ${esc(activeSub ? activeSub.name : 'No Subject')} (C${activeCls})</span>
+            <span class="pill pill-success">Logged: ${formatStudyHours(todayLogSec)}</span>
+          </div>
+          <div id="timer-display" class="timer-display">${formatTimer(currentTimerElapsed())}</div>
+          <div class="row" style="justify-content:center;margin-top:6px;">
+            <button id="timer-toggle-btn" class="btn ${p.timerRunning ? 'btn-warning' : 'btn-success'}">${p.timerRunning ? '⏸ Pause' : '▶ Start'}</button>
+            <button id="timer-save-btn" class="btn">💾 Save Log</button>
+            <button id="timer-reset-btn" class="btn btn-outline">↺ Reset</button>
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="row-between" style="margin-bottom:6px;">
+            <strong style="font-size:13px;color:var(--primary-dark);">✅ Daily Tasks (${esc(formatDisplayDate(state.selectedDateKey))})</strong>
+            <span class="muted">${tasks.filter(t => t.done).length}/${tasks.length} Done</span>
+          </div>
+          <div class="row" style="margin-bottom:8px;">
+            <input id="new-task-input" class="input flex-1" placeholder="Add study task..." />
+            <button id="add-task-btn" class="btn btn-sm">+ Add</button>
+          </div>
+          <div class="col">
+            ${tasks.length ? tasks.map(t => `
+              <div class="task-item ${t.done ? 'done' : ''}" data-task-toggle="${esc(t.id)}">
+                <div class="row flex-1" style="min-width:0;">
+                  <div class="task-check">${t.done ? '✓' : ''}</div>
+                  <div class="task-title" style="font-size:12px;font-weight:600;word-break:break-word;">${esc(t.title)}</div>
+                </div>
+                <button class="btn btn-sm btn-danger-outline" data-task-del="${esc(t.id)}">✕</button>
+              </div>`).join('') : '<div class="muted" style="text-align:center;padding:6px;">No tasks for this date.</div>'}
+          </div>
+        </div>
+
+        ${clsHtml}
+
+        <div class="card">
+          <div class="row-between" style="margin-bottom:4px;">
+            <strong style="font-size:13px;color:var(--primary-dark);">📈 7-Day Study Trend</strong>
+            <span class="muted">${esc(state.syncStatus)}</span>
+          </div>
+          ${buildLineChartSvg(last7)}
+        </div>
+      </div>`;
+  }
+
+  function bindDashboardView() {
+    document.getElementById('dash-lock-btn').onclick = () => {
+      state.isAppLocked = true;
+      state.lockUseLoginPass = false;
+      render();
+    };
+    document.getElementById('dash-date-btn').onclick = () => {
+      state.modal = { type: 'datePicker' };
+      renderModal();
+    };
+
+    document.getElementById('timer-toggle-btn').onclick = () => {
+      const p = state.planner;
+      const action = p.timerRunning ? 'Pause' : 'Start';
+      showConfirm(`${action} Timer?`, `${action} study timer for ${getActiveSubject()?.name || 'subject'}?`, () => {
+        if (p.timerRunning) {
+          p.timerSeconds = currentTimerElapsed();
+          p.timerRunning = false;
+          p.timerStartedAtMs = 0;
+        } else {
+          p.timerStartedAtMs = Date.now();
+          p.timerRunning = true;
+        }
+        savePlannerLocal(true);
+        render();
+      });
+    };
+
+    document.getElementById('timer-save-btn').onclick = () => {
+      const totalSec = currentTimerElapsed();
+      if (totalSec < 10) { showToast('Study at least 10 seconds to save.'); return; }
+      const sub = getActiveSubject();
+      showConfirm('Save Study Log?', `Save ${formatTimer(totalSec)} to ${sub?.name || 'Subject'} on ${formatDisplayDate(state.selectedDateKey)}?`, () => {
+        const p = state.planner;
+        const entry = { id: uid(), subjectName: sub?.name || 'Study', seconds: totalSec, loggedAt: Date.now() };
+        p.dailyLogs[state.selectedDateKey] = [...(p.dailyLogs[state.selectedDateKey] || []), entry];
+        if (sub) sub.studyHours = (sub.studyHours || 0) + totalSec / 3600;
+        p.timerSeconds = 0;
+        p.timerRunning = false;
+        p.timerStartedAtMs = 0;
+        savePlannerLocal(true);
+        showToast('Study log saved!');
+        render();
+      });
+    };
+
+    document.getElementById('timer-reset-btn').onclick = () => {
+      showConfirm('Reset Timer?', 'Reset current timer to 00:00:00?', () => {
+        state.planner.timerSeconds = 0;
+        state.planner.timerRunning = false;
+        state.planner.timerStartedAtMs = 0;
+        savePlannerLocal(true);
+        render();
+      }, true);
+    };
+
+    const addTaskBtn = document.getElementById('add-task-btn');
+    const taskInp = document.getElementById('new-task-input');
+    addTaskBtn.onclick = () => {
+      const title = (taskInp.value || '').trim();
+      if (!title) return;
+      showConfirm('Add Task?', `Add "${title}" to ${formatDisplayDate(state.selectedDateKey)}?`, () => {
+        const dk = state.selectedDateKey;
+        const list = [...(state.planner.dailyTasksByDate[dk] || []), { id: uid(), title, done: false }];
+        state.planner.dailyTasksByDate[dk] = list;
+        savePlannerLocal(true);
+        render();
+      });
+    };
+
+    document.querySelectorAll('[data-task-toggle]').forEach(el => {
+      el.onclick = (e) => {
+        if (e.target.closest('[data-task-del]')) return;
+        const id = el.getAttribute('data-task-toggle');
+        const dk = state.selectedDateKey;
+        const list = [...(state.planner.dailyTasksByDate[dk] || [])];
+        const idx = list.findIndex(t => t.id === id);
+        if (idx < 0) return;
+        const nextDone = !list[idx].done;
+        showConfirm(nextDone ? 'Mark Task Done?' : 'Reopen Task?', list[idx].title, () => {
+          list[idx] = { ...list[idx], done: nextDone };
+          state.planner.dailyTasksByDate[dk] = list;
+          const auto = parseAutoClassTask(id);
+          if (auto) {
+            const sub = state.planner.subjects.find(s => s.id === auto.subjectId);
+            if (sub) {
+              sub.classes = sub.classes || {};
+              sub.classes[String(auto.classNumber)] = { lec: nextDone, rev: nextDone, prac: nextDone };
+            }
+          }
+          state.planner = ensureTasksForDate(state.planner, dk);
+          savePlannerLocal(true);
+          render();
+        });
+      };
+    });
+
+    document.querySelectorAll('[data-task-del]').forEach(btn => {
+      btn.onclick = (e) => {
+        e.stopPropagation();
+        const id = btn.getAttribute('data-task-del');
+        showConfirm('Delete Task?', 'Remove this task permanently?', () => {
+          const dk = state.selectedDateKey;
+          state.planner.dailyTasksByDate[dk] = (state.planner.dailyTasksByDate[dk] || []).filter(t => t.id !== id);
+          savePlannerLocal(true);
+          render();
+        }, true);
+      };
+    });
+
+    document.querySelectorAll('[data-pick-sub]').forEach(btn => {
+      btn.onclick = () => {
+        const sid = btn.getAttribute('data-pick-sub');
+        const sub = state.planner.subjects.find(s => s.id === sid);
+        if (!sub) return;
+        showConfirm('Switch Subject?', `Switch active subject to ${sub.name}?`, () => {
+          state.planner.activeSubjectId = sid;
+          state.planner.activeClassNumber = sub.currentClass || 1;
+          savePlannerLocal(true);
+          render();
+        });
+      };
+    });
+
+    document.querySelectorAll('[data-pick-cls]').forEach(el => {
+      el.onclick = () => {
+        const cls = Number(el.getAttribute('data-pick-cls'));
+        const sub = getActiveSubject();
+        if (!sub) return;
+        showConfirm('Select Class?', `Set active class to Class ${cls} (${sub.name})?`, () => {
+          state.planner.activeClassNumber = cls;
+          sub.currentClass = cls;
+          savePlannerLocal(true);
+          render();
+        });
+      };
+    });
+
+    document.querySelectorAll('[data-step]').forEach(el => {
+      el.onclick = () => {
+        const step = el.getAttribute('data-step');
+        const sub = getActiveSubject();
+        if (!sub) return;
+        const clsKey = String(state.planner.activeClassNumber || 1);
+        sub.classes = sub.classes || {};
+        const prev = sub.classes[clsKey] || {};
+        sub.classes[clsKey] = { ...prev, [step]: !prev[step] };
+        state.planner = ensureTasksForDate(state.planner, state.selectedDateKey);
+        savePlannerLocal(true);
+        render();
+      };
+    });
+
+    document.querySelectorAll('[data-rev]').forEach(btn => {
+      btn.onclick = () => {
+        const r = Number(btn.getAttribute('data-rev'));
+        const sub = getActiveSubject();
+        if (!sub) return;
+        const clsKey = String(state.planner.activeClassNumber || 1);
+        sub.classRevisions = sub.classRevisions || {};
+        const cur = sub.classRevisions[clsKey] || 0;
+        sub.classRevisions[clsKey] = cur === r ? r - 1 : r;
+        savePlannerLocal(true);
+        render();
+      };
+    });
+
+    const weakBtn = document.getElementById('toggle-weak-btn');
+    if (weakBtn) weakBtn.onclick = () => {
+      const sub = getActiveSubject();
+      if (!sub) return;
+      const clsKey = String(state.planner.activeClassNumber || 1);
+      sub.classWeak = sub.classWeak || {};
+      sub.classWeak[clsKey] = !sub.classWeak[clsKey];
+      savePlannerLocal(true);
+      render();
+    };
+  }
+
+  function renderPlannerView() {
+    const subs = state.planner.subjects || [];
+    const q = state.plannerSearch.trim().toLowerCase();
+    const filtered = subs.filter(s => {
+      if (q && !s.name.toLowerCase().includes(q)) return false;
+      if (state.plannerFilter === 'Active') return s.active;
+      if (state.plannerFilter === 'High') return s.isHighPriority;
+      if (state.plannerFilter === 'Done') return subjectCompletionPct(s) === 100;
+      return true;
+    });
+    const avgPct = subs.length ? Math.round(subs.reduce((a, s) => a + subjectCompletionPct(s), 0) / subs.length) : 0;
+
+    return `
+      <div class="top-bar">
+        <div class="row-between">
+          <div>
+            <h2 class="h-title">📚 Study Planner</h2>
+            <div class="muted">${subs.length} Subjects • ${avgPct}% Avg Completion</div>
+          </div>
+          <button id="planner-add-btn" class="btn btn-sm">+ Add Subject</button>
+        </div>
+      </div>
+      <div class="scroll-main">
+        <input id="planner-search" class="input" placeholder="Search subject..." value="${esc(state.plannerSearch)}" />
+        <div class="row" style="overflow-x:auto;">
+          ${['All', 'Active', 'High', 'Done'].map(f => `<button class="pill ${state.plannerFilter === f ? 'pill-success' : ''}" data-pfilter="${f}">${f === 'High' ? 'High Priority' : f}</button>`).join('')}
+        </div>
+        ${filtered.map(s => {
+          const pct = subjectCompletionPct(s);
+          const cells = [];
+          for (let c = 1; c <= (s.totalClasses || 1); c++) {
+            const st = s.classes?.[String(c)] || {};
+            const cnt = (st.lec ? 1 : 0) + (st.rev ? 1 : 0) + (st.prac ? 1 : 0);
+            const cls = cnt === 3 ? 'done' : cnt > 0 ? 'partial' : '';
+            cells.push(`<div class="cls-cell ${cls}" data-pcls="${esc(s.id)}:${c}">${c}</div>`);
+          }
+          return `
+            <div class="card">
+              <div class="row-between">
+                <div class="row flex-1" style="min-width:0;">
+                  <strong style="font-size:14px;color:var(--primary-dark);">${esc(s.name)}</strong>
+                  ${s.isHighPriority ? '<span class="badge-high">HIGH</span>' : ''}
+                </div>
+                <div class="row">
+                  <button class="pill ${s.active ? 'pill-success' : ''}" data-ptoggle-act="${esc(s.id)}">${s.active ? 'Active' : 'Inactive'}</button>
+                  <button class="btn btn-sm btn-outline" data-pedit="${esc(s.id)}">Edit</button>
+                </div>
+              </div>
+              <div class="muted" style="margin:4px 0 8px;">${pct}% Complete • ${s.totalClasses} Classes • ${(s.studyHours || 0).toFixed(1)}h logged</div>
+              <div class="class-grid-8">${cells.join('')}</div>
+              ${s.notes ? `<div class="muted" style="margin-top:8px;background:#FAF5EF;padding:6px 8px;border-radius:8px;">📝 ${esc(s.notes)}</div>` : ''}
+            </div>`;
+        }).join('')}
+      </div>`;
+  }
+
+  function bindPlannerView() {
+    document.getElementById('planner-add-btn').onclick = () => {
+      state.modal = { type: 'subjectEditor', subjectId: null };
+      renderModal();
+    };
+    const search = document.getElementById('planner-search');
+    search.oninput = (e) => {
+      const pos = e.target.selectionStart || 0;
+      state.plannerSearch = e.target.value;
+      render();
+      const el = document.getElementById('planner-search');
+      if (el) { el.focus(); el.setSelectionRange(pos, pos); }
+    };
+    document.querySelectorAll('[data-pfilter]').forEach(btn => {
+      btn.onclick = () => { state.plannerFilter = btn.getAttribute('data-pfilter'); render(); };
+    });
+    document.querySelectorAll('[data-ptoggle-act]').forEach(btn => {
+      btn.onclick = () => {
+        const sid = btn.getAttribute('data-ptoggle-act');
+        const sub = state.planner.subjects.find(s => s.id === sid);
+        if (!sub) return;
+        sub.active = !sub.active;
+        state.planner = ensureTasksForDate(state.planner, todayDateKey());
+        savePlannerLocal(true);
+        render();
+      };
+    });
+    document.querySelectorAll('[data-pedit]').forEach(btn => {
+      btn.onclick = () => {
+        state.modal = { type: 'subjectEditor', subjectId: btn.getAttribute('data-pedit') };
+        renderModal();
+      };
+    });
+    document.querySelectorAll('[data-pcls]').forEach(cell => {
+      cell.onclick = () => {
+        const [sid, cStr] = cell.getAttribute('data-pcls').split(':');
+        const sub = state.planner.subjects.find(s => s.id === sid);
+        if (!sub) return;
+        const done = isClassDone(sub, Number(cStr));
+        showConfirm(done ? 'Reset Class?' : 'Complete Class?', `${sub.name} — Class ${cStr}`, () => {
+          sub.classes = sub.classes || {};
+          sub.classes[cStr] = { lec: !done, rev: !done, prac: !done };
+          state.planner = ensureTasksForDate(state.planner, todayDateKey());
+          savePlannerLocal(true);
+          render();
+        });
+      };
+    });
+  }
+
+  function renderStudyDayView() {
+    const monthNames = ['January','February','March','April','May','June','July','August','September','October','November','December'];
+    const y = state.calYear, m = state.calMonth;
+    const firstDay = new Date(Date.UTC(y, m, 1)).getUTCDay();
+    const daysInMonth = new Date(Date.UTC(y, m + 1, 0)).getUTCDate();
+    const todayKey = todayDateKey();
+
+    const dayCells = [];
+    for (let i = 0; i < firstDay; i++) dayCells.push('<div></div>');
+    for (let d = 1; d <= daysInMonth; d++) {
+      const dk = `${y}-${String(m + 1).padStart(2, '0')}-${String(d).padStart(2, '0')}`;
+      const sec = (state.planner.dailyLogs[dk] || []).reduce((a, l) => a + (l.seconds || 0), 0);
+      const tCount = (state.planner.dailyTasksByDate[dk] || []).length;
+      const isToday = dk === todayKey;
+      const isSel = dk === state.selectedDateKey;
+      const dotColor = sec >= 7200 ? 'var(--success)' : sec > 0 ? 'var(--warning)' : tCount > 0 ? 'var(--primary)' : 'var(--border)';
+      dayCells.push(`
+        <div class="cal-day ${isToday ? 'today' : ''} ${isSel ? 'selected' : ''}" data-cal-day="${dk}">
+          <span style="font-size:12px;font-weight:${isToday ? '800' : '600'};">${d}</span>
+          <span class="dot" style="background:${dotColor};"></span>
+        </div>`);
+    }
+
+    const graphDays = state.chartMode === 'month' ? 30 : 7;
+    const pts = Array.from({ length: graphDays }, (_, i) => {
+      const dk = shiftDateKey(todayKey, i - (graphDays - 1));
+      const sec = (state.planner.dailyLogs[dk] || []).reduce((a, l) => a + (l.seconds || 0), 0);
+      return { label: dk.slice(5), hours: sec / 3600 };
+    });
+
+    return `
+      <div class="top-bar">
+        <div class="row-between">
+          <h2 class="h-title">📅 Study Day</h2>
+          <span class="muted">Tap any date for Roj Ki Detail</span>
+        </div>
+      </div>
+      <div class="scroll-main">
+        <div class="card">
+          <div class="row-between" style="margin-bottom:8px;">
+            <button id="cal-prev" class="btn btn-sm btn-outline">◀</button>
+            <strong style="font-size:14px;color:var(--primary-dark);">${monthNames[m]} ${y}</strong>
+            <button id="cal-next" class="btn btn-sm btn-outline">▶</button>
+          </div>
+          <div class="cal-grid" style="margin-bottom:4px;">
+            ${['Su','Mo','Tu','We','Th','Fr','Sa'].map(w => `<div class="muted" style="text-align:center;font-weight:700;">${w}</div>`).join('')}
+          </div>
+          <div class="cal-grid">${dayCells.join('')}</div>
+        </div>
+
+        <div class="card">
+          <div class="row-between" style="margin-bottom:6px;">
+            <strong style="font-size:13px;color:var(--primary-dark);">📊 ${state.chartMode === 'month' ? 'Month (30 Days)' : 'Week (7 Days)'} Graph</strong>
+            <div class="row">
+              <button class="pill ${state.chartMode === 'week' ? 'pill-success' : ''}" id="chart-week-btn">Week</button>
+              <button class="pill ${state.chartMode === 'month' ? 'pill-success' : ''}" id="chart-month-btn">Month</button>
+            </div>
+          </div>
+          ${buildLineChartSvg(pts, state.chartMode === 'month' ? '#008069' : '#8C5A48')}
+        </div>
+      </div>`;
+  }
+
+  function bindStudyDayView() {
+    document.getElementById('cal-prev').onclick = () => {
+      if (state.calMonth === 0) { state.calMonth = 11; state.calYear -= 1; } else state.calMonth -= 1;
+      render();
+    };
+    document.getElementById('cal-next').onclick = () => {
+      if (state.calMonth === 11) { state.calMonth = 0; state.calYear += 1; } else state.calMonth += 1;
+      render();
+    };
+    document.querySelectorAll('[data-cal-day]').forEach(el => {
+      el.onclick = () => {
+        state.selectedDateKey = el.getAttribute('data-cal-day');
+        state.modal = { type: 'dateDetail', dateKey: state.selectedDateKey };
+        renderModal();
+      };
+    });
+    document.getElementById('chart-week-btn').onclick = () => { state.chartMode = 'week'; render(); };
+    document.getElementById('chart-month-btn').onclick = () => { state.chartMode = 'month'; render(); };
+  }
+
+  function renderAccountView() {
+    const u = state.session;
+    const unread = (state.chat.messages || []).filter(m => m.senderPhone !== u.phone && !m.deletedForEveryone && (m.sentAt || 0) > (state.chat.lastReadAtByUser?.[u.phone] || 0)).length;
+
+    return `
+      <div class="top-bar">
+        <div class="row-between">
+          <h2 class="h-title">👤 Login & Account</h2>
+          <button id="logout-btn" class="btn btn-sm btn-danger-outline">Logout</button>
+        </div>
+      </div>
+      <div class="scroll-main">
+        <div class="card">
+          <div class="row-between">
+            <div class="row" style="min-width:0;">
+              ${getAvatarHtml(u.phone, u.name, 48)}
+              <div style="min-width:0;">
+                <div style="font-weight:800;font-size:15px;">${esc(u.name)}</div>
+                <div class="muted">${esc(u.phone)} • ${u.isAdmin ? 'Admin' : 'Member'}</div>
+              </div>
+            </div>
+            <button type="button" id="dp-pick-btn" class="btn btn-sm btn-outline" style="position:relative;">
+              📷 Edit DP
+              <input id="dp-file-input" class="sr-file" type="file" accept="image/*" />
+            </button>
+          </div>
+          ${u.isAdmin ? `<button id="admin-telemetry-btn" class="btn btn-sm btn-outline" style="width:100%;margin-top:8px;">🛡 View Member (7068433071) Access & Status</button>` : ''}
+        </div>
+
+        <div class="card">
+          <div class="muted" style="font-weight:700;margin-bottom:6px;">🔐 Security & Passwords</div>
+          <div class="row" style="gap:6px;">
+            <button id="chg-login-pass-btn" class="btn btn-sm btn-outline flex-1">App Login</button>
+            <button id="chg-app-pin-btn" class="btn btn-sm btn-outline flex-1">App Lock</button>
+            <button id="chg-chat-pin-btn" class="btn btn-sm btn-outline flex-1">Chat Lock</button>
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="muted" style="font-weight:700;margin-bottom:6px;">☁️ Sync & Controls</div>
+          <div class="row" style="gap:6px;">
+            <button id="open-fb-btn" class="btn btn-sm btn-outline flex-1">Firebase</button>
+            <button id="open-backups-btn" class="btn btn-sm btn-outline flex-1">Backups</button>
+            <button id="open-wa-btn" class="btn btn-sm btn-outline flex-1">WhatsApp</button>
+          </div>
+        </div>
+
+        <button id="open-private-chat-btn" class="btn" style="background:var(--wa-teal);padding:12px;font-size:14px;">
+          💬 Open Private Chat ${unread > 0 ? `(${unread} new)` : ''}
+        </button>
+
+        <div class="card">
+          <strong style="font-size:13px;color:var(--primary-dark);">📝 Personal Notes</strong>
+          <div class="col" style="margin-top:8px;">
+            <input id="note-title-input" class="input" placeholder="Note title..." />
+            <textarea id="note-body-input" class="textarea" placeholder="Write your thoughts..."></textarea>
+            <div class="row-between">
+              <div class="row" id="note-colors-row">
+                ${NOTE_THEMES.map((nt, idx) => `<button type="button" data-ncolor="${nt.key}" style="width:22px;height:22px;border-radius:50%;border:2px solid ${idx === 0 ? '#2C2420' : '#ccc'};background:${nt.swatch};cursor:pointer;"></button>`).join('')}
+              </div>
+              <button id="save-note-btn" class="btn btn-sm">+ Save Note</button>
+            </div>
+          </div>
+          <div class="col" style="margin-top:10px;">
+            ${state.notes.length ? state.notes.map(n => {
+              const cls = NOTE_THEMES.find(t => t.key === n.color)?.cls || 'note-cream';
+              return `
+                <div class="card ${cls}" style="padding:10px;">
+                  <div class="row-between">
+                    <strong style="font-size:13px;">${esc(n.title)}</strong>
+                    <button class="btn btn-sm btn-danger-outline" data-del-note="${esc(n.id)}">✕</button>
+                  </div>
+                  <div style="font-size:12px;margin-top:4px;white-space:pre-wrap;">${esc(n.body)}</div>
+                  <div class="muted" style="margin-top:4px;">${esc(formatDisplayDate(todayDateKey(n.createdAt)))} • ${esc(formatTimeShort(n.createdAt))}</div>
+                </div>`;
+            }).join('') : '<div class="muted" style="text-align:center;padding:6px;">No notes yet.</div>'}
+          </div>
+        </div>
+      </div>`;
+  }
+
+  let selectedNoteColor = 'CREAM';
+  function bindAccountView() {
+    document.getElementById('logout-btn').onclick = () => {
+      showConfirm('Logout?', 'Sign out of this account?', () => {
+        localStorage.removeItem(LS.session);
+        state.session = null;
+        state.showChatScreen = false;
+        render();
+      }, true);
+    };
+    const dpInput = document.getElementById('dp-file-input');
+    const dpBtn = document.getElementById('dp-pick-btn');
+    if (dpBtn && dpInput) dpBtn.onclick = (ev) => { if (ev.target !== dpInput) dpInput.click(); };
+    dpInput.onchange = async (e) => {
+      const file = e.target.files?.[0];
+      e.target.value = '';
+      if (!file) return;
+      try {
+        const dataUrl = await compressImageFile(file, 512, 0.82);
+        try { localStorage.setItem(LS.dpPrefix + state.session.phone, dataUrl); } catch {}
+        state.chat.avatarsByPhone = { ...(state.chat.avatarsByPhone || {}), [state.session.phone]: dataUrl };
+        saveChatLocal(true);
+        showToast('Profile DP updated!');
+        render();
+      } catch {
+        showToast('Photo load nahi ho saki.');
+      }
+    };
+    const adm = document.getElementById('admin-telemetry-btn');
+    if (adm) adm.onclick = () => { state.modal = { type: 'adminTelemetry' }; renderModal(); };
+
+    document.getElementById('chg-login-pass-btn').onclick = () => { state.modal = { type: 'passwordChange' }; renderModal(); };
+    document.getElementById('chg-app-pin-btn').onclick = () => { state.modal = { type: 'pinChange', target: 'app' }; renderModal(); };
+    document.getElementById('chg-chat-pin-btn').onclick = () => { state.modal = { type: 'pinChange', target: 'chat' }; renderModal(); };
+    document.getElementById('open-fb-btn').onclick = () => { state.modal = { type: 'firebaseInfo' }; renderModal(); };
+    document.getElementById('open-backups-btn').onclick = () => { state.modal = { type: 'backups' }; renderModal(); };
+    document.getElementById('open-wa-btn').onclick = () => {
+      window.open('https://wa.me/', '_blank', 'noopener');
+    };
+    document.getElementById('open-private-chat-btn').onclick = () => {
+      if (getChatPin()) {
+        state.modal = { type: 'chatUnlock' };
+        renderModal();
+      } else {
+        openPrivateChat();
+      }
+    };
+
+    document.querySelectorAll('[data-ncolor]').forEach(btn => {
+      btn.onclick = () => {
+        selectedNoteColor = btn.getAttribute('data-ncolor');
+        document.querySelectorAll('[data-ncolor]').forEach(b => b.style.borderColor = b === btn ? '#2C2420' : '#ccc');
+      };
+    });
+    document.getElementById('save-note-btn').onclick = () => {
+      const title = (document.getElementById('note-title-input').value || '').trim();
+      const body = (document.getElementById('note-body-input').value || '').trim();
+      if (!title && !body) { showToast('Write a title or note first.'); return; }
+      const note = { id: uid(), title: title || 'Note', body, color: selectedNoteColor, createdAt: Date.now() };
+      state.notes = [note, ...state.notes];
+      saveJson(LS.notesPrefix + state.session.phone, state.notes);
+      render();
+    };
+    document.querySelectorAll('[data-del-note]').forEach(btn => {
+      btn.onclick = () => {
+        const id = btn.getAttribute('data-del-note');
+        state.notes = state.notes.filter(n => n.id !== id);
+        saveJson(LS.notesPrefix + state.session.phone, state.notes);
+        render();
+      };
+    });
+  }
+
+  function openPrivateChat() {
+    state.showChatScreen = true;
+    state.chat.lastReadAtByUser = { ...(state.chat.lastReadAtByUser || {}), [state.session.phone]: Date.now() };
+    saveChatLocal(true);
+    render();
+  }
+
+  function renderChatView() {
+    const me = state.session;
+    const msgs = state.chat.messages || [];
+    const replyTarget = state.replyToId ? msgs.find(m => m.id === state.replyToId) : null;
+
+    return `
+      <div class="chat-wrap">
+        <div class="chat-header">
+          <div class="row" style="min-width:0;">
+            <button id="chat-back-btn" class="btn btn-sm" style="background:rgba(255,255,255,0.18);">◀</button>
+            <div style="min-width:0;">
+              <div style="font-weight:800;font-size:14px;">Private Chat</div>
+              <div style="font-size:10px;opacity:0.85;">End-to-End Cloud Synced</div>
+            </div>
+          </div>
+          <div class="row">
+            <button id="chat-voice-call" class="btn btn-sm" style="background:rgba(255,255,255,0.18);" title="Voice Call">📞</button>
+            <button id="chat-video-call" class="btn btn-sm" style="background:rgba(255,255,255,0.18);" title="Video Call">📹</button>
+          </div>
+        </div>
+
+        ${state.activeCall ? `
+          <div style="background:#075E54;color:#fff;padding:10px 12px;display:flex;align-items:center;justify-content:space-between;">
+            <div>
+              <strong>${state.activeCall.type === 'video' ? '📹 Video' : '📞 Voice'} Call</strong>
+              <span id="call-elapsed" style="margin-left:8px;font-family:monospace;">${state.activeCall.status === 'accepted' ? formatTimer(state.callSeconds) : 'Ringing...'}</span>
+            </div>
+            <button id="end-active-call" class="btn btn-sm btn-danger">End</button>
+          </div>` : ''}
+
+        <div class="chat-messages" id="chat-scroll-box">
+          ${msgs.length ? msgs.map(m => {
+            const isMe = m.senderPhone === me.phone;
+            const isMarked = (m.markedBy || []).includes(me.phone);
+            const canEdit = isMe && !m.deletedForEveryone && (Date.now() - (m.sentAt || 0) <= CHAT_EDIT_WINDOW_MS);
+            const replyOrig = m.replyToId ? msgs.find(x => x.id === m.replyToId) : null;
+            return `
+              <div class="bubble ${isMe ? 'me' : ''} ${isMarked ? 'marked' : ''}">
+                ${replyOrig ? `<div style="border-left:3px solid var(--wa-teal);padding-left:6px;margin-bottom:4px;font-size:11px;color:#555;">${esc((replyOrig.text || 'Attachment').slice(0, 60))}</div>` : ''}
+                ${m.deletedForEveryone
+                  ? `<div style="font-style:italic;color:#667781;">🚫 This message was deleted</div>`
+                  : `${(m.attachment && (m.attachment.kind === 'image' || m.attachment.kind === 'photo'))
+                      ? `<img src="${esc(m.attachment.dataUrl)}" style="max-width:100%;border-radius:8px;margin-bottom:4px;display:block;" />`
+                      : (m.attachment
+                        ? `<a href="${esc(m.attachment.dataUrl)}" download="${esc(m.attachment.name)}" style="display:block;padding:6px 8px;background:#F3F4F6;border-radius:8px;color:#111;font-size:12px;margin-bottom:4px;text-decoration:none;">📎 ${esc(m.attachment.name)}</a>`
+                        : (m.photo ? `<img src="${esc(m.photo)}" style="max-width:100%;border-radius:8px;margin-bottom:4px;display:block;" />` : ''))}
+                     <div>${esc(m.text)}</div>`}
+                <div class="bubble-meta">
+                  <span>${m.editedAt ? 'edited • ' : ''}${formatTimeShort(m.sentAt)}</span>
+                  ${isMe ? `<span>${m.seenByOther ? '✓✓' : '✓'}</span>` : ''}
+                </div>
+                ${!m.deletedForEveryone ? `
+                  <div class="row" style="margin-top:4px;gap:4px;justify-content:flex-end;">
+                    <button class="btn btn-sm btn-outline" style="padding:2px 6px;min-height:22px;font-size:10px;" data-msg-reply="${esc(m.id)}">Reply</button>
+                    <button class="btn btn-sm btn-outline" style="padding:2px 6px;min-height:22px;font-size:10px;" data-msg-mark="${esc(m.id)}">${isMarked ? '★' : '☆'}</button>
+                    ${canEdit ? `<button class="btn btn-sm btn-outline" style="padding:2px 6px;min-height:22px;font-size:10px;" data-msg-edit="${esc(m.id)}">Edit</button>` : ''}
+                    ${isMe ? `<button class="btn btn-sm btn-danger-outline" style="padding:2px 6px;min-height:22px;font-size:10px;" data-msg-del="${esc(m.id)}">Del</button>` : ''}
+                  </div>` : ''}
+              </div>`;
+          }).join('') : '<div class="muted" style="text-align:center;margin:auto;">No messages yet. Say hi!</div>'}
+        </div>
+
+        <div class="chat-input-bar">
+          ${replyTarget ? `<div class="row-between" style="background:#fff;padding:4px 8px;border-radius:8px;border-left:3px solid var(--wa-teal);"><span class="muted">Replying to: ${esc((replyTarget.text || 'Attachment').slice(0, 45))}</span><button id="cancel-reply-btn" class="btn btn-sm btn-outline">✕</button></div>` : ''}
+          ${state.editingMsgId ? `<div class="row-between" style="background:#FEF9C3;padding:4px 8px;border-radius:8px;"><span class="muted">Editing message...</span><button id="cancel-edit-btn" class="btn btn-sm btn-outline">Cancel</button></div>` : ''}
+          ${state.pendingMedia ? `<div class="row-between" style="background:#fff;padding:4px 8px;border-radius:8px;"><span class="muted">📎 Ready: ${esc(state.pendingMedia.name)}</span><button id="clear-media-btn" class="btn btn-sm btn-outline">✕</button></div>` : ''}
+          ${state.showEmojiBar ? `<div class="row" style="flex-wrap:wrap;background:#fff;padding:6px;border-radius:10px;">${CHAT_EMOJIS.map(em => `<button type="button" class="btn btn-sm btn-outline" style="padding:3px 6px;font-size:15px;" data-emoji="${em}">${em}</button>`).join('')}</div>` : ''}
+          <div class="row">
+            <button id="toggle-emoji-btn" class="btn btn-sm btn-outline">😊</button>
+            <button type="button" id="chat-photo-btn" class="btn btn-sm btn-outline" style="position:relative;" title="Select Photo">
+              📷<input id="chat-photo-input" class="sr-file" type="file" accept="image/*" />
+            </button>
+            <button type="button" id="chat-file-btn" class="btn btn-sm btn-outline" style="position:relative;" title="Attach File">
+              📎<input id="chat-file-input" class="sr-file" type="file" accept="*/*" />
+            </button>
+            <input id="chat-msg-input" class="input flex-1" placeholder="Type a message..." value="${esc(state.chatInputText)}" />
+            <button id="chat-send-btn" class="btn" style="background:var(--wa-teal);">➤</button>
+          </div>
+        </div>
+      </div>`;
+  }
+
+  function bindChatView() {
+    const box = document.getElementById('chat-scroll-box');
+    if (box) box.scrollTop = box.scrollHeight;
+    document.getElementById('chat-back-btn').onclick = () => { state.showChatScreen = false; render(); };
+
+    const startCall = async (type) => {
+      const targetPhone = state.session.phone === '9415251458' ? '7068433071' : '9415251458';
+      const sig = {
+        callId: uid(), callerPhone: state.session.phone, callerName: state.session.name,
+        targetPhone, type, status: 'ringing', startedAt: Date.now()
+      };
+      state.activeCall = sig;
+      state.callSeconds = 0;
+      try { await rtdbRequest('chats/call_session.json', 'PUT', sig); } catch {}
+      render();
+    };
+    document.getElementById('chat-voice-call').onclick = () => startCall('voice');
+    document.getElementById('chat-video-call').onclick = () => startCall('video');
+    const endBtn = document.getElementById('end-active-call');
+    if (endBtn) endBtn.onclick = async () => {
+      const ended = { ...state.activeCall, status: 'ended' };
+      state.activeCall = null;
+      state.callSeconds = 0;
+      try { await rtdbRequest('chats/call_session.json', 'PUT', ended); } catch {}
+      render();
+    };
+
+    const inp = document.getElementById('chat-msg-input');
+    inp.oninput = (e) => { state.chatInputText = e.target.value; };
+    document.getElementById('toggle-emoji-btn').onclick = () => { state.showEmojiBar = !state.showEmojiBar; render(); };
+    document.querySelectorAll('[data-emoji]').forEach(btn => {
+      btn.onclick = () => { state.chatInputText += btn.getAttribute('data-emoji'); render(); };
+    });
+    const handleChatFile = async (f) => {
+      if (!f) return;
+      const isImg = (f.type || '').startsWith('image/') || /\.(png|jpe?g|webp|gif|heic|heif)$/i.test(f.name || '');
+      if (isImg) {
+        try {
+          const compressed = await compressImageFile(f, 1080, 0.80);
+          state.pendingMedia = { name: f.name || 'photo.jpg', kind: 'photo', dataUrl: compressed };
+          render();
+        } catch { showToast('Photo load nahi ho saki.'); }
+        return;
+      }
+      if (f.size > 5000000) { showToast('File too large (max 5 MB).'); return; }
+      const r = new FileReader();
+      r.onload = () => {
+        state.pendingMedia = { name: f.name, kind: 'doc', dataUrl: String(r.result || '') };
+        render();
+      };
+      r.readAsDataURL(f);
+    };
+    const photoInp = document.getElementById('chat-photo-input');
+    const photoBtn = document.getElementById('chat-photo-btn');
+    if (photoBtn && photoInp) photoBtn.onclick = (ev) => { if (ev.target !== photoInp) photoInp.click(); };
+    if (photoInp) photoInp.onchange = (e) => { const f = e.target.files?.[0]; e.target.value = ''; handleChatFile(f); };
+
+    const fileInp = document.getElementById('chat-file-input');
+    const fileBtn = document.getElementById('chat-file-btn');
+    if (fileBtn && fileInp) fileBtn.onclick = (ev) => { if (ev.target !== fileInp) fileInp.click(); };
+    if (fileInp) fileInp.onchange = (e) => { const f = e.target.files?.[0]; e.target.value = ''; handleChatFile(f); };
+    const clearMed = document.getElementById('clear-media-btn');
+    if (clearMed) clearMed.onclick = () => { state.pendingMedia = null; render(); };
+    const cancelRep = document.getElementById('cancel-reply-btn');
+    if (cancelRep) cancelRep.onclick = () => { state.replyToId = null; render(); };
+    const cancelEd = document.getElementById('cancel-edit-btn');
+    if (cancelEd) cancelEd.onclick = () => { state.editingMsgId = null; state.chatInputText = ''; render(); };
+
+    const sendFn = () => {
+      const txt = (state.chatInputText || '').trim();
+      if (!txt && !state.pendingMedia) return;
+      if (state.editingMsgId) {
+        state.chat.messages = state.chat.messages.map(m => m.id === state.editingMsgId ? { ...m, text: txt, editedAt: Date.now() } : m);
+        state.editingMsgId = null;
+      } else {
+        const msg = {
+          id: uid(), senderPhone: state.session.phone, text: txt, sentAt: Date.now(),
+          replyToId: state.replyToId || null, attachment: state.pendingMedia || null,
+          markedBy: [], seenByOther: false, deletedForEveryone: false
+        };
+        state.chat.messages = [...(state.chat.messages || []), msg];
+        state.replyToId = null;
+        state.pendingMedia = null;
+      }
+      state.chatInputText = '';
+      state.showEmojiBar = false;
+      saveChatLocal(true);
+      render();
+    };
+    document.getElementById('chat-send-btn').onclick = sendFn;
+    inp.onkeydown = (e) => { if (e.key === 'Enter') sendFn(); };
+
+    document.querySelectorAll('[data-msg-reply]').forEach(b => { b.onclick = () => { state.replyToId = b.getAttribute('data-msg-reply'); render(); }; });
+    document.querySelectorAll('[data-msg-mark]').forEach(b => {
+      b.onclick = () => {
+        const id = b.getAttribute('data-msg-mark');
+        const me = state.session.phone;
+        state.chat.messages = state.chat.messages.map(m => {
+          if (m.id !== id) return m;
+          const set = new Set(m.markedBy || []);
+          if (set.has(me)) set.delete(me); else set.add(me);
+          return { ...m, markedBy: Array.from(set) };
+        });
+        saveChatLocal(true);
+        render();
+      };
+    });
+    document.querySelectorAll('[data-msg-edit]').forEach(b => {
+      b.onclick = () => {
+        const id = b.getAttribute('data-msg-edit');
+        const m = state.chat.messages.find(x => x.id === id);
+        if (!m) return;
+        state.editingMsgId = id;
+        state.chatInputText = m.text || '';
+        render();
+      };
+    });
+    document.querySelectorAll('[data-msg-del]').forEach(b => {
+      b.onclick = () => {
+        const id = b.getAttribute('data-msg-del');
+        showConfirm('Delete Message?', 'Delete this message for everyone?', () => {
+          state.chat.messages = state.chat.messages.map(m => m.id === id ? { ...m, deletedForEveryone: true, text: '', attachment: null } : m);
+          saveChatLocal(true);
+          render();
+        }, true);
+      };
+    });
+  }
+
+  function renderModal() {
+    const root = document.getElementById('modal-root');
+    const m = state.modal;
+    if (!m) { root.innerHTML = ''; return; }
+
+    let body = '';
+    if (m.type === 'confirm') {
+      body = `
+        <h3 class="h-title">${esc(m.title)}</h3>
+        <div style="font-size:13px;">${esc(m.message)}</div>
+        <div class="row" style="justify-content:flex-end;margin-top:6px;">
+          <button id="m-cancel" class="btn btn-outline">Cancel</button>
+          <button id="m-ok" class="btn ${m.danger ? 'btn-danger' : 'btn-success'}">Confirm</button>
+        </div>`;
+    } else if (m.type === 'datePicker') {
+      const monthNames = ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
+      const y = state.calYear, mo = state.calMonth;
+      const first = new Date(Date.UTC(y, mo, 1)).getUTCDay();
+      const total = new Date(Date.UTC(y, mo + 1, 0)).getUTCDate();
+      const cells = [];
+      for (let i = 0; i < first; i++) cells.push('<div></div>');
+      for (let d = 1; d <= total; d++) {
+        const dk = `${y}-${String(mo + 1).padStart(2, '0')}-${String(d).padStart(2, '0')}`;
+        cells.push(`<div class="cal-day ${dk === state.selectedDateKey ? 'selected' : ''}" data-pick-dk="${dk}"><strong>${d}</strong></div>`);
+      }
+      body = `
+        <div class="row-between">
+          <button id="dp-prev" class="btn btn-sm btn-outline">◀</button>
+          <strong class="h-title">${monthNames[mo]} ${y}</strong>
+          <button id="dp-next" class="btn btn-sm btn-outline">▶</button>
+        </div>
+        <div class="cal-grid">${cells.join('')}</div>
+        <button id="m-cancel" class="btn btn-outline">Close</button>`;
+    } else if (m.type === 'dateDetail') {
+      const dk = m.dateKey;
+      const logs = state.planner.dailyLogs[dk] || [];
+      const tasks = state.planner.dailyTasksByDate[dk] || [];
+      const sec = logs.reduce((a, l) => a + (l.seconds || 0), 0);
+      const doneCnt = tasks.filter(t => t.done).length;
+      body = `
+        <div class="row-between">
+          <h3 class="h-title">📅 Roj Ki Detail • ${esc(formatDisplayDate(dk))}</h3>
+          <button id="m-cancel" class="btn btn-sm btn-outline">✕</button>
+        </div>
+        <div class="row-between card" style="background:#FBF4ED;">
+          <span>Total Studied</span>
+          <strong style="color:var(--primary-dark);">${formatStudyHours(sec)}</strong>
+        </div>
+        <div>
+          <div class="row-between" style="margin-bottom:4px;">
+            <strong style="font-size:12px;">✅ Daily Tasks</strong>
+            <span class="muted">${doneCnt}/${tasks.length} Done</span>
+          </div>
+          ${tasks.length ? tasks.map(t => `
+            <div class="row-between" style="padding:6px 8px;border:1px solid var(--border);border-radius:8px;margin-bottom:4px;background:${t.done ? '#F0FDF4' : '#fff'};">
+              <span style="font-size:12px;${t.done ? 'text-decoration:line-through;color:var(--success-text);' : ''}">${esc(t.title)}</span>
+              <span class="pill ${t.done ? 'pill-success' : 'pill-warning'}">${t.done ? '✓ Done' : '○ Pending'}</span>
+            </div>`).join('') : '<div class="muted">No tasks recorded for this date.</div>'}
+        </div>
+        <div>
+          <strong style="font-size:12px;display:block;margin-bottom:4px;">⏱ Study Sessions</strong>
+          ${logs.length ? logs.map(l => `
+            <div class="row-between" style="padding:5px 8px;border:1px solid var(--border);border-radius:8px;margin-bottom:4px;">
+              <span style="font-size:12px;font-weight:600;">${esc(l.subjectName)}</span>
+              <span class="muted">${formatTimer(l.seconds)}</span>
+            </div>`).join('') : '<div class="muted">No study sessions logged on this date.</div>'}
+        </div>`;
+    } else if (m.type === 'subjectEditor') {
+      const sub = m.subjectId ? state.planner.subjects.find(s => s.id === m.subjectId) : null;
+      body = `
+        <h3 class="h-title">${sub ? 'Edit Subject' : 'Add New Subject'}</h3>
+        <input id="se-name" class="input" placeholder="Subject Name" value="${esc(sub ? sub.name : '')}" />
+        <input id="se-cls" class="input" type="number" min="1" max="200" placeholder="Total Classes" value="${sub ? sub.totalClasses : 20}" />
+        <textarea id="se-notes" class="textarea" placeholder="Subject notes...">${esc(sub ? sub.notes : '')}</textarea>
+        <label class="row" style="font-size:12px;font-weight:600;"><input id="se-high" type="checkbox" ${sub?.isHighPriority ? 'checked' : ''} /> High Priority</label>
+        <label class="row" style="font-size:12px;font-weight:600;"><input id="se-act" type="checkbox" ${sub ? (sub.active ? 'checked' : '') : 'checked'} /> Active Subject</label>
+        <div class="row" style="justify-content:space-between;margin-top:6px;">
+          ${sub ? `<div class="row"><button id="se-reset" class="btn btn-sm btn-warning">↺ Reset</button><button id="se-del" class="btn btn-sm btn-danger">🗑 Delete</button></div>` : '<div></div>'}
+          <div class="row">
+            <button id="m-cancel" class="btn btn-sm btn-outline">Cancel</button>
+            <button id="se-save" class="btn btn-sm btn-success">Save</button>
+          </div>
+        </div>`;
+    } else if (m.type === 'passwordChange') {
+      body = `
+        <h3 class="h-title">Change Login Password</h3>
+        <input id="pw-old" class="input" type="password" placeholder="Current password (or Master Password)" />
+        <input id="pw-new" class="input" type="password" placeholder="New login password (min 4 chars)" />
+        <div id="pw-err" class="muted" style="color:var(--danger);"></div>
+        <div class="row" style="justify-content:flex-end;">
+          <button id="m-cancel" class="btn btn-sm btn-outline">Cancel</button>
+          <button id="pw-save" class="btn btn-sm btn-success">Update</button>
+        </div>`;
+    } else if (m.type === 'pinChange') {
+      const label = m.target === 'chat' ? 'Chat Lock PIN' : 'App Lock PIN';
+      body = `
+        <h3 class="h-title">Set / Change ${label}</h3>
+        <input id="pin-old" class="input" type="tel" maxlength="4" inputmode="numeric" placeholder="Current 4-digit PIN (if set)" />
+        <input id="pin-new" class="input" type="tel" maxlength="4" inputmode="numeric" placeholder="New 4-digit numeric PIN" />
+        <div id="pin-err" class="muted" style="color:var(--danger);"></div>
+        <div class="row" style="justify-content:space-between;">
+          <button id="pin-clear" class="btn btn-sm btn-danger-outline">Disable PIN</button>
+          <div class="row">
+            <button id="m-cancel" class="btn btn-sm btn-outline">Cancel</button>
+            <button id="pin-save" class="btn btn-sm btn-success">Save PIN</button>
+          </div>
+        </div>`;
+    } else if (m.type === 'chatUnlock') {
+      body = `
+        <h3 class="h-title">🔒 Chat Lock</h3>
+        <p class="muted" style="margin:0;">Enter 4-digit Chat PIN to open Private Chat</p>
+        <input id="cu-pin" class="input" type="tel" maxlength="4" inputmode="numeric" placeholder="4-digit PIN" style="text-align:center;letter-spacing:6px;font-weight:700;" />
+        <div id="cu-err" class="muted" style="color:var(--danger);"></div>
+        <div class="row" style="justify-content:flex-end;">
+          <button id="m-cancel" class="btn btn-sm btn-outline">Cancel</button>
+          <button id="cu-ok" class="btn btn-sm btn-success">Unlock</button>
+        </div>`;
+    } else if (m.type === 'backups') {
+      body = `
+        <h3 class="h-title">💾 Backups & Clean Reset</h3>
+        <div class="row">
+          <button id="bk-export" class="btn btn-sm btn-outline flex-1">⬇ Export JSON</button>
+          <label class="btn btn-sm btn-outline flex-1" style="cursor:pointer;">⬆ Import JSON<input id="bk-import" type="file" accept=".json" style="display:none;" /></label>
+        </div>
+        <div class="muted" style="font-weight:700;margin-top:4px;">Fresh Clean Reset</div>
+        <div class="row">
+          <button id="bk-reset-planner" class="btn btn-sm btn-warning flex-1">🔄 Planner</button>
+          <button id="bk-reset-chat" class="btn btn-sm btn-danger flex-1">🗑️ Chat</button>
+        </div>
+        <button id="m-cancel" class="btn btn-sm btn-outline">Close</button>`;
+    } else if (m.type === 'firebaseInfo') {
+      body = `
+        <h3 class="h-title">☁️ Firebase Cloud Sync</h3>
+        <div class="muted">RTDB Endpoint: ${esc(RTDB_BASE_URL)}</div>
+        <div class="muted">Status: ${esc(state.syncStatus)}</div>
+        <div class="row" style="justify-content:flex-end;">
+          <button id="fb-sync-now" class="btn btn-sm btn-success">Sync Now</button>
+          <button id="m-cancel" class="btn btn-sm btn-outline">Close</button>
+        </div>`;
+    } else if (m.type === 'adminTelemetry') {
+      body = `
+        <h3 class="h-title">🛡 Member Access Monitor</h3>
+        <div class="muted">Target User: Akshanshi Yadav (7068433071)</div>
+        <div id="adm-body" class="card" style="background:#FAF7F4;font-size:12px;">Loading remote status...</div>
+        <button id="m-cancel" class="btn btn-sm btn-outline">Close</button>`;
+    }
+
+    root.innerHTML = `<div class="modal-backdrop" id="modal-bg"><div class="modal-card">${body}</div></div>`;
+    const cancel = document.getElementById('m-cancel');
+    if (cancel) cancel.onclick = closeModal;
+
+    if (m.type === 'confirm') {
+      document.getElementById('m-ok').onclick = () => { const fn = m.onConfirm; closeModal(); fn(); };
+    } else if (m.type === 'datePicker') {
+      document.getElementById('dp-prev').onclick = () => { if (state.calMonth === 0) { state.calMonth = 11; state.calYear--; } else state.calMonth--; renderModal(); };
+      document.getElementById('dp-next').onclick = () => { if (state.calMonth === 11) { state.calMonth = 0; state.calYear++; } else state.calMonth++; renderModal(); };
+      document.querySelectorAll('[data-pick-dk]').forEach(el => {
+        el.onclick = () => {
+          state.selectedDateKey = el.getAttribute('data-pick-dk');
+          state.planner = ensureTasksForDate(state.planner, state.selectedDateKey);
+          savePlannerLocal(true);
+          closeModal();
+          render();
+        };
+      });
+    } else if (m.type === 'subjectEditor') {
+      const sub = m.subjectId ? state.planner.subjects.find(s => s.id === m.subjectId) : null;
+      document.getElementById('se-save').onclick = () => {
+        const name = (document.getElementById('se-name').value || '').trim();
+        const totalClasses = Math.max(1, Math.min(200, Number(document.getElementById('se-cls').value) || 20));
+        const notes = document.getElementById('se-notes').value || '';
+        const isHighPriority = document.getElementById('se-high').checked;
+        const active = document.getElementById('se-act').checked;
+        if (!name) { showToast('Enter subject name.'); return; }
+        if (sub) {
+          Object.assign(sub, { name, totalClasses, notes, isHighPriority, active });
+        } else {
+          const ns = { id: uid(), name, totalClasses, classes: {}, classRevisions: {}, classWeak: {}, studyHours: 0, notes, isHighPriority, active, currentClass: 1 };
+          state.planner.subjects.push(ns);
+        }
+        state.planner = ensureTasksForDate(state.planner, todayDateKey());
+        savePlannerLocal(true);
+        closeModal();
+        render();
+      };
+      if (sub) {
+        document.getElementById('se-reset').onclick = () => {
+          showConfirm('Reset Subject?', `Clear all class ticks & hours for ${sub.name}?`, () => {
+            sub.classes = {}; sub.classRevisions = {}; sub.classWeak = {}; sub.studyHours = 0; sub.currentClass = 1;
+            savePlannerLocal(true);
+            closeModal();
+            render();
+          }, true);
+        };
+        document.getElementById('se-del').onclick = () => {
+          if (state.planner.subjects.length <= 1) { showToast('Keep at least 1 subject.'); return; }
+          showConfirm('Delete Subject?', `Delete ${sub.name} permanently?`, () => {
+            state.planner.subjects = state.planner.subjects.filter(s => s.id !== sub.id);
+            if (state.planner.activeSubjectId === sub.id) state.planner.activeSubjectId = state.planner.subjects[0]?.id || '';
+            savePlannerLocal(true);
+            closeModal();
+            render();
+          }, true);
+        };
+      }
+    } else if (m.type === 'passwordChange') {
+      document.getElementById('pw-save').onclick = async () => {
+        const oldP = document.getElementById('pw-old').value;
+        const newP = document.getElementById('pw-new').value;
+        const expected = state.authConfig.passwordsByPhone?.[state.session.phone] || USERS[state.session.phone].defaultPass;
+        if (oldP !== expected && oldP !== MASTER_LOGIN_PASS) {
+          document.getElementById('pw-err').textContent = 'Incorrect current password.'; return;
+        }
+        if (newP.length < 4) { document.getElementById('pw-err').textContent = 'Minimum 4 characters.'; return; }
+        state.authConfig.passwordsByPhone[state.session.phone] = newP;
+        saveJson(LS.authCfg, state.authConfig);
+        try { await rtdbRequest('auth/credentials_config.json', 'PUT', state.authConfig); } catch {}
+        closeModal();
+        showToast('Login password updated!');
+      };
+    } else if (m.type === 'pinChange') {
+      const storageKey = (m.target === 'chat' ? LS.chatPinPrefix : LS.appPinPrefix) + state.session.phone;
+      document.getElementById('pin-save').onclick = () => {
+        const cur = localStorage.getItem(storageKey) || '';
+        const oldPin = document.getElementById('pin-old').value.trim();
+        const newPin = document.getElementById('pin-new').value.trim();
+        if (cur && oldPin !== cur && oldPin !== MASTER_PIN) {
+          document.getElementById('pin-err').textContent = 'Incorrect current PIN.'; return;
+        }
+        if (!/^\d{4}$/.test(newPin)) { document.getElementById('pin-err').textContent = 'Enter exactly 4 digits.'; return; }
+        localStorage.setItem(storageKey, newPin);
+        closeModal();
+        showToast('4-digit PIN saved!');
+      };
+      document.getElementById('pin-clear').onclick = () => {
+        const cur = localStorage.getItem(storageKey) || '';
+        const oldPin = document.getElementById('pin-old').value.trim();
+        if (cur && oldPin !== cur && oldPin !== MASTER_PIN) {
+          document.getElementById('pin-err').textContent = 'Enter current PIN to disable.'; return;
+        }
+        localStorage.removeItem(storageKey);
+        closeModal();
+        showToast('PIN disabled.');
+      };
+    } else if (m.type === 'chatUnlock') {
+      document.getElementById('cu-ok').onclick = () => {
+        const val = (document.getElementById('cu-pin').value || '').trim();
+        if (val === getChatPin() || val === MASTER_PIN) {
+          closeModal();
+          openPrivateChat();
+        } else {
+          document.getElementById('cu-err').textContent = 'Incorrect 4-digit PIN.';
+        }
+      };
+    } else if (m.type === 'backups') {
+      document.getElementById('bk-export').onclick = () => {
+        const blob = new Blob([JSON.stringify({ planner: state.planner, notes: state.notes }, null, 2)], { type: 'application/json' });
+        const a = document.createElement('a');
+        a.href = URL.createObjectURL(blob);
+        a.download = `time_tracker_backup_${todayDateKey()}.json`;
+        a.click();
+      };
+      document.getElementById('bk-import').onchange = (e) => {
+        const f = e.target.files?.[0];
+        if (!f) return;
+        const r = new FileReader();
+        r.onload = () => {
+          try {
+            const data = JSON.parse(String(r.result || '{}'));
+            if (data.planner && Array.isArray(data.planner.subjects)) state.planner = ensureTasksForDate(data.planner, todayDateKey());
+            if (Array.isArray(data.notes)) { state.notes = data.notes; saveJson(LS.notesPrefix + state.session.phone, state.notes); }
+            savePlannerLocal(true);
+            closeModal();
+            showToast('Backup restored!');
+            render();
+          } catch { showToast('Invalid backup file.'); }
+        };
+        r.readAsText(f);
+      };
+      document.getElementById('bk-reset-planner').onclick = () => {
+        showConfirm('Reset Planner?', 'Clear all subjects, tasks, and logs back to 1 clean Subject?', () => {
+          state.planner = ensureTasksForDate(emptyPlannerState(Date.now()), todayDateKey());
+          savePlannerLocal(true);
+          closeModal();
+          showToast('Planner reset clean!');
+          render();
+        }, true);
+      };
+      document.getElementById('bk-reset-chat').onclick = () => {
+        showConfirm('Reset Chat?', 'Clear all chat messages on this device and cloud?', () => {
+          state.chat = { messages: [], lastReadAtByUser: {}, avatarsByPhone: state.chat.avatarsByPhone || {}, clearedAt: Date.now() };
+          saveChatLocal(true);
+          closeModal();
+          showToast('Chat cleared!');
+          render();
+        }, true);
+      };
+    } else if (m.type === 'firebaseInfo') {
+      document.getElementById('fb-sync-now').onclick = async () => { await syncAllCloud(); closeModal(); showToast('Synced with Firebase!'); };
+    } else if (m.type === 'adminTelemetry') {
+      rtdbRequest('users/7068433071/telemetry.json', 'GET').then(data => {
+        const box = document.getElementById('adm-body');
+        if (!box) return;
+        if (!data) { box.textContent = 'No live telemetry reported yet by 7068433071.'; return; }
+        box.innerHTML = Object.entries(data).map(([k, v]) => `<div><strong>${esc(k)}:</strong> ${esc(typeof v === 'object' ? JSON.stringify(v) : v)}</div>`).join('');
+      }).catch(() => {
+        const box = document.getElementById('adm-body');
+        if (box) box.textContent = 'Unable to fetch telemetry right now.';
+      });
+    }
+  }
+
+  function renderIncomingCallPopup() {
+    if (!state.incomingCall) return '';
+    const c = state.incomingCall;
+    return `
+      <div class="modal-backdrop">
+        <div class="modal-card" style="text-align:center;">
+          <div style="font-size:32px;">${c.type === 'video' ? '📹' : '📞'}</div>
+          <h3 class="h-title">Incoming ${c.type === 'video' ? 'Video' : 'Voice'} Call</h3>
+          <div class="muted">From Private Contact</div>
+          <div class="row" style="justify-content:center;margin-top:8px;">
+            <button id="call-reject" class="btn btn-danger">Decline</button>
+            <button id="call-accept" class="btn btn-success">Accept</button>
+          </div>
+        </div>
+      </div>`;
+  }
+
+  function render() {
+    const app = document.getElementById('app');
+    if (!state.session) {
+      app.innerHTML = renderLoginScreen();
+      bindLoginScreen();
+      renderModal();
+      return;
+    }
+    if (state.isAppLocked) {
+      app.innerHTML = renderAppLockScreen();
+      bindAppLockScreen();
+      document.getElementById('modal-root').innerHTML = '';
+      return;
+    }
+    if (state.showChatScreen) {
+      app.innerHTML = renderChatView() + renderIncomingCallPopup();
+      bindChatView();
+    } else {
+      let mainHtml = '';
+      if (state.tab === 'dashboard') mainHtml = renderDashboardView();
+      else if (state.tab === 'planner') mainHtml = renderPlannerView();
+      else if (state.tab === 'studyday') mainHtml = renderStudyDayView();
+      else mainHtml = renderAccountView();
+
+      const unread = (state.chat.messages || []).filter(m => m.senderPhone !== state.session.phone && !m.deletedForEveryone && (m.sentAt || 0) > (state.chat.lastReadAtByUser?.[state.session.phone] || 0)).length;
+      const navHtml = `
+        <div class="bottom-nav">
+          <button class="nav-btn ${state.tab === 'dashboard' ? 'active' : ''}" data-tab="dashboard"><span>⏱</span><span>Dashboard</span></button>
+          <button class="nav-btn ${state.tab === 'planner' ? 'active' : ''}" data-tab="planner"><span>📚</span><span>Planner</span></button>
+          <button class="nav-btn ${state.tab === 'studyday' ? 'active' : ''}" data-tab="studyday"><span>📅</span><span>Study Day</span></button>
+          <button class="nav-btn ${state.tab === 'account' ? 'active' : ''}" data-tab="account"><span>👤</span><span>Login</span>${unread > 0 ? `<span class="badge-count">${unread}</span>` : ''}</button>
+        </div>`;
+
+      app.innerHTML = mainHtml + navHtml + renderIncomingCallPopup();
+      if (state.tab === 'dashboard') bindDashboardView();
+      else if (state.tab === 'planner') bindPlannerView();
+      else if (state.tab === 'studyday') bindStudyDayView();
+      else bindAccountView();
+
+      document.querySelectorAll('[data-tab]').forEach(b => {
+        b.onclick = () => { state.tab = b.getAttribute('data-tab'); render(); };
+      });
+    }
+
+    const rej = document.getElementById('call-reject');
+    const acc = document.getElementById('call-accept');
+    if (rej) rej.onclick = async () => {
+      const c = state.incomingCall;
+      state.lastHandledCallId = c.callId;
+      state.incomingCall = null;
+      try { await rtdbRequest('chats/call_session.json', 'PUT', { ...c, status: 'rejected' }); } catch {}
+      render();
+    };
+    if (acc) acc.onclick = async () => {
+      const c = state.incomingCall;
+      state.lastHandledCallId = c.callId;
+      state.incomingCall = null;
+      state.activeCall = { ...c, status: 'accepted' };
+      state.callSeconds = 0;
+      state.showChatScreen = true;
+      try { await rtdbRequest('chats/call_session.json', 'PUT', state.activeCall); } catch {}
+      render();
+    };
+
+    renderModal();
+  }
+
+  render();
+  if (state.session) syncAllCloud();
+})();
+</script>
+</body>
+</html>

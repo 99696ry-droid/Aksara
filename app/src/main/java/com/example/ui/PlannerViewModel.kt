@@ -1,0 +1,3519 @@
+package com.example.ui
+
+import android.app.Application
+import android.content.ContentResolver
+import android.net.Uri
+import android.provider.OpenableColumns
+import android.util.Base64
+import androidx.lifecycle.AndroidViewModel
+import androidx.lifecycle.viewModelScope
+import com.example.BuildConfig
+import com.example.data.AppUpdateChecker
+import com.example.data.AppUpdateGateConfig
+import com.example.data.AuthConfig
+import com.example.data.AuthCredentials
+import com.example.data.BackupSummaryCounts
+import com.example.data.CallMediaEngine
+import com.example.data.CallMode
+import com.example.data.CallSignal
+import com.example.data.CallSignalStatus
+import com.example.data.ChatAttachment
+import com.example.data.ChatMessage
+import com.example.data.ChatNotification
+import com.example.data.ChatReplyTarget
+import com.example.data.ChatState
+import com.example.data.DailyTaskItem
+import com.example.data.DailyTaskTemplate
+import com.example.data.DayHistory
+import com.example.data.DefaultCivilData
+import com.example.data.FirebaseRtdbClient
+import com.example.data.FullBackupBundle
+import com.example.data.GoogleAuthHelper
+import com.example.data.MediaUriHelper
+import com.example.data.NoteItem
+import com.example.data.NotesTaskItem
+import com.example.data.PlannerAppData
+import com.example.data.PlannerFormatting
+import com.example.data.PlannerJsonCodec
+import com.example.data.PlannerStorage
+import com.example.data.RoutineReminder
+import com.example.data.SecuritySettings
+import com.example.data.StudyTaskPlanner
+import com.example.data.SubjectItem
+import com.example.data.TestRecordEntry
+import com.example.data.TimerSession
+import com.example.data.UserProfile
+import com.example.data.VerifiedGoogleAccount
+import com.example.data.VoicePlaybackState
+import com.example.data.VoicePlayerController
+import com.example.notifications.PlannerNotifier
+import com.example.notifications.RoutineReminderScheduler
+import com.google.firebase.Firebase
+import com.google.firebase.auth.auth
+import java.util.Calendar
+import java.util.Date
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
+import org.json.JSONObject
+
+enum class AppTab(val label: String) {
+    DASHBOARD("Dashboard"),
+    PLANNER("Planner"),
+    STUDY_DAY("Daily Report"),
+    NOTES("Notes"),
+    CHAT("Chat"),
+    LOGIN("Login")
+}
+
+enum class PlannerFilter(val label: String) {
+    ALL("All Subjects"),
+    COMPLETED("Ho Gaye (Complete)"),
+    NON_COMPLETED("Bache Hain (Non-Complete)")
+}
+
+enum class CloudSyncStatus {
+    CONNECTING,
+    SYNCED,
+    SYNCING,
+    ERROR
+}
+
+data class ChatBannerAlert(
+    val sender: String,
+    val preview: String,
+    val unreadCount: Int
+)
+
+data class PlannerUiState(
+    val currentUser: String? = null,
+    val currentUserEmail: String? = null,
+    val activeTab: AppTab = AppTab.DASHBOARD,
+    val selectedDate: String = PlannerFormatting.todayIso(),
+    val inspectedCalendarDate: String = PlannerFormatting.todayIso(),
+    val calendarYear: Int = PlannerFormatting.istCalendar().get(Calendar.YEAR),
+    val calendarMonth: Int = PlannerFormatting.istCalendar().get(Calendar.MONTH),
+    val plannerData: PlannerAppData = DefaultCivilData.createUserState("Civil JE Aspirant"),
+    val activeTimerSubId: String? = null,
+    val timerDisplaySeconds: Long = 0L,
+    val liveClockMillis: Long = System.currentTimeMillis(),
+    val plannerFilter: PlannerFilter = PlannerFilter.ALL,
+    val cloudSyncId: String = "civil_je_default_user",
+    val cloudSyncStatus: CloudSyncStatus = CloudSyncStatus.CONNECTING,
+    val isPinLocked: Boolean = false,
+    val isChatUnlocked: Boolean = false,
+    val authConfig: AuthConfig = AuthConfig(),
+    val chatState: ChatState = ChatState(),
+    val isPartnerOnline: Boolean = false,
+    val partnerPhoto: String = "",
+    val replyTarget: ChatReplyTarget? = null,
+    val pendingAttachment: ChatAttachment? = null,
+    val activeCallSignal: CallSignal? = null,
+    val incomingCallSignal: CallSignal? = null,
+    val callSeconds: Long = 0L,
+    val isCallMuted: Boolean = false,
+    val isCallCamOff: Boolean = false,
+    val chatBannerAlert: ChatBannerAlert? = null,
+    val isDarkMode: Boolean = false,
+    val requiredUpdateGate: AppUpdateGateConfig? = null,
+    val isCheckingUpdate: Boolean = false,
+    val loginMethod: String = "google",
+    val isAdminLoggingIn: Boolean = false,
+    val lastCloudBackupAt: Long = 0L,
+    val isBackupBusy: Boolean = false,
+    val toastMessage: String? = null,
+    val loginError: String? = null
+)
+
+class PlannerViewModel(application: Application) : AndroidViewModel(application) {
+    private val storage = PlannerStorage(application)
+    private val rtdb = FirebaseRtdbClient()
+    private val notifier = PlannerNotifier(application)
+    private val callMediaEngine = CallMediaEngine(application, rtdb)
+    private val voicePlayer = VoicePlayerController()
+    private val deviceId = storage.getOrCreateDeviceId()
+
+    val callMicLevel: StateFlow<Float> = callMediaEngine.micLevel
+    val callRemoteVideoJpeg: StateFlow<ByteArray?> = callMediaEngine.remoteVideoJpeg
+    val isCallSpeakerOn: StateFlow<Boolean> = callMediaEngine.isSpeakerOn
+    val voicePlaybackState: StateFlow<VoicePlaybackState> = voicePlayer.playbackState
+
+    private val _uiState = MutableStateFlow(
+        PlannerUiState(
+            cloudSyncId = storage.getCloudSyncId(),
+            authConfig = storage.loadAuthConfig(),
+            isDarkMode = storage.loadDarkMode(),
+            requiredUpdateGate = storage.loadRequiredUpdateGate()?.takeIf { gate ->
+                AppUpdateChecker.isUpdateRequired(
+                    currentVersionCode = BuildConfig.VERSION_CODE,
+                    currentVersionName = BuildConfig.VERSION_NAME,
+                    gate = gate
+                )
+            } ?: run {
+                storage.clearRequiredUpdateGate()
+                null
+            }
+        )
+    )
+    val uiState: StateFlow<PlannerUiState> = _uiState.asStateFlow()
+
+    private var syncJob: Job? = null
+    private var debouncedPushJob: Job? = null
+    private var debouncedBackupJob: Job? = null
+    private val plannerPushMutex = Mutex()
+    private val plannerPullMutex = Mutex()
+    private val chatSyncMutex = Mutex()
+    private val authSyncMutex = Mutex()
+    private val authPushMutex = Mutex()
+    @Volatile
+    private var autoBackupInFlight: Boolean = false
+    @Volatile
+    private var lastPlannerETag: String? = null
+    @Volatile
+    private var lastPlannerSyncKey: String = ""
+    @Volatile
+    private var lastKnownRemoteUpdatedAt: Long = 0L
+    private var notifiedMessageIds: Set<String> = emptySet()
+    private var notifiedCallIds: Set<String> = emptySet()
+    private var dismissedCallId: String? = null
+    private var loggedCallSummaryId: String? = null
+    private var isAppForeground: Boolean = false
+    private var lastActivityMillis: Long = System.currentTimeMillis()
+    private var lastPersistedActivityMillis: Long = 0L
+
+    init {
+        startClockTicker()
+        viewModelScope.launch {
+            runCatching { checkAppUpdateRequired(manual = false) }
+            val resolvedAuth = runCatching { refreshAuthConfigFromCloud() }.getOrNull()
+            if (resolvedAuth != null &&
+                !resolvedAuth.adminMasterLoginEnabled &&
+                _uiState.value.currentUser != null &&
+                _uiState.value.loginMethod == "admin_master"
+            ) {
+                logout()
+                _uiState.update {
+                    it.copy(loginError = "🔒 Admin login abhi disabled hai. Google Sign-In se login karein.")
+                }
+            }
+        }
+        val fbUser = runCatching { Firebase.auth.currentUser }.getOrNull()
+        val verifiedGoogle = GoogleAuthHelper.verifyAuthorizedFirebaseUser(fbUser)
+        val savedUser = storage.getActiveSessionUser()
+        val savedMethod = storage.getActiveSessionMethod()
+        val cachedAuth = storage.loadAuthConfig()
+        if (verifiedGoogle != null) {
+            storage.saveActiveSessionUser(verifiedGoogle.userName)
+            storage.saveActiveSessionMethod("google")
+            enterSession(
+                userName = verifiedGoogle.userName,
+                freshLogin = false,
+                verifiedEmail = verifiedGoogle.email,
+                loginMethod = "google"
+            )
+        } else if (savedUser != null && savedMethod == "admin_master" && cachedAuth.adminMasterLoginEnabled) {
+            enterSession(
+                userName = savedUser,
+                freshLogin = false,
+                verifiedEmail = AuthCredentials.authorizedEmailOf(savedUser),
+                loginMethod = "admin_master"
+            )
+        } else {
+            storage.saveActiveSessionUser(null)
+            storage.saveActiveSessionMethod(null)
+            if (fbUser != null) {
+                runCatching { Firebase.auth.signOut() }
+                _uiState.update {
+                    it.copy(loginError = "❌ Sirf authorized verified Gmail account se hi login hoga.")
+                }
+            }
+        }
+    }
+
+    fun recordUserActivity() {
+        val state = _uiState.value
+        if (state.currentUser == null || state.isPinLocked) return
+        val now = System.currentTimeMillis()
+        lastActivityMillis = now
+        if (now - lastPersistedActivityMillis >= 10_000L) {
+            lastPersistedActivityMillis = now
+            storage.saveLastActivityAt(now)
+        }
+    }
+
+    fun persistActivityTimestamp() {
+        if (_uiState.value.currentUser != null && !_uiState.value.isPinLocked) {
+            storage.saveLastActivityAt(lastActivityMillis)
+        }
+    }
+
+    fun setAppForeground(foreground: Boolean) {
+        isAppForeground = foreground
+        val state = _uiState.value
+        if (foreground) {
+            viewModelScope.launch {
+                runCatching { checkAppUpdateRequired(manual = false) }
+                val user = _uiState.value.currentUser
+                if (user != null) {
+                    runCatching { refreshAuthConfigFromCloud() }
+                    runCatching { pullPlannerFromCloud(_uiState.value.cloudSyncId, user, notify = false) }
+                    val canReadChat = !_uiState.value.isPinLocked && _uiState.value.activeTab == AppTab.CHAT &&
+                        (!_uiState.value.plannerData.security.lockChat || _uiState.value.isChatUnlocked)
+                    runCatching { syncChatOnce(markSeenIfInChat = canReadChat) }
+                }
+            }
+            if (state.requiredUpdateGate == null && state.incomingCallSignal != null && !state.isPinLocked && state.activeCallSignal == null) {
+                notifier.startIncomingRingtone()
+            }
+        } else {
+            val user = state.currentUser
+            if (user != null) {
+                viewModelScope.launch {
+                    runCatching { flushPendingPlannerPush(user) }
+                    runCatching { flushPendingAuthConfig() }
+                    runCatching { flushPendingAutoBackup(user) }
+                }
+            }
+            if (state.activeCallSignal == null) {
+                notifier.stopTones()
+            }
+        }
+    }
+
+    fun refreshUpdateCheck() {
+        viewModelScope.launch {
+            checkAppUpdateRequired(manual = true)
+        }
+    }
+
+    private suspend fun checkAppUpdateRequired(manual: Boolean = false) {
+        if (manual) {
+            _uiState.update { it.copy(isCheckingUpdate = true) }
+        }
+        try {
+            val rtdbGate = rtdb.fetchAppUpdateGate().getOrNull()
+            val githubGate = rtdb.fetchLatestGithubReleaseGate().getOrNull()
+
+            val rtdbNeedsUpdate = rtdbGate != null && AppUpdateChecker.isUpdateRequired(
+                currentVersionCode = BuildConfig.VERSION_CODE,
+                currentVersionName = BuildConfig.VERSION_NAME,
+                gate = rtdbGate
+            )
+            val githubNeedsUpdate = githubGate != null && AppUpdateChecker.isUpdateRequired(
+                currentVersionCode = BuildConfig.VERSION_CODE,
+                currentVersionName = BuildConfig.VERSION_NAME,
+                gate = githubGate
+            )
+
+            val triggeredGate = when {
+                rtdbNeedsUpdate && githubNeedsUpdate -> {
+                    val url = githubGate!!.downloadUrl.ifBlank { rtdbGate!!.downloadUrl }
+                    rtdbGate!!.copy(
+                        latestVersionName = githubGate.latestVersionName.ifBlank { rtdbGate.latestVersionName },
+                        downloadUrl = url
+                    )
+                }
+                rtdbNeedsUpdate -> rtdbGate
+                githubNeedsUpdate -> githubGate
+                else -> null
+            }
+
+            if (triggeredGate != null) {
+                storage.saveRequiredUpdateGate(triggeredGate)
+                syncJob?.cancel()
+                debouncedPushJob?.cancel()
+                callMediaEngine.stop(cleanupRemote = false)
+                voicePlayer.stop()
+                notifier.stopTones()
+                _uiState.update { it.copy(requiredUpdateGate = triggeredGate, isCheckingUpdate = false) }
+            } else {
+                // Only clear cached gate if at least one remote check succeeded cleanly
+                if (rtdbGate != null || githubGate != null) {
+                    storage.clearRequiredUpdateGate()
+                    _uiState.update { it.copy(requiredUpdateGate = null, isCheckingUpdate = false) }
+                    if (manual) showToast("✅ Aapka app latest version par hai")
+                } else {
+                    _uiState.update { it.copy(isCheckingUpdate = false) }
+                    if (manual) showToast("⚠️ Internet check karein aur dubara try karein")
+                }
+            }
+        } catch (_: Throwable) {
+            _uiState.update { it.copy(isCheckingUpdate = false) }
+        }
+    }
+
+    fun checkInactivityLock(nowMillis: Long = System.currentTimeMillis()) {
+        val state = _uiState.value
+        if (state.currentUser != null &&
+            !state.isPinLocked &&
+            state.activeCallSignal == null &&
+            state.incomingCallSignal == null &&
+            AuthCredentials.isInactivityTimedOut(lastActivityMillis, nowMillis)
+        ) {
+            _uiState.update { it.copy(isPinLocked = true, isChatUnlocked = false) }
+        }
+    }
+
+    private fun startClockTicker() {
+        viewModelScope.launch {
+            var lastKnownToday = PlannerFormatting.todayIso()
+            var lastCheckedMinuteKey = ""
+            val firedRoutineKeysToday = mutableSetOf<String>()
+            while (true) {
+                val msIntoSecond = System.currentTimeMillis() % 1000L
+                val sleepMs = (1000L - msIntoSecond + 15L).coerceIn(100L, 1015L)
+                delay(sleepMs)
+                val now = System.currentTimeMillis()
+                val today = PlannerFormatting.todayIso(now)
+                val rolledOver = today != lastKnownToday
+                if (rolledOver) {
+                    lastKnownToday = today
+                    firedRoutineKeysToday.clear()
+                }
+                var timedOutRinging = false
+                _uiState.update { state ->
+                    val nextSelectedDate = if (rolledOver && state.currentUser != null) today else state.selectedDate
+                    val nextData = if (state.currentUser != null && rolledOver) {
+                        ensureTasksForDate(state.plannerData, today)
+                    } else state.plannerData
+                    val activeCall = state.activeCallSignal
+                    if (activeCall != null &&
+                        activeCall.status == CallSignalStatus.RINGING &&
+                        activeCall.caller == state.currentUser &&
+                        (now - activeCall.createdAt) >= 45_000L
+                    ) {
+                        timedOutRinging = true
+                    }
+                    val nextCallSeconds = if (activeCall?.status == CallSignalStatus.ACCEPTED) {
+                        activeCall.connectedSeconds(now)
+                    } else {
+                        0L
+                    }
+                    state.copy(
+                        selectedDate = nextSelectedDate,
+                        liveClockMillis = now,
+                        timerDisplaySeconds = nextData.timerSession.currentSeconds(now),
+                        plannerData = nextData,
+                        callSeconds = nextCallSeconds
+                    )
+                }
+                if (timedOutRinging) {
+                    stopCall(recordSummary = true)
+                    showToast("📵 Partner ne call receive nahi ki")
+                }
+                val curSnapshot = _uiState.value
+                if (curSnapshot.currentUser != null) {
+                    val istCal = PlannerFormatting.istCalendar(now)
+                    val hh = istCal.get(Calendar.HOUR_OF_DAY)
+                    val mm = istCal.get(Calendar.MINUTE)
+                    val minuteKey = "${today}_${hh}_$mm"
+                    if (minuteKey != lastCheckedMinuteKey) {
+                        lastCheckedMinuteKey = minuteKey
+                        curSnapshot.plannerData.routineReminders.filter { r ->
+                            r.enabled && r.hour == hh && r.minute == mm
+                        }.forEach { due ->
+                            val fireToken = "${due.id}_$minuteKey"
+                            if (firedRoutineKeysToday.add(fireToken)) {
+                                notifier.showRoutineReminderNotification(
+                                    reminderId = due.id,
+                                    title = due.title,
+                                    timeLabel = due.formattedTime12h()
+                                )
+                                notifier.playInAppMessageChime()
+                                showToast("⏰ ${due.title} (${due.formattedTime12h()})")
+                            }
+                        }
+                    }
+                }
+                checkInactivityLock(now)
+            }
+        }
+    }
+
+    private suspend fun flushPendingAuthConfig() = withContext(NonCancellable) {
+        authPushMutex.withLock {
+            if (!storage.isPendingAuthConfigPush()) return@withLock
+            val latestLocal = storage.loadAuthConfig()
+            val res = rtdb.saveAuthConfig(latestLocal)
+            if (res.isSuccess && storage.loadAuthConfig().updatedAt <= latestLocal.updatedAt) {
+                storage.setPendingAuthConfigPush(false)
+            }
+        }
+    }
+
+    private suspend fun refreshAuthConfigFromCloud(): AuthConfig = authSyncMutex.withLock {
+        if (storage.isPendingAuthConfigPush()) {
+            flushPendingAuthConfig()
+        }
+        val local = storage.loadAuthConfig()
+        val remote = rtdb.fetchAuthConfig().getOrNull()
+        val resolved = when {
+            remote != null && remote.updatedAt > local.updatedAt -> {
+                storage.saveAuthConfig(remote)
+                storage.setPendingAuthConfigPush(false)
+                remote
+            }
+            remote != null && local.updatedAt > remote.updatedAt -> {
+                storage.setPendingAuthConfigPush(true)
+                flushPendingAuthConfig()
+                local
+            }
+            remote == null && local.updatedAt > 0L -> {
+                storage.setPendingAuthConfigPush(true)
+                flushPendingAuthConfig()
+                local
+            }
+            else -> local
+        }
+        _uiState.update { it.copy(authConfig = resolved) }
+        val curState = _uiState.value
+        if (isChatNotificationsSuppressed(curState)) {
+            notifier.cancelChatMessageNotification()
+            notifier.cancelIncomingCallNotification()
+            notifier.stopTones()
+            _uiState.update { it.copy(chatBannerAlert = null, incomingCallSignal = null) }
+        }
+        if (curState.currentUser != null &&
+            curState.loginMethod == "admin_master" &&
+            !resolved.adminMasterLoginEnabled
+        ) {
+            logout()
+            _uiState.update {
+                it.copy(loginError = "🔒 Admin login abhi Admin dwara band kiya gaya hai.")
+            }
+        }
+        resolved
+    }
+
+    fun completeGoogleLogin(account: VerifiedGoogleAccount) {
+        val now = System.currentTimeMillis()
+        lastActivityMillis = now
+        lastPersistedActivityMillis = now
+        storage.saveLastActivityAt(now)
+        storage.saveActiveSessionUser(account.userName)
+        storage.saveActiveSessionMethod("google")
+        enterSession(
+            userName = account.userName,
+            freshLogin = true,
+            verifiedEmail = account.email,
+            loginMethod = "google"
+        )
+        showToast("✅ Welcome ${account.userName} (${account.email})")
+    }
+
+    fun loginWithAdminMaster(rawPassword: String) {
+        val passClean = rawPassword.trim()
+        if (passClean.isEmpty()) {
+            _uiState.update { it.copy(loginError = "⚠️ Master Password dalein.") }
+            return
+        }
+        viewModelScope.launch {
+            _uiState.update { it.copy(isAdminLoggingIn = true, loginError = null) }
+            val latestAuth = runCatching { refreshAuthConfigFromCloud() }.getOrElse { _uiState.value.authConfig }
+            if (!latestAuth.adminMasterLoginEnabled) {
+                _uiState.update {
+                    it.copy(
+                        isAdminLoggingIn = false,
+                        loginError = "🔒 Master login abhi Admin dwara band kiya gaya hai."
+                    )
+                }
+                return@launch
+            }
+            val targetUser = AuthCredentials.authenticateByMasterPasswordOnly(passClean, latestAuth)
+            if (targetUser == null) {
+                _uiState.update {
+                    it.copy(
+                        isAdminLoggingIn = false,
+                        loginError = "❌ Galat Master Password."
+                    )
+                }
+                return@launch
+            }
+            runCatching { Firebase.auth.signOut() }
+            val now = System.currentTimeMillis()
+            lastActivityMillis = now
+            lastPersistedActivityMillis = now
+            storage.saveLastActivityAt(now)
+            storage.saveActiveSessionUser(targetUser)
+            storage.saveActiveSessionMethod("admin_master")
+            _uiState.update { it.copy(isAdminLoggingIn = false, loginError = null) }
+            enterSession(
+                userName = targetUser,
+                freshLogin = true,
+                verifiedEmail = AuthCredentials.authorizedEmailOf(targetUser),
+                loginMethod = "admin_master"
+            )
+            showToast("🛡️ Login successful ($targetUser)")
+        }
+    }
+
+    fun toggleAdminMasterLoginEnabled(enabled: Boolean) {
+        val state = _uiState.value
+        if (state.currentUser != AuthCredentials.USER_RAHUL) {
+            showToast("🔒 Sirf Admin Rahul Yadav hi yeh setting badal sakte hain")
+            return
+        }
+        val nextTs = maxOf(System.currentTimeMillis(), state.authConfig.updatedAt + 1L)
+        val next = state.authConfig.copy(
+            adminMasterLoginEnabled = enabled,
+            updatedAt = nextTs
+        )
+        storage.saveAuthConfig(next)
+        storage.setPendingAuthConfigPush(true)
+        _uiState.update { it.copy(authConfig = next) }
+        viewModelScope.launch {
+            flushPendingAuthConfig()
+        }
+        showToast(if (enabled) "🛡️ Master Password Login ON ho gaya" else "🔒 Master Password Login OFF kar diya gaya")
+    }
+
+    private fun isChatNotificationsSuppressed(state: PlannerUiState = _uiState.value): Boolean {
+        return state.currentUser != AuthCredentials.USER_RAHUL &&
+            state.authConfig.userChatNotificationsDisabled
+    }
+
+    fun toggleUserChatNotificationsDisabled(disabled: Boolean) {
+        val state = _uiState.value
+        if (state.currentUser != AuthCredentials.USER_RAHUL) {
+            showToast("🔒 Sirf Admin hi yeh setting badal sakte hain")
+            return
+        }
+        val nextTs = maxOf(System.currentTimeMillis(), state.authConfig.updatedAt + 1L)
+        val next = state.authConfig.copy(
+            userChatNotificationsDisabled = disabled,
+            updatedAt = nextTs
+        )
+        storage.saveAuthConfig(next)
+        storage.setPendingAuthConfigPush(true)
+        _uiState.update { it.copy(authConfig = next) }
+        viewModelScope.launch {
+            flushPendingAuthConfig()
+        }
+        showToast(if (disabled) "🔕 User ki Chat/Call notifications band kar di gayi (SMS bhej sakte hain)" else "🔔 User ki Chat/Call notifications ON kar di gayi")
+    }
+
+    fun updateAdminMasterPassword(targetUser: String, newPassword: String) {
+        val state = _uiState.value
+        if (state.currentUser != AuthCredentials.USER_RAHUL) {
+            showToast("🔒 Sirf Admin Rahul Yadav hi master password badal sakte hain")
+            return
+        }
+        val cleaned = newPassword.trim()
+        if (cleaned.length < 4) {
+            showToast("⚠️ Master password kam se kam 4 akshar ka rakhein")
+            return
+        }
+        val curCfg = state.authConfig
+        val nextTs = maxOf(System.currentTimeMillis(), curCfg.updatedAt + 1L)
+        val next = if (targetUser == AuthCredentials.USER_AKSHANSHI) {
+            if (cleaned == curCfg.effectiveRahulMasterPassword()) {
+                showToast("⚠️ Dono accounts ke master password alag-alag hone chahiye")
+                return
+            }
+            curCfg.copy(
+                akshanshiMasterPassword = cleaned,
+                akshanshiMasterCustom = cleaned != AuthCredentials.DEFAULT_AKSHANSHI_MASTER_PASSWORD,
+                updatedAt = nextTs
+            )
+        } else {
+            if (cleaned == curCfg.effectiveAkshanshiMasterPassword()) {
+                showToast("⚠️ Dono accounts ke master password alag-alag hone chahiye")
+                return
+            }
+            curCfg.copy(
+                rahulMasterPassword = cleaned,
+                rahulMasterCustom = cleaned != AuthCredentials.DEFAULT_RAHUL_MASTER_PASSWORD,
+                updatedAt = nextTs
+            )
+        }
+        storage.saveAuthConfig(next)
+        storage.setPendingAuthConfigPush(true)
+        _uiState.update { it.copy(authConfig = next) }
+        viewModelScope.launch {
+            flushPendingAuthConfig()
+        }
+        showToast("🔑 $targetUser ka Master Password update ho gaya")
+    }
+
+    fun updateMasterLockPassword(newPassword: String) {
+        val state = _uiState.value
+        if (state.currentUser != AuthCredentials.USER_RAHUL) {
+            showToast("🔒 Sirf Admin Rahul Yadav hi Lock Master Password badal sakte hain")
+            return
+        }
+        val cleaned = newPassword.trim()
+        if (cleaned.length < 4) {
+            showToast("⚠️ Master Lock password kam se kam 4 akshar ka rakhein")
+            return
+        }
+        val curCfg = state.authConfig
+        val nextTs = maxOf(System.currentTimeMillis(), curCfg.updatedAt + 1L)
+        val next = curCfg.copy(
+            masterLockPassword = cleaned,
+            masterLockCustom = cleaned != AuthCredentials.MASTER_PIN,
+            updatedAt = nextTs
+        )
+        storage.saveAuthConfig(next)
+        storage.setPendingAuthConfigPush(true)
+        _uiState.update { it.copy(authConfig = next) }
+        viewModelScope.launch {
+            flushPendingAuthConfig()
+        }
+        showToast("🔐 App / Chat / Note Master Lock Password update ho gaya")
+    }
+
+    fun setLoginError(message: String?) {
+        _uiState.update { it.copy(loginError = message) }
+    }
+
+    private fun enterSession(
+        userName: String,
+        freshLogin: Boolean = false,
+        verifiedEmail: String? = AuthCredentials.authorizedEmailOf(userName),
+        loginMethod: String = "google"
+    ) {
+        val today = PlannerFormatting.todayIso()
+        val now = System.currentTimeMillis()
+        val savedLastActivity = storage.loadLastActivityAt()
+        val inactivityTimedOut = !freshLogin && savedLastActivity > 0L &&
+            AuthCredentials.isInactivityTimedOut(savedLastActivity, now)
+        if (freshLogin || !inactivityTimedOut) {
+            lastActivityMillis = now
+            lastPersistedActivityMillis = now
+            storage.saveLastActivityAt(now)
+        } else {
+            lastActivityMillis = savedLastActivity
+        }
+
+        val loadedLocal = storage.loadUserPlanner(userName)
+        val hasSaved = storage.hasSavedUserPlanner(userName)
+        val migratedLocal = if (hasSaved && loadedLocal.statsResetVersion < DefaultCivilData.CURRENT_STATS_RESET_VERSION) {
+            DefaultCivilData.resetRecordedStatsData(loadedLocal).also {
+                storage.saveUserPlanner(userName, it)
+            }
+        } else {
+            loadedLocal
+        }
+        val localPlanner = if (hasSaved) {
+            ensureTasksForDate(migratedLocal, today)
+        } else {
+            migratedLocal
+        }
+        val localChat = storage.loadChatState()
+        notifiedMessageIds = localChat.messages.filter { it.sender == userName || it.seen }.map { it.id }.toSet()
+        notifiedCallIds = emptySet()
+        dismissedCallId = null
+        loggedCallSummaryId = null
+        lastPlannerSyncKey = ""
+        lastPlannerETag = null
+        lastKnownRemoteUpdatedAt = 0L
+        val defaultActiveSub = resolveActiveTimerSubId(localPlanner)
+
+        val cal = PlannerFormatting.istCalendar()
+        val partner = AuthCredentials.partnerOf(userName)
+        val cachedPartnerPhoto = storage.loadPartnerPhoto(partner)
+        val lastBackupAt = storage.loadLastCloudBackupAt(userName)
+        _uiState.update {
+            it.copy(
+                currentUser = userName,
+                currentUserEmail = verifiedEmail ?: AuthCredentials.authorizedEmailOf(userName),
+                loginMethod = loginMethod,
+                activeTab = AppTab.DASHBOARD,
+                selectedDate = today,
+                inspectedCalendarDate = today,
+                calendarYear = cal.get(Calendar.YEAR),
+                calendarMonth = cal.get(Calendar.MONTH),
+                plannerData = localPlanner,
+                activeTimerSubId = defaultActiveSub,
+                timerDisplaySeconds = localPlanner.timerSession.currentSeconds(),
+                isPinLocked = !freshLogin && (localPlanner.security.lockOnStart || inactivityTimedOut),
+                isChatUnlocked = false,
+                chatState = localChat,
+                partnerPhoto = cachedPartnerPhoto,
+                lastCloudBackupAt = lastBackupAt,
+                cloudSyncStatus = CloudSyncStatus.CONNECTING,
+                isDarkMode = storage.loadDarkMode(),
+                loginError = null
+            )
+        }
+        syncRoutineAlarmSchedule(localPlanner.routineReminders)
+        startCloudSyncLoop()
+    }
+
+    fun toggleDarkMode(enabled: Boolean) {
+        storage.saveDarkMode(enabled)
+        _uiState.update { it.copy(isDarkMode = enabled) }
+    }
+
+    fun logout() {
+        val user = _uiState.value.currentUser
+        stopCall(recordSummary = false)
+        voicePlayer.stop()
+        notifier.stopTones()
+        notifier.cancelIncomingCallNotification()
+        notifier.cancelChatMessageNotification()
+        syncJob?.cancel()
+        debouncedPushJob?.cancel()
+        debouncedBackupJob?.cancel()
+        lastPlannerSyncKey = ""
+        lastPlannerETag = null
+        lastKnownRemoteUpdatedAt = 0L
+        notifiedMessageIds = emptySet()
+        storage.saveActiveSessionUser(null)
+        storage.saveActiveSessionMethod(null)
+        if (user != null) {
+            viewModelScope.launch {
+                runCatching { flushPendingPlannerPush(user) }
+                runCatching { flushPendingAuthConfig() }
+                runCatching { flushPendingAutoBackup(user) }
+                runCatching { rtdb.setChatPresence(user, deviceId, open = false) }
+            }
+        }
+        _uiState.update {
+            PlannerUiState(
+                cloudSyncId = storage.getCloudSyncId(),
+                authConfig = storage.loadAuthConfig(),
+                isDarkMode = storage.loadDarkMode()
+            )
+        }
+    }
+
+    fun switchTab(tab: AppTab) {
+        _uiState.update { state ->
+            val canReadAfterSwitch = tab == AppTab.CHAT && (!state.plannerData.security.lockChat || state.isChatUnlocked)
+            state.copy(
+                activeTab = tab,
+                isChatUnlocked = if (tab == AppTab.CHAT) state.isChatUnlocked else false,
+                chatBannerAlert = if (canReadAfterSwitch) null else state.chatBannerAlert
+            )
+        }
+        val user = _uiState.value.currentUser ?: return
+        val canReadChat = tab == AppTab.CHAT && (!_uiState.value.plannerData.security.lockChat || _uiState.value.isChatUnlocked)
+        if (canReadChat) {
+            notifier.cancelChatMessageNotification()
+        }
+        viewModelScope.launch {
+            runCatching { rtdb.setChatPresence(user, deviceId, open = canReadChat) }
+            runCatching { pullPlannerFromCloud(_uiState.value.cloudSyncId, user, notify = false) }
+            runCatching { refreshAuthConfigFromCloud() }
+            if (canReadChat) {
+                runCatching { syncChatOnce(markSeenIfInChat = true) }
+            }
+        }
+    }
+
+    fun openChatFromNotification() {
+        if (_uiState.value.currentUser != null) {
+            _uiState.update { it.copy(chatBannerAlert = null) }
+            notifier.cancelChatMessageNotification()
+            switchTab(AppTab.CHAT)
+        }
+    }
+
+    fun dismissChatBanner() {
+        _uiState.update { it.copy(chatBannerAlert = null) }
+    }
+
+    fun refreshUnreadChatNotifications() {
+        val state = _uiState.value
+        val user = state.currentUser ?: return
+        if (isChatNotificationsSuppressed(state)) {
+            notifier.cancelChatMessageNotification()
+            _uiState.update { it.copy(chatBannerAlert = null) }
+            return
+        }
+        val canReadChat = !state.isPinLocked && state.activeTab == AppTab.CHAT &&
+            (!state.plannerData.security.lockChat || state.isChatUnlocked)
+        if (canReadChat) return
+        val unseen = state.chatState.messages.filter { it.sender != user && !it.seen }
+        val freshToNotify = unseen.filter { !notifiedMessageIds.contains(it.id) }
+        if (freshToNotify.isNotEmpty()) {
+            val posted = notifier.showChatMessageNotification(
+                sender = "AKSARA",
+                preview = "Nayi notification aayi hai",
+                unreadCount = unseen.size,
+                isPrivateLockActive = true
+            )
+            if (posted) {
+                notifiedMessageIds = notifiedMessageIds + freshToNotify.map { it.id }
+            }
+        }
+    }
+
+    private fun startCloudSyncLoop() {
+        syncJob?.cancel()
+        syncJob = viewModelScope.launch {
+            val user = _uiState.value.currentUser ?: return@launch
+            val syncId = _uiState.value.cloudSyncId
+            val partner = AuthCredentials.partnerOf(user)
+
+            coroutineScope {
+                launch { runCatching { refreshAuthConfigFromCloud() } }
+                launch { runCatching { pullPlannerFromCloud(syncId, user, notify = false) } }
+                launch { runCatching { pullPartnerProfile(syncId, partner) } }
+                launch {
+                    val initialCanReadChat = _uiState.value.activeTab == AppTab.CHAT &&
+                        (!_uiState.value.plannerData.security.lockChat || _uiState.value.isChatUnlocked)
+                    runCatching { syncChatOnce(markSeenIfInChat = initialCanReadChat) }
+                }
+                launch { runCatching { pollCallSignaling() } }
+            }
+
+            // Real-time SSE listener for current user's planner (shared by Google + Master login across devices)
+            launch {
+                rtdb.observePathSse(rtdb.plannerPath(syncId, user)) { isInitial ->
+                    val st = _uiState.value
+                    val curUser = st.currentUser ?: return@observePathSse
+                    if (curUser == user && st.cloudSyncId == syncId && !isInitial) {
+                        runCatching {
+                            pullPlannerFromCloud(syncId, curUser, notify = false, bypassETag = true)
+                        }
+                    }
+                }
+            }
+
+            // Real-time SSE listener for shared chat
+            launch {
+                rtdb.observePathSse("chats/shared_dual_chat") { isInitial ->
+                    if (!isInitial) {
+                        val st = _uiState.value
+                        if (st.currentUser != null) {
+                            val canReadChat = !st.isPinLocked && st.activeTab == AppTab.CHAT &&
+                                (!st.plannerData.security.lockChat || st.isChatUnlocked)
+                            runCatching { syncChatOnce(markSeenIfInChat = canReadChat) }
+                        }
+                    }
+                }
+            }
+
+            // Real-time SSE listener for global security/master config
+            launch {
+                rtdb.observePathSse("auth/credentials_config") { isInitial ->
+                    if (!isInitial && _uiState.value.currentUser != null) {
+                        runCatching { refreshAuthConfigFromCloud() }
+                    }
+                }
+            }
+
+            // Real-time SSE listener for incoming/active call signaling
+            launch {
+                rtdb.observePathSse("chats/call_session") { isInitial ->
+                    if (!isInitial && _uiState.value.currentUser != null) {
+                        runCatching { pollCallSignaling() }
+                    }
+                }
+            }
+
+            // Periodic fallback reconciliation & presence/backup heartbeat (every 4s)
+            var tick = 0
+            while (true) {
+                delay(4000L)
+                tick += 1
+                val curState = _uiState.value
+                val curUser = curState.currentUser ?: break
+                val curSyncId = curState.cloudSyncId
+                val curPartner = AuthCredentials.partnerOf(curUser)
+                val canReadChat = !curState.isPinLocked && curState.activeTab == AppTab.CHAT &&
+                    (!curState.plannerData.security.lockChat || curState.isChatUnlocked)
+
+                coroutineScope {
+                    launch { runCatching { pollCallSignaling() } }
+                    launch { runCatching { pullPlannerFromCloud(curSyncId, curUser, notify = false) } }
+                    launch { runCatching { refreshAuthConfigFromCloud() } }
+                    launch { runCatching { syncChatOnce(markSeenIfInChat = canReadChat) } }
+                    launch { runCatching { rtdb.setChatPresence(curUser, deviceId, open = canReadChat) } }
+                    launch {
+                        runCatching {
+                            rtdb.fetchPartnerPresence(curPartner).onSuccess { online ->
+                                _uiState.update { it.copy(isPartnerOnline = online) }
+                            }
+                        }
+                    }
+                    if (tick % 2 == 0) {
+                        launch { runCatching { pullPartnerProfile(curSyncId, curPartner) } }
+                        launch { runCatching { flushPendingAutoBackup(curUser) } }
+                    }
+                    if (tick % 5 == 0) {
+                        launch { runCatching { checkAppUpdateRequired(manual = false) } }
+                    }
+                }
+            }
+        }
+    }
+
+    private suspend fun pullPartnerProfile(syncId: String, partnerName: String) {
+        rtdb.fetchUserProfile(syncId, partnerName).onSuccess { profile ->
+            val photo = profile?.photo ?: ""
+            storage.savePartnerPhoto(partnerName, photo)
+            _uiState.update { it.copy(partnerPhoto = photo) }
+        }
+    }
+
+    private suspend fun pollCallSignaling() {
+        val state = _uiState.value
+        val curUser = state.currentUser ?: return
+        val partner = AuthCredentials.partnerOf(curUser)
+        val remote = rtdb.fetchCallSignal().getOrNull()
+        val now = System.currentTimeMillis()
+
+        val active = state.activeCallSignal
+        val incoming = state.incomingCallSignal
+
+        // 1. Incoming RINGING call for current user
+        if (remote != null &&
+            remote.callee == curUser &&
+            remote.status == CallSignalStatus.RINGING &&
+            (now - remote.createdAt) in 0..60_000L &&
+            dismissedCallId != remote.callId &&
+            active?.callId != remote.callId
+        ) {
+            if (isChatNotificationsSuppressed(state)) {
+                notifier.cancelIncomingCallNotification()
+                notifier.stopTones()
+                if (incoming != null) {
+                    _uiState.update { it.copy(incomingCallSignal = null) }
+                }
+                return
+            }
+            val isNewAlertForCall = remote.callId !in notifiedCallIds
+            if (isNewAlertForCall) {
+                notifiedCallIds = notifiedCallIds + remote.callId
+                notifier.showIncomingCallNotification(remote)
+            }
+            if (incoming?.callId != remote.callId) {
+                _uiState.update { it.copy(incomingCallSignal = remote) }
+                if (isAppForeground && !state.isPinLocked) {
+                    notifier.startIncomingRingtone()
+                }
+            }
+            return
+        }
+
+        // 2. Incoming call cancelled/ended before receiver answered
+        if (incoming != null &&
+            (remote == null || remote.callId != incoming.callId || remote.status != CallSignalStatus.RINGING)
+        ) {
+            notifier.stopTones()
+            notifier.cancelIncomingCallNotification()
+            _uiState.update { it.copy(incomingCallSignal = null) }
+            if (remote?.callId == incoming.callId && remote.status == CallSignalStatus.MISSED) {
+                showToast("📵 Ek notification miss ho gayi")
+            }
+        }
+
+        // 3. Outgoing/Active call updates from partner
+        if (active != null && remote != null && remote.callId == active.callId) {
+            when {
+                active.status == CallSignalStatus.RINGING && remote.status == CallSignalStatus.ACCEPTED -> {
+                    notifier.stopTones()
+                    _uiState.update {
+                        it.copy(
+                            activeCallSignal = remote,
+                            callSeconds = remote.connectedSeconds(now)
+                        )
+                    }
+                    callMediaEngine.start(
+                        scope = viewModelScope,
+                        callId = remote.callId,
+                        myUser = curUser,
+                        partnerUser = partner,
+                        isVideo = remote.mode == CallMode.VIDEO,
+                        initialMuted = _uiState.value.isCallMuted,
+                        initialCamOff = _uiState.value.isCallCamOff
+                    )
+                    showToast("✅ $partner ne call receive kar li!")
+                }
+                active.status == CallSignalStatus.RINGING && remote.status == CallSignalStatus.DECLINED -> {
+                    notifier.stopTones()
+                    callMediaEngine.stop(cleanupRemote = true, cleanupScope = viewModelScope)
+                    _uiState.update {
+                        it.copy(activeCallSignal = null, callSeconds = 0L, isCallMuted = false, isCallCamOff = false)
+                    }
+                    recordCallChatSummary(remote, "❌ Declined")
+                    showToast("❌ $partner ne call decline kar di")
+                }
+                remote.status == CallSignalStatus.ENDED || remote.status == CallSignalStatus.MISSED -> {
+                    notifier.stopTones()
+                    notifier.cancelIncomingCallNotification()
+                    callMediaEngine.stop(cleanupRemote = true, cleanupScope = viewModelScope)
+                    val finalDur = if (active.status == CallSignalStatus.ACCEPTED) {
+                        PlannerFormatting.formatCallDuration(active.connectedSeconds(now))
+                    } else null
+                    _uiState.update {
+                        it.copy(activeCallSignal = null, callSeconds = 0L, isCallMuted = false, isCallCamOff = false)
+                    }
+                    if (finalDur != null) {
+                        recordCallChatSummary(active, finalDur)
+                    }
+                    showToast("📵 Call khatam ho gayi")
+                }
+            }
+        }
+    }
+
+    private suspend fun flushPendingPlannerPush(userName: String): Boolean = withContext(NonCancellable) {
+        plannerPushMutex.withLock {
+            if (!storage.isPendingPlannerPush(userName)) return@withLock true
+            val syncId = storage.getCloudSyncId()
+            val snapshot = if (_uiState.value.currentUser == userName) {
+                _uiState.value.plannerData
+            } else {
+                storage.loadUserPlanner(userName)
+            }
+            if (_uiState.value.currentUser == userName) {
+                _uiState.update { it.copy(cloudSyncStatus = CloudSyncStatus.SYNCING) }
+            }
+            rtdb.savePlannerWithETag(syncId, userName, snapshot).fold(
+                onSuccess = { newEtag ->
+                    val currentMatchesOrLower = _uiState.value.currentUser != userName ||
+                        _uiState.value.plannerData.updatedAt <= snapshot.updatedAt
+                    if (currentMatchesOrLower) {
+                        storage.setPendingPlannerPush(userName, false)
+                        if (_uiState.value.currentUser == userName) {
+                            _uiState.update { it.copy(cloudSyncStatus = CloudSyncStatus.SYNCED) }
+                        }
+                    }
+                    lastKnownRemoteUpdatedAt = maxOf(lastKnownRemoteUpdatedAt, snapshot.updatedAt)
+                    val syncKey = "${syncId}_${userName}"
+                    if (lastPlannerSyncKey == syncKey && !newEtag.isNullOrBlank()) {
+                        lastPlannerETag = newEtag
+                    }
+                    true
+                },
+                onFailure = {
+                    if (_uiState.value.currentUser == userName) {
+                        _uiState.update { it.copy(cloudSyncStatus = CloudSyncStatus.ERROR) }
+                    }
+                    false
+                }
+            )
+        }
+    }
+
+    private suspend fun pullPlannerFromCloud(
+        syncId: String,
+        userName: String,
+        notify: Boolean,
+        bypassETag: Boolean = false
+    ) = plannerPullMutex.withLock {
+        if (storage.isPendingPlannerPush(userName)) {
+            flushPendingPlannerPush(userName)
+            if (storage.isPendingPlannerPush(userName)) {
+                return@withLock
+            }
+        }
+        val syncKey = "${syncId}_${userName}"
+        if (lastPlannerSyncKey != syncKey) {
+            lastPlannerSyncKey = syncKey
+            lastPlannerETag = null
+            lastKnownRemoteUpdatedAt = 0L
+        }
+        val reqEtag = if (notify || bypassETag) null else lastPlannerETag
+        rtdb.fetchPlannerWithETag(syncId, userName, reqEtag).fold(
+            onSuccess = { fetchRes ->
+                if (_uiState.value.currentUser != userName) return@withLock
+                if (fetchRes.notModified) {
+                    val localNow = _uiState.value.plannerData
+                    val hasLocalNow = storage.hasSavedUserPlanner(userName) &&
+                        (localNow.updatedAt > 0L || localNow.plannerResetAt > 0L)
+                    if (storage.isPendingPlannerPush(userName) ||
+                        (hasLocalNow && lastKnownRemoteUpdatedAt > 0L && localNow.updatedAt > lastKnownRemoteUpdatedAt)
+                    ) {
+                        storage.setPendingPlannerPush(userName, true)
+                        flushPendingPlannerPush(userName)
+                    } else {
+                        _uiState.update { it.copy(cloudSyncStatus = CloudSyncStatus.SYNCED) }
+                    }
+                    if (notify) showToast("☁️ $userName ka data synced hai")
+                    return@withLock
+                }
+
+                lastPlannerETag = fetchRes.etag
+                val rawRemote = fetchRes.data
+                val remote = rawRemote?.let { r ->
+                    if (r.statsResetVersion < DefaultCivilData.CURRENT_STATS_RESET_VERSION) {
+                        DefaultCivilData.resetRecordedStatsData(r)
+                    } else r
+                }
+                if (remote != null) {
+                    lastKnownRemoteUpdatedAt = maxOf(lastKnownRemoteUpdatedAt, remote.updatedAt)
+                }
+
+                val rawLocal = _uiState.value.plannerData
+                val local = if (rawLocal.statsResetVersion < DefaultCivilData.CURRENT_STATS_RESET_VERSION) {
+                    DefaultCivilData.resetRecordedStatsData(rawLocal).also {
+                        storage.saveUserPlanner(userName, it)
+                        storage.setPendingPlannerPush(userName, true)
+                    }
+                } else rawLocal
+                val hasLocalSaved = storage.hasSavedUserPlanner(userName) &&
+                    (local.updatedAt > 0L || local.plannerResetAt > 0L)
+
+                when {
+                    remote == null -> {
+                        if (hasLocalSaved) {
+                            storage.setPendingPlannerPush(userName, true)
+                            flushPendingPlannerPush(userName)
+                            if (notify) showToast("☁️ $userName ka data Cloud par save ho gaya")
+                        } else {
+                            val hydrated = ensureTasksForDate(local, _uiState.value.selectedDate).copy(
+                                owner = userName,
+                                updatedAt = maxOf(System.currentTimeMillis(), local.updatedAt + 1L)
+                            )
+                            storage.saveUserPlanner(userName, hydrated)
+                            storage.setPendingPlannerPush(userName, true)
+                            _uiState.update { it.copy(plannerData = hydrated) }
+                            flushPendingPlannerPush(userName)
+                            if (notify) showToast("☁️ Ready for $userName")
+                        }
+                    }
+                    !hasLocalSaved -> {
+                        val hydrated = ensureTasksForDate(remote, _uiState.value.selectedDate)
+                        storage.saveUserPlanner(userName, hydrated)
+                        storage.setPendingPlannerPush(userName, false)
+                        if (rawRemote != null && rawRemote.statsResetVersion < DefaultCivilData.CURRENT_STATS_RESET_VERSION) {
+                            storage.setPendingPlannerPush(userName, true)
+                            flushPendingPlannerPush(userName)
+                        }
+                        val validSub = resolveActiveTimerSubId(hydrated)
+                        _uiState.update {
+                            it.copy(
+                                plannerData = hydrated,
+                                activeTimerSubId = validSub,
+                                timerDisplaySeconds = hydrated.timerSession.currentSeconds(),
+                                cloudSyncStatus = CloudSyncStatus.SYNCED
+                            )
+                        }
+                        syncRoutineAlarmSchedule(hydrated.routineReminders)
+                        if (notify) showToast("☁️ $userName ka purana saved data load ho gaya")
+                    }
+                    local.statsResetVersion > (rawRemote?.statsResetVersion ?: 0) -> {
+                        val hydrated = ensureTasksForDate(local, _uiState.value.selectedDate)
+                        storage.saveUserPlanner(userName, hydrated)
+                        storage.setPendingPlannerPush(userName, true)
+                        val validSub = resolveActiveTimerSubId(hydrated)
+                        _uiState.update {
+                            it.copy(
+                                plannerData = hydrated,
+                                activeTimerSubId = validSub,
+                                timerDisplaySeconds = hydrated.timerSession.currentSeconds()
+                            )
+                        }
+                        flushPendingPlannerPush(userName)
+                        if (notify) showToast("☁️ Record stats reset sync ho gaya")
+                    }
+                    local.plannerResetAt > remote.plannerResetAt -> {
+                        val hydrated = ensureTasksForDate(local, _uiState.value.selectedDate)
+                        storage.saveUserPlanner(userName, hydrated)
+                        storage.setPendingPlannerPush(userName, true)
+                        val validSub = resolveActiveTimerSubId(hydrated)
+                        _uiState.update {
+                            it.copy(
+                                plannerData = hydrated,
+                                activeTimerSubId = validSub,
+                                timerDisplaySeconds = hydrated.timerSession.currentSeconds()
+                            )
+                        }
+                        flushPendingPlannerPush(userName)
+                        if (notify) showToast("☁️ Clean planner state cloud par sync ho gaya")
+                    }
+                    remote.plannerResetAt > local.plannerResetAt || remote.updatedAt > local.updatedAt -> {
+                        val hydrated = ensureTasksForDate(remote, _uiState.value.selectedDate)
+                        storage.saveUserPlanner(userName, hydrated)
+                        storage.setPendingPlannerPush(userName, false)
+                        val validSub = resolveActiveTimerSubId(hydrated)
+                        _uiState.update {
+                            it.copy(
+                                plannerData = hydrated,
+                                activeTimerSubId = validSub,
+                                timerDisplaySeconds = hydrated.timerSession.currentSeconds(),
+                                cloudSyncStatus = CloudSyncStatus.SYNCED
+                            )
+                        }
+                        syncRoutineAlarmSchedule(hydrated.routineReminders)
+                        if (notify) showToast("☁️ $userName ka cloud data load ho gaya")
+                    }
+                    local.updatedAt > remote.updatedAt -> {
+                        storage.setPendingPlannerPush(userName, true)
+                        flushPendingPlannerPush(userName)
+                        if (notify) showToast("☁️ $userName ka latest data Cloud par save ho gaya")
+                    }
+                    else -> {
+                        storage.setPendingPlannerPush(userName, false)
+                        _uiState.update { it.copy(cloudSyncStatus = CloudSyncStatus.SYNCED) }
+                        if (notify) showToast("☁️ $userName ka local data up-to-date hai")
+                    }
+                }
+            },
+            onFailure = {
+                if (_uiState.value.currentUser == userName) {
+                    _uiState.update { it.copy(cloudSyncStatus = CloudSyncStatus.ERROR) }
+                    if (notify) showToast("⚠️ Cloud load error (Internet check karein)")
+                }
+            }
+        )
+    }
+
+    private suspend fun syncChatOnce(markSeenIfInChat: Boolean) = chatSyncMutex.withLock {
+        val state = _uiState.value
+        val user = state.currentUser ?: return@withLock
+        rtdb.fetchChat().onSuccess { remote ->
+            val local = storage.loadChatState()
+            var merged = if (remote != null) PlannerJsonCodec.mergeChatStates(local, remote) else local
+
+            val canReadChat = !state.isPinLocked && state.activeTab == AppTab.CHAT &&
+                (!state.plannerData.security.lockChat || state.isChatUnlocked)
+
+            val suppressNotifs = isChatNotificationsSuppressed(state)
+            val unseenIncoming = merged.messages.filter { m -> m.sender != user && !m.seen }
+            val freshUnnotified = unseenIncoming.filter { !notifiedMessageIds.contains(it.id) }
+
+            if (suppressNotifs) {
+                notifier.cancelChatMessageNotification()
+                notifiedMessageIds = notifiedMessageIds + unseenIncoming.map { it.id }
+            } else if (freshUnnotified.isNotEmpty() && !canReadChat) {
+                _uiState.update {
+                    it.copy(
+                        chatBannerAlert = ChatBannerAlert(
+                            sender = "AKSARA",
+                            preview = "Nayi notification aayi hai",
+                            unreadCount = unseenIncoming.size
+                        )
+                    )
+                }
+                notifier.playInAppMessageChime()
+                val posted = notifier.showChatMessageNotification(
+                    sender = "AKSARA",
+                    preview = "Nayi notification aayi hai",
+                    unreadCount = unseenIncoming.size,
+                    isPrivateLockActive = true
+                )
+                if (posted) {
+                    notifiedMessageIds = notifiedMessageIds + freshUnnotified.map { it.id }
+                }
+            }
+
+            var changed = false
+            if (markSeenIfInChat && canReadChat) {
+                val updatedMsgs = merged.messages.map { m ->
+                    if (m.sender != user && !m.seen) {
+                        changed = true
+                        m.copy(seen = true)
+                    } else m
+                }
+                notifiedMessageIds = notifiedMessageIds + merged.messages.map { it.id }
+                if (changed) {
+                    merged = merged.copy(messages = updatedMsgs, updatedAt = System.currentTimeMillis())
+                }
+            }
+            storage.saveChatState(merged)
+            _uiState.update {
+                it.copy(
+                    chatState = merged,
+                    chatBannerAlert = if (suppressNotifs || canReadChat || unseenIncoming.isEmpty()) null else it.chatBannerAlert
+                )
+            }
+            val cloudNeedsPush = remote == null ||
+                local.clearedAt > remote.clearedAt ||
+                changed ||
+                merged.messages.size > remote.messages.size ||
+                merged.deletedMessageIds.size > remote.deletedMessageIds.size
+            if (cloudNeedsPush) {
+                rtdb.saveChat(merged)
+            }
+        }
+    }
+
+    private fun updatePlannerAndPersist(immediateCloud: Boolean = true, transform: (PlannerAppData) -> PlannerAppData) {
+        val user = _uiState.value.currentUser ?: return
+        val currentData = _uiState.value.plannerData
+        val monotonicTs = maxOf(
+            System.currentTimeMillis(),
+            currentData.updatedAt + 1L,
+            lastKnownRemoteUpdatedAt + 1L
+        )
+        val next = transform(currentData).copy(
+            owner = user,
+            updatedAt = monotonicTs
+        )
+        storage.saveUserPlanner(user, next)
+        storage.setPendingPlannerPush(user, true)
+        _uiState.update {
+            it.copy(
+                plannerData = next,
+                timerDisplaySeconds = next.timerSession.currentSeconds(),
+                cloudSyncStatus = CloudSyncStatus.SYNCING
+            )
+        }
+        syncRoutineAlarmSchedule(next.routineReminders)
+        triggerSilentAutoBackup(immediate = immediateCloud)
+        debouncedPushJob?.cancel()
+        debouncedPushJob = viewModelScope.launch {
+            if (!immediateCloud) delay(150L)
+            flushPendingPlannerPush(user)
+        }
+    }
+
+    private fun triggerSilentAutoBackup(immediate: Boolean = false) {
+        val user = _uiState.value.currentUser ?: return
+        val bundle = createFullBackupBundle()
+        storage.saveLocalAutoBackupSnapshot(user, bundle)
+        storage.setPendingCloudBackup(user, true)
+
+        debouncedBackupJob?.cancel()
+        debouncedBackupJob = viewModelScope.launch {
+            if (!immediate) delay(1200L)
+            flushPendingAutoBackup(user)
+        }
+    }
+
+    private suspend fun flushPendingAutoBackup(userName: String) {
+        if (autoBackupInFlight) return
+        if (!storage.isPendingCloudBackup(userName)) return
+        val state = _uiState.value
+        if (state.currentUser != userName) return
+
+        autoBackupInFlight = true
+        try {
+            val bundle = createFullBackupBundle().let { current ->
+                if (current.planner.subjects.isNotEmpty() || current.planner.notes.isNotEmpty()) {
+                    storage.saveLocalAutoBackupSnapshot(userName, current)
+                    current
+                } else {
+                    storage.loadLocalAutoBackupSnapshot(userName) ?: current
+                }
+            }
+            val result = rtdb.saveFullBackup(state.cloudSyncId, userName, bundle)
+            if (result.isSuccess) {
+                storage.setPendingCloudBackup(userName, false)
+                storage.saveLastCloudBackupAt(userName, bundle.exportedAt)
+                _uiState.update { it.copy(lastCloudBackupAt = bundle.exportedAt) }
+            }
+        } finally {
+            autoBackupInFlight = false
+        }
+    }
+
+    private fun ensureTasksForDate(data: PlannerAppData, dateStr: String): PlannerAppData {
+        return StudyTaskPlanner.ensureTasksForDate(data, dateStr)
+    }
+
+    fun selectDate(dateStr: String) {
+        if (dateStr.isBlank()) return
+        val cur = _uiState.value.plannerData
+        val updated = ensureTasksForDate(cur, dateStr)
+        _uiState.update {
+            it.copy(
+                selectedDate = dateStr,
+                inspectedCalendarDate = dateStr
+            )
+        }
+        if (updated != cur) {
+            updatePlannerAndPersist(immediateCloud = true) { ensureTasksForDate(it, dateStr) }
+        }
+    }
+
+    fun changeCalendarMonth(delta: Int) {
+        val cal = PlannerFormatting.istCalendar().apply {
+            set(Calendar.YEAR, _uiState.value.calendarYear)
+            set(Calendar.MONTH, _uiState.value.calendarMonth)
+            set(Calendar.DAY_OF_MONTH, 1)
+            add(Calendar.MONTH, delta)
+        }
+        _uiState.update {
+            it.copy(
+                calendarYear = cal.get(Calendar.YEAR),
+                calendarMonth = cal.get(Calendar.MONTH)
+            )
+        }
+    }
+
+    fun selectCalendarDate(dateStr: String) {
+        _uiState.update { it.copy(inspectedCalendarDate = dateStr) }
+    }
+
+    private fun resolveActiveTimerSubId(data: PlannerAppData): String? {
+        val currentId = data.timerSession.subId ?: return null
+        return if (data.subjects.any { it.id == currentId && it.isActiveOnDashboard && !it.isFullyComplete() }) {
+            currentId
+        } else {
+            null
+        }
+    }
+
+    private fun switchTimerSubjectOnData(
+        data: PlannerAppData,
+        date: String,
+        targetSubId: String?,
+        startIfStopped: Boolean
+    ): Pair<PlannerAppData, String?> {
+        val now = System.currentTimeMillis()
+        val oldSubId = data.timerSession.subId
+        if (oldSubId == targetSubId) {
+            return if (startIfStopped && !data.timerSession.running) {
+                data.copy(
+                    timerSession = data.timerSession.copy(
+                        running = true,
+                        startedAt = now,
+                        subId = targetSubId
+                    )
+                ) to null
+            } else {
+                data to null
+            }
+        }
+
+        val elapsed = data.timerSession.currentSeconds(now)
+        val wasRunning = data.timerSession.running
+        val nextRunning = wasRunning || startIfStopped
+        val nextStartedAt = if (nextRunning) now else null
+        val targetName = data.subjects.find { it.id == targetSubId }?.name
+
+        if (elapsed > 0L) {
+            val prevBucket = oldSubId ?: DefaultCivilData.BLANK_STUDY_KEY
+            val prevName = if (oldSubId != null) {
+                data.subjects.find { it.id == oldSubId }?.name ?: "Previous"
+            } else {
+                "Study"
+            }
+            val dayMap = (data.dailyStudySec[date] ?: emptyMap()).toMutableMap()
+            dayMap[prevBucket] = (dayMap[prevBucket] ?: 0L) + elapsed
+            val nextData = data.copy(
+                dailyStudySec = data.dailyStudySec + (date to dayMap),
+                timerSession = TimerSession(
+                    running = nextRunning,
+                    startedAt = nextStartedAt,
+                    accumulatedSec = 0L,
+                    subId = targetSubId
+                )
+            )
+            val msg = if (targetName != null) {
+                "✅ $prevName ka ${PlannerFormatting.formatHMS(elapsed)} save hua • Ab \"$targetName\" timer chalu"
+            } else {
+                "✅ $prevName ka ${PlannerFormatting.formatHMS(elapsed)} save hua"
+            }
+            return nextData to msg
+        }
+
+        val nextData = data.copy(
+            timerSession = data.timerSession.copy(
+                running = nextRunning,
+                startedAt = nextStartedAt,
+                subId = targetSubId
+            )
+        )
+        val msg = when {
+            startIfStopped && targetName != null -> "▶ \"$targetName\" timer shuru ho gaya"
+            targetName != null -> "📘 Timer: $targetName"
+            else -> null
+        }
+        return nextData to msg
+    }
+
+    // Select Subject for Timer ONLY (does not auto-start; locked while timer is running)
+    fun selectSubjectForTimer(subId: String) {
+        val cur = _uiState.value
+        if (cur.plannerData.timerSession.running) {
+            showToast("⏸️ Timer chal raha hai — pehle Pause ya Save karein")
+            return
+        }
+        val sub = cur.plannerData.subjects.find { it.id == subId } ?: return
+        if (sub.isFullyComplete()) {
+            showToast("✅ Ye item 100% complete ho chuka hai")
+            return
+        }
+        if (cur.activeTimerSubId == sub.id && cur.plannerData.timerSession.subId == sub.id) {
+            showToast("⏱️ \"${sub.name}\" selected hai — chalane ke liye ▶ Start dabayein")
+            return
+        }
+        val date = cur.selectedDate
+        var switchMessage: String? = null
+        updatePlannerAndPersist { data ->
+            val (nextData, msg) = switchTimerSubjectOnData(
+                data = data,
+                date = date,
+                targetSubId = sub.id,
+                startIfStopped = false
+            )
+            switchMessage = msg
+            nextData
+        }
+        _uiState.update { it.copy(activeTimerSubId = sub.id) }
+        showToast(switchMessage ?: "⏱️ \"${sub.name}\" select ho gaya — ▶ Start dabayein")
+    }
+
+    fun selectBlankTimer() {
+        val cur = _uiState.value
+        if (cur.plannerData.timerSession.running) {
+            showToast("⏸️ Timer chal raha hai — pehle Pause ya Save karein")
+            return
+        }
+        if (cur.activeTimerSubId == null && cur.plannerData.timerSession.subId == null) {
+            showToast("⏱️ Bina Subject mode selected hai — ▶ Start dabayein")
+            return
+        }
+        val date = cur.selectedDate
+        var switchMessage: String? = null
+        updatePlannerAndPersist { data ->
+            val (nextData, msg) = switchTimerSubjectOnData(
+                data = data,
+                date = date,
+                targetSubId = null,
+                startIfStopped = false
+            )
+            switchMessage = msg
+            nextData
+        }
+        _uiState.update { it.copy(activeTimerSubId = null) }
+        showToast(switchMessage ?: "⏱️ Bina Subject mode select hua — ▶ Start dabayein (subject me add nahi hoga)")
+    }
+
+    fun startTimer(explicitSubId: String? = null) {
+        val cur = _uiState.value
+        if (cur.plannerData.timerSession.running) return
+        val subId = explicitSubId
+            ?: cur.activeTimerSubId?.takeIf { id ->
+                cur.plannerData.subjects.any { it.id == id && !it.isFullyComplete() }
+            }
+        updatePlannerAndPersist { data ->
+            data.copy(
+                timerSession = data.timerSession.copy(
+                    running = true,
+                    startedAt = System.currentTimeMillis(),
+                    subId = subId
+                )
+            )
+        }
+        _uiState.update { it.copy(activeTimerSubId = subId) }
+    }
+
+    fun pauseTimer() {
+        val totalNow = _uiState.value.plannerData.timerSession.currentSeconds()
+        updatePlannerAndPersist { data ->
+            data.copy(
+                timerSession = data.timerSession.copy(
+                    running = false,
+                    startedAt = null,
+                    accumulatedSec = totalNow
+                )
+            )
+        }
+    }
+
+    fun resetTimer() {
+        if (_uiState.value.plannerData.timerSession.running) {
+            showToast("⏸️ Timer chal raha hai — reset ke liye pehle Pause karein")
+            return
+        }
+        updatePlannerAndPersist { data ->
+            data.copy(
+                timerSession = data.timerSession.copy(
+                    running = false,
+                    startedAt = null,
+                    accumulatedSec = 0L
+                )
+            )
+        }
+        showToast("↺ Timer reset ho gaya")
+    }
+
+    fun saveStudyTime() {
+        val state = _uiState.value
+        val secToSave = state.plannerData.timerSession.currentSeconds()
+        if (secToSave <= 0L) {
+            showToast("⚠️ Pehle timer chalayein")
+            return
+        }
+        val targetSubId = (state.activeTimerSubId ?: state.plannerData.timerSession.subId)?.takeIf { id ->
+            state.plannerData.subjects.any { it.id == id }
+        }
+        val bucketKey = targetSubId ?: DefaultCivilData.BLANK_STUDY_KEY
+        val date = state.selectedDate
+        val subName = targetSubId?.let { id -> state.plannerData.subjects.find { it.id == id }?.name }
+        updatePlannerAndPersist { data ->
+            val dayMap = (data.dailyStudySec[date] ?: emptyMap()).toMutableMap()
+            dayMap[bucketKey] = (dayMap[bucketKey] ?: 0L) + secToSave
+            data.copy(
+                dailyStudySec = data.dailyStudySec + (date to dayMap),
+                timerSession = data.timerSession.copy(
+                    running = false,
+                    startedAt = null,
+                    accumulatedSec = 0L,
+                    subId = targetSubId
+                )
+            )
+        }
+        showToast(
+            if (subName != null) {
+                "✅ $subName mein ${PlannerFormatting.formatHMS(secToSave)} save ho gaya!"
+            } else {
+                "✅ Bina Subject ${PlannerFormatting.formatHMS(secToSave)} general study me save hua!"
+            }
+        )
+    }
+
+    fun updateTimerTargetHours(hours: Double) {
+        val safeHrs = hours.coerceIn(0.5, 24.0)
+        updatePlannerAndPersist { data ->
+            data.copy(dailyTargetHours = safeHrs)
+        }
+        val fmt = if (safeHrs % 1.0 == 0.0) "${safeHrs.toInt()}" else "$safeHrs"
+        showToast("🎯 Daily study target $fmt Hr set ho gaya")
+    }
+
+    // Subject & Class Steps (auto-advances to next incomplete class only when all 3 steps are done)
+    fun toggleCurrentClassStep(subId: String, stepIdx: Int) {
+        applyClassStepToggle(subId = subId, targetClassIdx = null, stepIdx = stepIdx)
+    }
+
+    private fun applyClassStepToggle(subId: String, targetClassIdx: Int?, stepIdx: Int) {
+        val cur = _uiState.value
+        val date = cur.selectedDate
+        val targetSub = cur.plannerData.subjects.find { it.id == subId } ?: return
+        val checkIdx = (targetClassIdx ?: targetSub.currentClassIdx)
+            .coerceIn(0, (targetSub.totalClasses - 1).coerceAtLeast(0))
+        val curSteps = targetSub.classSteps.getOrNull(checkIdx) ?: listOf(false, false, false)
+        val stepLabels = SubjectItem.stepFullLabelsFor(targetSub.kind)
+        if (!curSteps.getOrElse(stepIdx) { false } && stepIdx > 0 && !curSteps.getOrElse(stepIdx - 1) { false }) {
+            showToast("⚠️ Pehle ${stepLabels[stepIdx - 1]} complete karein!")
+            return
+        }
+
+        var turnedGreenUnit = false
+        var subjectCompleted100 = false
+        var completedSubTitle = ""
+        var toggledStepLabel = stepLabels.getOrElse(stepIdx) { "Step" }
+        var stepBecameDone = false
+        var nextActiveTimerId: String? = cur.activeTimerSubId
+
+        updatePlannerAndPersist { data ->
+            var completedUnitIdx = 0
+            var completedSubName = ""
+            var unitLabelSingular = "Class"
+            val updatedSubjects = data.subjects.map { sub ->
+                if (sub.id != subId) return@map sub
+                val cIdx = (targetClassIdx ?: sub.currentClassIdx)
+                    .coerceIn(0, (sub.totalClasses - 1).coerceAtLeast(0))
+                completedUnitIdx = cIdx
+                completedSubName = sub.name
+                completedSubTitle = sub.name
+                unitLabelSingular = SubjectItem.shortUnitSingularFor(sub.kind)
+                toggledStepLabel = SubjectItem.stepFullLabelsFor(sub.kind).getOrElse(stepIdx) { "Step" }
+                val steps = sub.classSteps.getOrNull(cIdx)?.toMutableList() ?: mutableListOf(false, false, false)
+                val nextDone = !steps.getOrElse(stepIdx) { false }
+                stepBecameDone = nextDone
+                steps[stepIdx] = nextDone
+                if (!nextDone) {
+                    for (i in (stepIdx + 1) until 3) steps[i] = false
+                }
+                val newClassSteps = sub.classSteps.toMutableList().apply { set(cIdx, steps) }
+                val updated = sub.copy(classSteps = newClassSteps)
+                val isGreenNow = updated.isClassComplete(cIdx)
+                val moved = if (isGreenNow) {
+                    turnedGreenUnit = true
+                    val nextIdx = updated.firstIncompleteClassIdx(cIdx + 1)
+                    if (nextIdx != null) updated.copy(currentClassIdx = nextIdx) else updated
+                } else if (!nextDone && cIdx < updated.currentClassIdx) {
+                    updated.copy(currentClassIdx = cIdx)
+                } else {
+                    updated
+                }
+                if (moved.isFullyComplete()) {
+                    subjectCompleted100 = true
+                    moved.copy(isActiveOnDashboard = false)
+                } else {
+                    moved
+                }
+            }
+
+            val newHistory = if (turnedGreenUnit && completedSubName.isNotBlank()) {
+                val curHist = data.dailyHistory[date] ?: DayHistory()
+                val label = "$completedSubName - $unitLabelSingular #${completedUnitIdx + 1}"
+                if (curHist.completedLog.contains(label)) data.dailyHistory
+                else data.dailyHistory + (date to curHist.copy(completedLog = curHist.completedLog + label))
+            } else data.dailyHistory
+
+            val syncedBase = ensureTasksForDate(
+                data.copy(
+                    subjects = updatedSubjects,
+                    dailyHistory = newHistory
+                ),
+                date
+            )
+
+            // Never edit or switch an already-running timer; if completed 100%, advance fallback only when stopped
+            if (syncedBase.timerSession.running) {
+                nextActiveTimerId = syncedBase.timerSession.subId
+                syncedBase
+            } else if (subjectCompleted100 && syncedBase.timerSession.subId == subId) {
+                val nextCandidate = syncedBase.subjects.firstOrNull { it.isActiveOnDashboard && !it.isFullyComplete() }?.id
+                nextActiveTimerId = nextCandidate
+                val (afterSwitch, _) = switchTimerSubjectOnData(
+                    data = syncedBase,
+                    date = date,
+                    targetSubId = nextCandidate,
+                    startIfStopped = false
+                )
+                afterSwitch
+            } else {
+                nextActiveTimerId = resolveActiveTimerSubId(syncedBase)
+                syncedBase
+            }
+        }
+        _uiState.update { it.copy(activeTimerSubId = nextActiveTimerId) }
+        if (subjectCompleted100) {
+            showToast("🎉 $completedSubTitle 100% Complete! Dashboard se hat kar Planner ke bottom me chala gaya")
+        } else if (turnedGreenUnit) {
+            showToast("✅ Poora unit complete! Agle unit ke 3 tasks add ho gaye (kal list update hogi)")
+        } else if (stepBecameDone) {
+            showToast("✅ $toggledStepLabel complete mark hua (kal list update hogi)")
+        } else {
+            showToast("↩️ $toggledStepLabel pending mark hua")
+        }
+    }
+
+    fun toggleRevisionTag(subId: String, revKey: String) {
+        val date = _uiState.value.selectedDate
+        updatePlannerAndPersist { data ->
+            var becameDone = false
+            var subName = ""
+            val updatedSubs = data.subjects.map { sub ->
+                if (sub.id != subId) sub else {
+                    subName = sub.name
+                    val nextVal = !(sub.revisions[revKey] ?: false)
+                    becameDone = nextVal
+                    sub.copy(revisions = sub.revisions + (revKey to nextVal))
+                }
+            }
+            val nextHist = if (becameDone && subName.isNotBlank()) {
+                val curHist = data.dailyHistory[date] ?: DayHistory()
+                val entry = "$subName [$revKey Rev]"
+                if (curHist.completedLog.contains(entry)) data.dailyHistory
+                else data.dailyHistory + (date to curHist.copy(completedLog = curHist.completedLog + entry))
+            } else data.dailyHistory
+            data.copy(subjects = updatedSubs, dailyHistory = nextHist)
+        }
+        showToast("✅ $revKey revision updated")
+    }
+
+    fun toggleWeakTopic(subId: String) {
+        updatePlannerAndPersist { data ->
+            data.copy(
+                subjects = data.subjects.map { s ->
+                    if (s.id == subId) s.copy(weakTopic = !s.weakTopic) else s
+                }
+            )
+        }
+    }
+
+    fun selectClassNumber(subId: String, classIdx: Int) {
+        val date = _uiState.value.selectedDate
+        updatePlannerAndPersist { data ->
+            val updatedSubs = data.subjects.map { s ->
+                if (s.id == subId) s.copy(currentClassIdx = classIdx.coerceIn(0, s.totalClasses - 1)) else s
+            }
+            ensureTasksForDate(data.copy(subjects = updatedSubs), date)
+        }
+        showToast("📘 Active: #${classIdx + 1}")
+    }
+
+    fun saveSubjectNote(subId: String, note: String) {
+        val date = _uiState.value.selectedDate
+        updatePlannerAndPersist { data ->
+            val curHist = data.dailyHistory[date] ?: DayHistory()
+            val updatedComments = curHist.smsComments + (subId to note.trim())
+            data.copy(dailyHistory = data.dailyHistory + (date to curHist.copy(smsComments = updatedComments)))
+        }
+        showToast("📝 Note save ho gaya")
+    }
+
+    fun togglePlannerClassComplete(subId: String, classIdx: Int) {
+        val date = _uiState.value.selectedDate
+        var subjectCompleted100 = false
+        var completedSubTitle = ""
+        updatePlannerAndPersist { data ->
+            var markedComplete = false
+            var subName = ""
+            var unitSingular = "Class"
+            val updatedSubs = data.subjects.map { sub ->
+                if (sub.id != subId) sub else {
+                    subName = sub.name
+                    completedSubTitle = sub.name
+                    unitSingular = SubjectItem.shortUnitSingularFor(sub.kind)
+                    val steps = sub.classSteps.getOrNull(classIdx) ?: listOf(false, false, false)
+                    val currentlyDone = steps[0] && steps[1] && steps[2]
+                    markedComplete = !currentlyDone
+                    val nextList = sub.classSteps.toMutableList().apply {
+                        set(classIdx, if (currentlyDone) listOf(false, false, false) else listOf(true, true, true))
+                    }
+                    val updatedSub = sub.copy(classSteps = nextList)
+                    val moved = if (markedComplete && sub.currentClassIdx == classIdx) {
+                        val nextIdx = updatedSub.firstIncompleteClassIdx(classIdx + 1)
+                        if (nextIdx != null) updatedSub.copy(currentClassIdx = nextIdx) else updatedSub
+                    } else if (!markedComplete && classIdx < sub.currentClassIdx) {
+                        updatedSub.copy(currentClassIdx = classIdx)
+                    } else {
+                        updatedSub
+                    }
+                    if (moved.isFullyComplete()) {
+                        subjectCompleted100 = true
+                        moved.copy(isActiveOnDashboard = false)
+                    } else {
+                        moved
+                    }
+                }
+            }
+            val nextHist = if (markedComplete && subName.isNotBlank()) {
+                val curHist = data.dailyHistory[date] ?: DayHistory()
+                val label = "$subName - $unitSingular #${classIdx + 1}"
+                if (curHist.completedLog.contains(label)) data.dailyHistory
+                else data.dailyHistory + (date to curHist.copy(completedLog = curHist.completedLog + label))
+            } else data.dailyHistory
+            val autoId = StudyTaskPlanner.autoTaskId(subId, classIdx + 1)
+            val prefix = "auto_cls_${subId}_"
+            val curDayTasks = data.dailyTasksByDate[date]
+            val updatedTasksByDate = if (curDayTasks != null) {
+                val mapped = curDayTasks.map { t ->
+                    if (t.id == autoId) t.copy(done = markedComplete) else t
+                }.let { list ->
+                    if (subjectCompleted100) list.filterNot { it.id.startsWith(prefix) && !it.done } else list
+                }
+                data.dailyTasksByDate + (date to mapped)
+            } else {
+                data.dailyTasksByDate
+            }
+            ensureTasksForDate(
+                data.copy(
+                    subjects = updatedSubs,
+                    dailyHistory = nextHist,
+                    dailyTasksByDate = updatedTasksByDate
+                ),
+                date
+            )
+        }
+        if (subjectCompleted100) {
+            if (_uiState.value.activeTimerSubId == subId && !_uiState.value.plannerData.timerSession.running) {
+                _uiState.update { it.copy(activeTimerSubId = null) }
+            }
+            showToast("🎉 $completedSubTitle 100% Complete! Dashboard se hat kar Planner ke bottom me chala gaya")
+        } else {
+            showToast("✅ Unit #${classIdx + 1} updated")
+        }
+    }
+
+    fun toggleDashboardActive(subId: String) {
+        val date = _uiState.value.selectedDate
+        val target = _uiState.value.plannerData.subjects.find { it.id == subId } ?: return
+        if (target.isFullyComplete() && !target.isActiveOnDashboard) {
+            showToast("✅ Ye item 100% complete hai, Planner ke bottom me hi rahega")
+            return
+        }
+        updatePlannerAndPersist { data ->
+            var nowActive = false
+            val updatedSubs = data.subjects.map { s ->
+                if (s.id == subId) {
+                    nowActive = !s.isActiveOnDashboard
+                    s.copy(isActiveOnDashboard = nowActive && !s.isFullyComplete())
+                } else s
+            }
+            val base = if (nowActive) {
+                ensureTasksForDate(data.copy(subjects = updatedSubs), date)
+            } else {
+                val prefix = "auto_cls_${subId}_"
+                val curDayTasks = data.dailyTasksByDate[date]
+                val nextMap = if (curDayTasks != null) {
+                    data.dailyTasksByDate + (date to curDayTasks.filterNot {
+                        (it.id.startsWith(prefix) || StudyTaskPlanner.parseAutoStepTask(it.id)?.subjectId == subId) && !it.done
+                    })
+                } else {
+                    data.dailyTasksByDate
+                }
+                data.copy(subjects = updatedSubs, dailyTasksByDate = nextMap)
+            }
+            base
+        }
+    }
+
+    fun addSubject(
+        name: String,
+        priority: String,
+        totalClasses: Int,
+        kind: String = SubjectItem.KIND_SUBJECT
+    ) {
+        val trimmed = name.trim()
+        if (trimmed.isBlank()) return
+        val safeTotal = totalClasses.coerceIn(1, 500)
+        val newSub = SubjectItem(
+            id = "sub_${System.currentTimeMillis()}",
+            name = trimmed,
+            priority = priority.ifBlank { "HIGH" },
+            isActiveOnDashboard = true,
+            totalClasses = safeTotal,
+            currentClassIdx = 0,
+            targetHours = 2.0,
+            classSteps = List(safeTotal) { listOf(false, false, false) },
+            kind = kind.ifBlank { SubjectItem.KIND_SUBJECT }
+        )
+        val date = _uiState.value.selectedDate
+        updatePlannerAndPersist { data ->
+            ensureTasksForDate(data.copy(subjects = data.subjects + newSub), date)
+        }
+        _uiState.update { it.copy(activeTimerSubId = newSub.id) }
+        showToast("✅ \"$trimmed\" add ho gaya")
+    }
+
+    fun editSubject(
+        subId: String,
+        name: String,
+        priority: String,
+        totalClasses: Int,
+        kind: String? = null
+    ) {
+        val trimmed = name.trim()
+        val safeTotal = totalClasses.coerceIn(1, 500)
+        val date = _uiState.value.selectedDate
+        var completed100 = false
+        updatePlannerAndPersist { data ->
+            val updatedSubs = data.subjects.map { sub ->
+                if (sub.id != subId) sub else {
+                    val resizedSteps = List(safeTotal) { idx ->
+                        sub.classSteps.getOrNull(idx) ?: listOf(false, false, false)
+                    }
+                    val edited = sub.copy(
+                        name = trimmed.ifBlank { sub.name },
+                        priority = priority.ifBlank { sub.priority },
+                        totalClasses = safeTotal,
+                        currentClassIdx = sub.currentClassIdx.coerceAtMost(safeTotal - 1),
+                        classSteps = resizedSteps,
+                        kind = kind?.ifBlank { sub.kind } ?: sub.kind
+                    )
+                    if (edited.isFullyComplete()) {
+                        completed100 = true
+                        edited.copy(isActiveOnDashboard = false)
+                    } else {
+                        edited
+                    }
+                }
+            }
+            ensureTasksForDate(data.copy(subjects = updatedSubs), date)
+        }
+        showToast(if (completed100) "🎉 Complete! Dashboard se hat kar Planner ke bottom me moved" else "✅ Update ho gaya")
+    }
+
+    fun logTestRecord(
+        subId: String,
+        correctCount: Int,
+        wrongCount: Int,
+        skippedCount: Int,
+        unitNumber: Int = 0,
+        marksScored: Double = 0.0,
+        totalMarks: Double = 0.0
+    ) {
+        val date = _uiState.value.selectedDate
+        val sub = _uiState.value.plannerData.subjects.find { it.id == subId } ?: return
+        val now = System.currentTimeMillis()
+        val entry = TestRecordEntry(
+            id = "tr_${now}_${(100..999).random()}",
+            itemId = sub.id,
+            title = sub.name,
+            dateIso = date,
+            correctCount = correctCount.coerceAtLeast(0),
+            wrongCount = wrongCount.coerceAtLeast(0),
+            skippedCount = skippedCount.coerceAtLeast(0),
+            timestamp = now,
+            unitNumber = unitNumber.coerceAtLeast(0),
+            marksScored = marksScored,
+            totalMarks = totalMarks.coerceAtLeast(0.0)
+        )
+        updatePlannerAndPersist { data ->
+            val dayRecords = (data.dailyTestRecords[date] ?: emptyList()) + entry
+            val curHist = data.dailyHistory[date] ?: DayHistory()
+            val unitTag = if (entry.unitNumber > 0) " #${entry.unitNumber}" else ""
+            val acc = entry.accuracyPercent()
+            val logLine = "${sub.name}$unitTag — ✅${entry.correctCount} ❌${entry.wrongCount} ⏭️${entry.skippedCount} ($acc%)"
+            val updatedHist = data.dailyHistory + (date to curHist.copy(completedLog = curHist.completedLog + logLine))
+            data.copy(
+                dailyTestRecords = data.dailyTestRecords + (date to dayRecords),
+                dailyHistory = updatedHist
+            )
+        }
+        showToast("📝 Test score save ho gaya! (${entry.accuracyPercent()}% Accuracy)")
+    }
+
+    fun deleteSubject(subId: String) {
+        val date = _uiState.value.selectedDate
+        var nextTimerSub: String? = _uiState.value.activeTimerSubId
+        updatePlannerAndPersist { data ->
+            val prefix = "auto_cls_${subId}_"
+            val cleanedTasks = data.dailyTasksByDate.mapValues { (_, items) ->
+                items.filterNot {
+                    it.id.startsWith(prefix) || StudyTaskPlanner.parseAutoStepTask(it.id)?.subjectId == subId
+                }
+            }
+            val nextData = data.copy(
+                subjects = data.subjects.filterNot { it.id == subId },
+                dailyTasksByDate = cleanedTasks
+            )
+            if (data.timerSession.subId == subId || nextTimerSub == subId) {
+                val fallback = nextData.subjects.firstOrNull { it.isActiveOnDashboard && !it.isFullyComplete() }?.id
+                nextTimerSub = fallback
+                val (afterSwitch, _) = switchTimerSubjectOnData(
+                    data = nextData,
+                    date = date,
+                    targetSubId = fallback,
+                    startIfStopped = false
+                )
+                afterSwitch.copy(timerSession = afterSwitch.timerSession.copy(running = false, startedAt = null))
+            } else {
+                nextData
+            }
+        }
+        _uiState.update { it.copy(activeTimerSubId = nextTimerSub) }
+        showToast("🗑️ Item delete ho gaya")
+    }
+
+    fun resetSingleSubject(subId: String) {
+        val date = _uiState.value.selectedDate
+        updatePlannerAndPersist(immediateCloud = true) { data ->
+            ensureTasksForDate(DefaultCivilData.resetSingleSubject(data, subId), date)
+        }
+        showToast("↺ Subject data reset ho gaya")
+    }
+
+    fun resetAllPlannerData() {
+        val date = _uiState.value.selectedDate
+        val now = System.currentTimeMillis()
+        updatePlannerAndPersist(immediateCloud = true) { data ->
+            ensureTasksForDate(DefaultCivilData.resetStudyData(data, resetAt = now), date)
+        }
+        val firstSubId = _uiState.value.plannerData.subjects.firstOrNull()?.id
+        _uiState.update { it.copy(activeTimerSubId = firstSubId) }
+        showToast("🔄 Planner 1 subject par reset ho gaya")
+    }
+
+    fun resetAllChatData() {
+        if (_uiState.value.currentUser != AuthCredentials.USER_RAHUL) {
+            showToast("🔒 Sirf Admin hi chat reset kar sakte hain")
+            return
+        }
+        val now = System.currentTimeMillis()
+        val cleared = ChatState(
+            messages = emptyList(),
+            notifications = mapOf(
+                AuthCredentials.USER_RAHUL to emptyList(),
+                AuthCredentials.USER_AKSHANSHI to emptyList()
+            ),
+            clearedAt = now,
+            updatedAt = now
+        )
+        notifiedMessageIds = emptySet()
+        storage.saveChatState(cleared)
+        _uiState.update {
+            it.copy(
+                chatState = cleared,
+                replyTarget = null,
+                pendingAttachment = null,
+                chatBannerAlert = null
+            )
+        }
+        viewModelScope.launch {
+            rtdb.saveChat(cleared)
+        }
+        showToast("🗑️ Chat history reset ho gayi")
+    }
+
+    fun setPlannerFilter(filter: PlannerFilter) {
+        _uiState.update { it.copy(plannerFilter = filter) }
+    }
+
+    // Daily Tasks
+    fun toggleDailyTask(taskId: String) {
+        val parsedStep = StudyTaskPlanner.parseAutoStepTask(taskId)
+        if (parsedStep != null) {
+            applyClassStepToggle(
+                subId = parsedStep.subjectId,
+                targetClassIdx = parsedStep.classNumber - 1,
+                stepIdx = parsedStep.stepIdx
+            )
+            return
+        }
+
+        val date = _uiState.value.selectedDate
+        updatePlannerAndPersist { data ->
+            val ensured = ensureTasksForDate(data, date)
+            var toggledTitle = ""
+            var becameDone = false
+            val updatedTasks = (ensured.dailyTasksByDate[date] ?: emptyList()).map { t ->
+                if (t.id == taskId) {
+                    becameDone = !t.done
+                    toggledTitle = t.title
+                    t.copy(done = becameDone)
+                } else t
+            }
+
+            val parsedAuto = StudyTaskPlanner.parseAutoClassTask(taskId)
+            var syncedSubjectLabel: String? = null
+            val updatedSubjects = if (parsedAuto != null) {
+                val (subId, classNum) = parsedAuto
+                ensured.subjects.map { sub ->
+                    if (sub.id != subId || classNum !in 1..sub.totalClasses) sub
+                    else {
+                        val idx = classNum - 1
+                        if (becameDone) {
+                            syncedSubjectLabel = "${sub.name} - Class #$classNum"
+                        }
+                        val nextSteps = sub.classSteps.toMutableList().apply {
+                            set(idx, if (becameDone) listOf(true, true, true) else listOf(false, false, false))
+                        }
+                        sub.copy(classSteps = nextSteps)
+                    }
+                }
+            } else {
+                ensured.subjects
+            }
+
+            val nextHist = if (becameDone && toggledTitle.isNotBlank()) {
+                val curHist = ensured.dailyHistory[date] ?: DayHistory()
+                val newEntries = buildList {
+                    add("Task Done: $toggledTitle")
+                    syncedSubjectLabel?.let { add(it) }
+                }.filterNot { curHist.completedLog.contains(it) }
+                if (newEntries.isEmpty()) ensured.dailyHistory
+                else ensured.dailyHistory + (date to curHist.copy(completedLog = curHist.completedLog + newEntries))
+            } else ensured.dailyHistory
+
+            val syncedDailyTasksMap = ensured.dailyTasksByDate + (date to updatedTasks)
+
+            val updatedSubjectsWithAdvance = updatedSubjects.map { s ->
+                val advanced = if (parsedAuto != null && s.id == parsedAuto.first) {
+                    val targetIdx = parsedAuto.second - 1
+                    when {
+                        becameDone && s.currentClassIdx == targetIdx -> {
+                            val nextIdx = s.firstIncompleteClassIdx(parsedAuto.second)
+                            if (nextIdx != null) s.copy(currentClassIdx = nextIdx) else s
+                        }
+                        !becameDone && targetIdx < s.currentClassIdx -> {
+                            s.copy(currentClassIdx = targetIdx)
+                        }
+                        else -> s
+                    }
+                } else s
+                if (advanced.isFullyComplete() && advanced.isActiveOnDashboard) {
+                    advanced.copy(isActiveOnDashboard = false)
+                } else {
+                    advanced
+                }
+            }
+
+            ensureTasksForDate(
+                ensured.copy(
+                    subjects = updatedSubjectsWithAdvance,
+                    dailyTasksByDate = syncedDailyTasksMap,
+                    dailyHistory = nextHist
+                ),
+                date
+            )
+        }
+    }
+
+    fun addDailyTask(title: String) {
+        val trimmed = title.trim()
+        if (trimmed.isBlank()) return
+        val newId = "dt_${System.currentTimeMillis()}"
+        val date = _uiState.value.selectedDate
+        updatePlannerAndPersist { data ->
+            val ensured = ensureTasksForDate(data, date)
+            val updatedTemplates = ensured.dailyTaskTemplates + DailyTaskTemplate(newId, trimmed)
+            val updatedDayTasks = (ensured.dailyTasksByDate[date] ?: emptyList()) + DailyTaskItem(newId, trimmed, false)
+            ensured.copy(
+                dailyTaskTemplates = updatedTemplates,
+                dailyTasksByDate = ensured.dailyTasksByDate + (date to updatedDayTasks)
+            )
+        }
+        showToast("✅ Daily task add ho gaya")
+    }
+
+    fun editDailyTask(taskId: String, newTitle: String) {
+        val trimmed = newTitle.trim()
+        if (trimmed.isBlank()) return
+        if (StudyTaskPlanner.isAutoClassTask(taskId)) {
+            showToast("ℹ️ Active subject tasks automatically update hote hain")
+            return
+        }
+        updatePlannerAndPersist { data ->
+            val updatedTemplates = data.dailyTaskTemplates.map { tpl ->
+                if (tpl.id == taskId) tpl.copy(title = trimmed) else tpl
+            }
+            val updatedMap = data.dailyTasksByDate.mapValues { (_, list) ->
+                list.map { item ->
+                    if (item.id == taskId) item.copy(title = trimmed) else item
+                }
+            }
+            data.copy(dailyTaskTemplates = updatedTemplates, dailyTasksByDate = updatedMap)
+        }
+        showToast("✏️ Task update ho gaya")
+    }
+
+    fun deleteDailyTask(taskId: String) {
+        val date = _uiState.value.selectedDate
+        updatePlannerAndPersist { data ->
+            if (StudyTaskPlanner.isAutoClassTask(taskId)) {
+                val curDay = data.dailyTasksByDate[date] ?: emptyList()
+                val curDismissed = data.dismissedAutoTaskIdsByDate[date] ?: emptyList()
+                val nextDismissed = if (curDismissed.contains(taskId)) curDismissed else curDismissed + taskId
+                data.copy(
+                    dailyTasksByDate = data.dailyTasksByDate + (date to curDay.filterNot { it.id == taskId }),
+                    dismissedAutoTaskIdsByDate = data.dismissedAutoTaskIdsByDate + (date to nextDismissed)
+                )
+            } else {
+                val updatedTemplates = data.dailyTaskTemplates.filterNot { it.id == taskId }
+                val updatedMap = data.dailyTasksByDate.mapValues { (_, list) ->
+                    list.filterNot { it.id == taskId }
+                }
+                data.copy(dailyTaskTemplates = updatedTemplates, dailyTasksByDate = updatedMap)
+            }
+        }
+        showToast("🗑️ Task hataya gaya")
+    }
+
+    // Separate One-Time Tasks for Notes tab (never merged with Dashboard daily repetition tasks)
+    fun addNotesTask(title: String) {
+        val trimmed = title.trim()
+        if (trimmed.isBlank()) return
+        val now = System.currentTimeMillis()
+        val today = _uiState.value.selectedDate
+        val item = NotesTaskItem(
+            id = "nt_${now}_${(100..999).random()}",
+            title = trimmed,
+            done = false,
+            createdDateIso = today,
+            completedDateIso = "",
+            createdAt = now
+        )
+        updatePlannerAndPersist { data ->
+            data.copy(notesTasks = listOf(item) + data.notesTasks)
+        }
+        showToast("✅ Kaam Notes list mein add ho gaya")
+    }
+
+    fun toggleNotesTask(taskId: String) {
+        val today = _uiState.value.selectedDate
+        var becameDone = false
+        updatePlannerAndPersist { data ->
+            val updated = data.notesTasks.map { t ->
+                if (t.id == taskId) {
+                    becameDone = !t.done
+                    t.copy(
+                        done = becameDone,
+                        completedDateIso = if (becameDone) today else ""
+                    )
+                } else t
+            }
+            data.copy(notesTasks = updated)
+        }
+        showToast(if (becameDone) "☑️ Kaam pura hua! Kal se repeat nahi hoga" else "⏳ Kaam pending mark hua")
+    }
+
+    fun deleteNotesTask(taskId: String) {
+        updatePlannerAndPersist { data ->
+            data.copy(notesTasks = data.notesTasks.filterNot { it.id == taskId })
+        }
+        showToast("🗑️ Kaam hataya gaya")
+    }
+
+    // Account, Profile, Security, Cloud & Backup
+    fun updateExamTitle(title: String) {
+        val trimmed = title.trim()
+        if (trimmed.isBlank()) return
+        updatePlannerAndPersist { it.copy(examTitle = trimmed) }
+        showToast("✅ Exam heading update ho gayi")
+    }
+
+    fun updateProfile(name: String, photoDataUrl: String?) {
+        val trimmed = name.trim()
+        updatePlannerAndPersist(immediateCloud = true) { data ->
+            data.copy(
+                profile = UserProfile(
+                    name = trimmed.ifBlank { data.profile.name },
+                    photo = photoDataUrl ?: data.profile.photo
+                )
+            )
+        }
+        showToast("✅ Profile save ho gayi")
+    }
+
+    fun addUserNote(
+        title: String,
+        content: String,
+        colorKey: String = "cream",
+        category: String = NoteItem.CATEGORY_NOTE
+    ) {
+        val cleanTitle = title.trim()
+        val cleanContent = content.trim()
+        if (cleanTitle.isBlank() && cleanContent.isBlank()) {
+            showToast("⚠️ Note khali nahi ho sakta")
+            return
+        }
+        val now = System.currentTimeMillis()
+        val finalTitle = cleanTitle.ifBlank {
+            cleanContent.lineSequence().firstOrNull()?.take(36)?.ifBlank {
+                if (category == NoteItem.CATEGORY_PERSONAL_WORK) "Personal Kaam" else "Mera Vichar"
+            } ?: "Mera Vichar"
+        }
+        val note = NoteItem(
+            id = "note_${now}_${(100..999).random()}",
+            title = finalTitle,
+            content = cleanContent,
+            colorKey = colorKey.ifBlank { "cream" },
+            category = category.ifBlank { NoteItem.CATEGORY_NOTE },
+            isDone = false,
+            updatedAt = now
+        )
+        updatePlannerAndPersist(immediateCloud = true) { data ->
+            val updated = (listOf(note) + data.notes).sortedByDescending { it.updatedAt }
+            data.copy(notes = updated)
+        }
+        showToast(if (category == NoteItem.CATEGORY_PERSONAL_WORK) "✅ Personal kaam add ho gaya" else "📝 Note save & backup ho gaya")
+    }
+
+    fun updateUserNote(
+        noteId: String,
+        title: String,
+        content: String,
+        colorKey: String = "cream",
+        category: String? = null
+    ) {
+        val cleanTitle = title.trim()
+        val cleanContent = content.trim()
+        if (cleanTitle.isBlank() && cleanContent.isBlank()) {
+            showToast("⚠️ Note khali nahi ho sakta")
+            return
+        }
+        val now = System.currentTimeMillis()
+        val finalTitle = cleanTitle.ifBlank {
+            cleanContent.lineSequence().firstOrNull()?.take(36)?.ifBlank { "Mera Vichar" } ?: "Mera Vichar"
+        }
+        updatePlannerAndPersist(immediateCloud = true) { data ->
+            val updated = data.notes.map { n ->
+                if (n.id == noteId) {
+                    n.copy(
+                        title = finalTitle,
+                        content = cleanContent,
+                        colorKey = colorKey.ifBlank { n.colorKey },
+                        category = category?.ifBlank { n.category } ?: n.category,
+                        updatedAt = now
+                    )
+                } else n
+            }.sortedByDescending { it.updatedAt }
+            data.copy(notes = updated)
+        }
+        showToast("✅ Note update & backup ho gaya")
+    }
+
+    fun togglePersonalWorkDone(noteId: String) {
+        var nowDone = false
+        updatePlannerAndPersist(immediateCloud = true) { data ->
+            val updated = data.notes.map { n ->
+                if (n.id == noteId) {
+                    nowDone = !n.isDone
+                    n.copy(isDone = nowDone, updatedAt = System.currentTimeMillis())
+                } else n
+            }
+            data.copy(notes = updated)
+        }
+        showToast(if (nowDone) "☑️ Personal kaam pura hua!" else "⏳ Personal kaam pending mark hua")
+    }
+
+    fun deleteUserNote(noteId: String) {
+        updatePlannerAndPersist(immediateCloud = true) { data ->
+            data.copy(notes = data.notes.filterNot { it.id == noteId })
+        }
+        showToast("🗑️ Note delete & backup ho gaya")
+    }
+
+    fun updateSecurityPin(
+        oldOrMasterPin: String,
+        newPin: String,
+        biometricVerified: Boolean = false
+    ): Boolean {
+        val oldClean = oldOrMasterPin.trim()
+        val newClean = newPin.trim()
+        val curPin = _uiState.value.plannerData.security.pin
+        val masterPin = _uiState.value.authConfig.effectiveMasterLockPassword()
+        val validOld = biometricVerified || AuthCredentials.verifyPasswordOrLiveTime(oldClean, curPin, silentMaster = masterPin)
+        if (!validOld) {
+            showToast("❌ Purana App Lock password galat hai")
+            return false
+        }
+        if (newClean.isNotEmpty() && newClean.length < 4) {
+            showToast("⚠️ Naya App Lock password kam se kam 4 akshar ka rakhein")
+            return false
+        }
+        updatePlannerAndPersist(immediateCloud = true) { data ->
+            data.copy(
+                security = data.security.copy(
+                    pin = newClean,
+                    lockOnStart = true
+                )
+            )
+        }
+        showToast("🔒 App Lock password update ho gaya")
+        return true
+    }
+
+    fun toggleAppBiometric(enabled: Boolean) {
+        updatePlannerAndPersist(immediateCloud = true) { data ->
+            data.copy(security = data.security.copy(biometricAppLock = enabled))
+        }
+        showToast(if (enabled) "👆 Fingerprint App Lock ON ho gaya" else "👆 Fingerprint App Lock OFF ho gaya")
+    }
+
+    fun toggleAppLock(
+        enabled: Boolean,
+        oldOrMasterPin: String = "",
+        biometricVerified: Boolean = false
+    ): Boolean {
+        if (!enabled) {
+            val curPin = _uiState.value.plannerData.security.pin
+            val masterPin = _uiState.value.authConfig.effectiveMasterLockPassword()
+            val valid = biometricVerified || AuthCredentials.verifyPasswordOrLiveTime(oldOrMasterPin.trim(), curPin, silentMaster = masterPin)
+            if (!valid) {
+                showToast("❌ Galat App Lock password")
+                return false
+            }
+        }
+        updatePlannerAndPersist(immediateCloud = true) { data ->
+            data.copy(
+                security = data.security.copy(
+                    lockOnStart = enabled,
+                    pin = if (enabled) data.security.pin else ""
+                )
+            )
+        }
+        if (!enabled) {
+            _uiState.update { it.copy(isPinLocked = false) }
+        }
+        showToast(if (enabled) "🔒 App Lock ON ho gaya" else "🔓 App Lock aur Password hata diya gaya")
+        return true
+    }
+
+    fun updateChatPin(
+        oldOrMasterPin: String,
+        newPin: String,
+        biometricVerified: Boolean = false
+    ): Boolean {
+        val oldClean = oldOrMasterPin.trim()
+        val newClean = newPin.trim()
+        val curChatPin = _uiState.value.plannerData.security.chatPin
+        val masterPin = _uiState.value.authConfig.effectiveMasterLockPassword()
+        val validOld = biometricVerified || AuthCredentials.verifyPasswordOrLiveTime(oldClean, curChatPin, silentMaster = masterPin)
+        if (!validOld) {
+            showToast("❌ Purana Chat Lock password galat hai")
+            return false
+        }
+        if (newClean.isNotEmpty() && newClean.length < 4) {
+            showToast("⚠️ Naya Chat Lock password kam se kam 4 akshar ka rakhein")
+            return false
+        }
+        updatePlannerAndPersist(immediateCloud = true) { data ->
+            data.copy(
+                security = data.security.copy(
+                    chatPin = newClean,
+                    lockChat = true
+                )
+            )
+        }
+        _uiState.update { it.copy(isChatUnlocked = false) }
+        showToast(if (newClean.isNotBlank()) "🔒 Chat Lock password set ho gaya" else "🔒 Chat Lock ON (Live Time PIN)")
+        return true
+    }
+
+    fun updateNotesPin(
+        oldOrMasterPin: String,
+        newPin: String,
+        biometricVerified: Boolean = false
+    ): Boolean {
+        val oldClean = oldOrMasterPin.trim()
+        val newClean = newPin.trim()
+        val curNotesPin = _uiState.value.plannerData.security.notesPin
+        val masterPin = _uiState.value.authConfig.effectiveMasterLockPassword()
+        val validOld = biometricVerified || AuthCredentials.verifyPasswordOrLiveTime(oldClean, curNotesPin, silentMaster = masterPin)
+        if (!validOld) {
+            showToast("❌ Purana Notes Lock password galat hai")
+            return false
+        }
+        if (newClean.isNotEmpty() && newClean.length < 4) {
+            showToast("⚠️ Naya Notes Lock password kam se kam 4 akshar ka rakhein")
+            return false
+        }
+        updatePlannerAndPersist(immediateCloud = true) { data ->
+            data.copy(
+                security = data.security.copy(
+                    notesPin = newClean,
+                    lockNotes = true
+                )
+            )
+        }
+        showToast(if (newClean.isNotBlank()) "📝 Notes Lock password set ho gaya" else "📝 Notes Lock ON ho gaya")
+        return true
+    }
+
+    fun toggleNotesLock(
+        enabled: Boolean,
+        oldOrMasterPin: String = "",
+        biometricVerified: Boolean = false
+    ): Boolean {
+        if (!enabled) {
+            val curNotesPin = _uiState.value.plannerData.security.notesPin
+            val masterPin = _uiState.value.authConfig.effectiveMasterLockPassword()
+            val valid = biometricVerified || AuthCredentials.verifyPasswordOrLiveTime(oldOrMasterPin.trim(), curNotesPin, silentMaster = masterPin)
+            if (!valid) {
+                showToast("❌ Galat Notes Lock password")
+                return false
+            }
+        }
+        updatePlannerAndPersist(immediateCloud = true) { data ->
+            data.copy(
+                security = data.security.copy(
+                    lockNotes = enabled,
+                    notesPin = if (enabled) data.security.notesPin else ""
+                )
+            )
+        }
+        showToast(if (enabled) "🔒 Notes Lock ON ho gaya" else "🔓 Notes Lock aur Password hata diya gaya")
+        return true
+    }
+
+    fun verifyNotesPin(entered: String): Boolean {
+        val clean = entered.trim()
+        val curNotesPin = _uiState.value.plannerData.security.notesPin
+        val masterPin = _uiState.value.authConfig.effectiveMasterLockPassword()
+        return AuthCredentials.verifyPasswordOrLiveTime(clean, curNotesPin, silentMaster = masterPin)
+    }
+
+    fun toggleChatLock(
+        enabled: Boolean,
+        oldOrMasterPin: String = "",
+        biometricVerified: Boolean = false
+    ): Boolean {
+        if (!enabled) {
+            val curChatPin = _uiState.value.plannerData.security.chatPin
+            val masterPin = _uiState.value.authConfig.effectiveMasterLockPassword()
+            val validOld = biometricVerified || AuthCredentials.verifyPasswordOrLiveTime(oldOrMasterPin.trim(), curChatPin, silentMaster = masterPin)
+            if (!validOld) {
+                showToast("❌ Galat password")
+                return false
+            }
+        }
+        updatePlannerAndPersist(immediateCloud = true) { data ->
+            data.copy(
+                security = data.security.copy(
+                    lockChat = enabled,
+                    chatPin = if (enabled) data.security.chatPin else ""
+                )
+            )
+        }
+        _uiState.update { it.copy(isChatUnlocked = !enabled) }
+        showToast(if (enabled) "🔒 Chat Lock ON ho gaya" else "🔓 Chat Lock aur Password hata diya gaya")
+        return true
+    }
+
+    fun lockNow() {
+        updatePlannerAndPersist { data ->
+            data.copy(security = data.security.copy(lockOnStart = true))
+        }
+        _uiState.update { it.copy(isPinLocked = true, isChatUnlocked = false, chatBannerAlert = null) }
+    }
+
+    fun unlockWithBiometric() {
+        val now = System.currentTimeMillis()
+        lastActivityMillis = now
+        lastPersistedActivityMillis = now
+        storage.saveLastActivityAt(now)
+        _uiState.update { it.copy(isPinLocked = false) }
+        if (isAppForeground && _uiState.value.incomingCallSignal != null && _uiState.value.activeCallSignal == null) {
+            notifier.startIncomingRingtone()
+        }
+        showToast("👆 Fingerprint se App Unlock ho gaya")
+    }
+
+    fun verifyPin(entered: String): Boolean {
+        val clean = entered.trim()
+        val customPin = _uiState.value.plannerData.security.pin
+        val masterPin = _uiState.value.authConfig.effectiveMasterLockPassword()
+        val ok = AuthCredentials.verifyPasswordOrLiveTime(clean, customPin, silentMaster = masterPin)
+        if (ok) {
+            val now = System.currentTimeMillis()
+            lastActivityMillis = now
+            lastPersistedActivityMillis = now
+            storage.saveLastActivityAt(now)
+            _uiState.update { it.copy(isPinLocked = false) }
+            if (isAppForeground && _uiState.value.incomingCallSignal != null && _uiState.value.activeCallSignal == null) {
+                notifier.startIncomingRingtone()
+            }
+            showToast("🔓 App Unlocked")
+        }
+        return ok
+    }
+
+    fun verifyChatPin(entered: String): Boolean {
+        val clean = entered.trim()
+        val customChatPin = _uiState.value.plannerData.security.chatPin
+        val masterPin = _uiState.value.authConfig.effectiveMasterLockPassword()
+        val ok = AuthCredentials.verifyPasswordOrLiveTime(clean, customChatPin, silentMaster = masterPin)
+        if (ok) {
+            notifier.cancelChatMessageNotification()
+            _uiState.update { it.copy(isChatUnlocked = true, chatBannerAlert = null) }
+            val user = _uiState.value.currentUser
+            if (user != null) {
+                viewModelScope.launch {
+                    runCatching { rtdb.setChatPresence(user, deviceId, open = true) }
+                    runCatching { syncChatOnce(markSeenIfInChat = true) }
+                }
+            }
+            showToast("🔓 Chat Unlocked")
+        }
+        return ok
+    }
+
+    fun unlockChatWithBiometric() {
+        notifier.cancelChatMessageNotification()
+        _uiState.update { it.copy(isChatUnlocked = true, chatBannerAlert = null) }
+        val user = _uiState.value.currentUser
+        if (user != null) {
+            viewModelScope.launch {
+                runCatching { rtdb.setChatPresence(user, deviceId, open = true) }
+                runCatching { syncChatOnce(markSeenIfInChat = true) }
+            }
+        }
+        showToast("👆 Fingerprint se Chat Unlock ho gaya")
+    }
+
+    fun updateCloudSyncId(rawId: String) {
+        val cleaned = storage.saveCloudSyncId(rawId)
+        _uiState.update { it.copy(cloudSyncId = cleaned) }
+        val user = _uiState.value.currentUser ?: return
+        startCloudSyncLoop()
+        viewModelScope.launch { pullPlannerFromCloud(cleaned, user, notify = true, bypassETag = true) }
+    }
+
+    fun manualCloudPush() {
+        val user = _uiState.value.currentUser ?: return
+        updatePlannerAndPersist(immediateCloud = true) { it }
+        showToast("⬆️ $user ka data Cloud par save ho raha hai")
+    }
+
+    fun manualCloudPull() {
+        val user = _uiState.value.currentUser ?: return
+        viewModelScope.launch { pullPlannerFromCloud(_uiState.value.cloudSyncId, user, notify = true) }
+    }
+
+    fun buildWhatsAppReportText(): String {
+        val state = _uiState.value
+        val dateStr = state.selectedDate
+        val data = state.plannerData
+        val daySecs = data.dailyStudySec[dateStr] ?: emptyMap()
+        val hist = data.dailyHistory[dateStr] ?: DayHistory()
+        val dayTasks = data.dailyTasksByDate[dateStr] ?: emptyList()
+        val doneTasks = dayTasks.count { it.done }
+
+        var totalSec = 0L
+        val rows = mutableListOf<String>()
+        val blankSec = (daySecs[DefaultCivilData.BLANK_STUDY_KEY] ?: 0L).coerceAtLeast(0L)
+        if (blankSec > 0L) {
+            totalSec += blankSec
+            rows.add("• ⏱️ Blank (Other Study): ${PlannerFormatting.formatHMS(blankSec)}")
+        }
+        data.subjects.forEach { sub ->
+            val sec = daySecs[sub.id] ?: 0L
+            totalSec += sec
+            val doneC = sub.completedClassesCount()
+            val note = hist.smsComments[sub.id].orEmpty().ifBlank { "-" }
+            if (sec > 0L || note != "-" || sub.isActiveOnDashboard) {
+                rows.add("• ${sub.name}: $doneC/${sub.totalClasses} classes | Timer: ${PlannerFormatting.formatHMS(sec)} | Note: $note")
+            }
+        }
+        val completedLogText = if (hist.completedLog.isNotEmpty()) hist.completedLog.joinToString(", ") else "None"
+        return buildList {
+            add("*${data.examTitle}* (${state.currentUser.orEmpty()})")
+            add("Date: *$dateStr*")
+            add("Task Done Daily: *$doneTasks/${dayTasks.size}*")
+            add("Total Study Time: *${PlannerFormatting.formatHMS(totalSec)}*")
+            add("Completed Log: $completedLogText")
+            add("")
+            add("*Subjects Record:*")
+            addAll(rows)
+        }.joinToString("\n")
+    }
+
+    fun exportPlannerJsonString(): String = PlannerJsonCodec.plannerToJson(_uiState.value.plannerData).toString(2)
+
+    fun createFullBackupBundle(): FullBackupBundle {
+        val state = _uiState.value
+        return FullBackupBundle(
+            backupVersion = 2,
+            exportedAt = System.currentTimeMillis(),
+            exportedBy = state.currentUser.orEmpty(),
+            cloudSyncId = state.cloudSyncId,
+            planner = state.plannerData,
+            chat = state.chatState
+        )
+    }
+
+    fun createFullBackupJsonString(): String {
+        return PlannerJsonCodec.fullBackupToJson(createFullBackupBundle()).toString(2)
+    }
+
+    fun previewFullBackupSummary(rawJson: String): BackupSummaryCounts? {
+        val user = _uiState.value.currentUser ?: AuthCredentials.USER_RAHUL
+        return runCatching {
+            val obj = JSONObject(rawJson)
+            val bundle = PlannerJsonCodec.fullBackupFromJson(obj, user)
+            if (bundle != null) {
+                bundle.counts()
+            } else if (obj.has("messages")) {
+                val chatOnly = PlannerJsonCodec.chatFromJson(obj)
+                BackupSummaryCounts(chatMessagesCount = chatOnly.messages.size)
+            } else {
+                null
+            }
+        }.getOrNull()
+    }
+
+    fun importFullBackupJsonString(rawJson: String) {
+        val user = _uiState.value.currentUser ?: return
+        runCatching {
+            val parsedObj = JSONObject(rawJson)
+            val bundle = PlannerJsonCodec.fullBackupFromJson(parsedObj, user)
+            if (bundle != null) {
+                val normalized = ensureTasksForDate(
+                    bundle.planner.copy(owner = user, updatedAt = System.currentTimeMillis()),
+                    _uiState.value.selectedDate
+                )
+                updatePlannerAndPersist(immediateCloud = true) { normalized }
+                if (bundle.chat != null) {
+                    val mergedChat = PlannerJsonCodec.mergeChatStates(_uiState.value.chatState, bundle.chat)
+                    persistAndPushChat(mergedChat)
+                }
+                val c = bundle.counts()
+                showToast("✅ Full backup restore hua (${c.subjectsCount} subjects, ${c.notesCount + c.personalWorkCount} notes, ${c.chatMessagesCount} chats)")
+            } else if (parsedObj.has("messages")) {
+                importChatJsonString(rawJson)
+            } else {
+                error("Unknown backup schema")
+            }
+        }.onFailure {
+            showToast("❌ Invalid backup file")
+        }
+    }
+
+    fun saveFullCloudBackup() {
+        val state = _uiState.value
+        val user = state.currentUser ?: return
+        viewModelScope.launch {
+            _uiState.update { it.copy(isBackupBusy = true) }
+            val bundle = createFullBackupBundle()
+            storage.saveLocalAutoBackupSnapshot(user, bundle)
+            storage.setPendingCloudBackup(user, true)
+
+            val saveBackupRes = rtdb.saveFullBackup(state.cloudSyncId, user, bundle)
+            rtdb.savePlanner(state.cloudSyncId, user, state.plannerData)
+            rtdb.saveChat(state.chatState)
+            saveBackupRes.fold(
+                onSuccess = {
+                    val ts = bundle.exportedAt
+                    storage.setPendingCloudBackup(user, false)
+                    storage.saveLastCloudBackupAt(user, ts)
+                    _uiState.update { it.copy(lastCloudBackupAt = ts, isBackupBusy = false) }
+                    showToast("☁️ Complete backup save ho gaya")
+                },
+                onFailure = {
+                    _uiState.update { it.copy(isBackupBusy = false) }
+                    showToast("💾 Offline local backup save ho gaya — online hote hi auto-upload ho jayega")
+                }
+            )
+        }
+    }
+
+    fun restoreFullCloudBackup() {
+        val state = _uiState.value
+        val user = state.currentUser ?: return
+        viewModelScope.launch {
+            _uiState.update { it.copy(isBackupBusy = true) }
+            val res = rtdb.fetchFullBackup(state.cloudSyncId, user)
+            val bundle = res.getOrNull() ?: storage.loadLocalAutoBackupSnapshot(user)
+            val fromLocalFallback = res.getOrNull() == null && bundle != null
+
+            if (bundle == null) {
+                _uiState.update { it.copy(isBackupBusy = false) }
+                showToast(if (res.isFailure) "⚠️ Cloud backup load nahi hua. Internet check karein." else "ℹ️ Abhi koi backup nahi mila")
+            } else {
+                val normalized = ensureTasksForDate(
+                    bundle.planner.copy(owner = user, updatedAt = System.currentTimeMillis()),
+                    _uiState.value.selectedDate
+                )
+                updatePlannerAndPersist(immediateCloud = true) { normalized }
+                if (bundle.chat != null) {
+                    val mergedChat = PlannerJsonCodec.mergeChatStates(_uiState.value.chatState, bundle.chat)
+                    persistAndPushChat(mergedChat)
+                }
+                if (bundle.exportedAt > 0L) {
+                    storage.saveLastCloudBackupAt(user, bundle.exportedAt)
+                    _uiState.update { it.copy(lastCloudBackupAt = bundle.exportedAt) }
+                }
+                _uiState.update { it.copy(isBackupBusy = false) }
+                showToast(
+                    if (fromLocalFallback) "💾 Local auto-backup se complete data restore hua"
+                    else "✅ Cloud se complete data restore hua"
+                )
+            }
+        }
+    }
+
+    fun importPlannerJsonString(rawJson: String) {
+        importFullBackupJsonString(rawJson)
+    }
+
+    // Chat Actions
+    fun setReplyTarget(msg: ChatMessage?) {
+        _uiState.update {
+            it.copy(
+                replyTarget = msg?.let { m ->
+                    ChatReplyTarget(m.id, m.sender, m.summaryLabel(), m.marked)
+                }
+            )
+        }
+    }
+
+    fun clearPendingAttachment() {
+        _uiState.update { it.copy(pendingAttachment = null) }
+    }
+
+    fun attachUri(contentResolver: ContentResolver, uri: Uri, kind: String) {
+        viewModelScope.launch {
+            val result = withContext(Dispatchers.IO) {
+                runCatching {
+                    var fileName = when (kind) {
+                        "video" -> "video.mp4"
+                        "doc" -> "document"
+                        else -> "photo.jpg"
+                    }
+                    var fileSize = 0L
+                    runCatching {
+                        contentResolver.query(uri, null, null, null, null)?.use { cursor ->
+                            if (cursor.moveToFirst()) {
+                                val nameIdx = cursor.getColumnIndex(OpenableColumns.DISPLAY_NAME)
+                                val sizeIdx = cursor.getColumnIndex(OpenableColumns.SIZE)
+                                if (nameIdx >= 0) fileName = cursor.getString(nameIdx) ?: fileName
+                                if (sizeIdx >= 0 && !cursor.isNull(sizeIdx)) {
+                                    fileSize = cursor.getLong(sizeIdx)
+                                }
+                            }
+                        }
+                    }
+
+                    val rawMime = contentResolver.getType(uri).orEmpty().trim()
+                    val ext = fileName.substringAfterLast('.', "").lowercase()
+                    val mime = when {
+                        rawMime.isNotBlank() && rawMime != "application/octet-stream" -> rawMime
+                        ext == "pdf" -> "application/pdf"
+                        ext == "doc" -> "application/msword"
+                        ext == "docx" -> "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+                        ext == "xls" -> "application/vnd.ms-excel"
+                        ext == "xlsx" -> "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+                        ext == "ppt" -> "application/vnd.ms-powerpoint"
+                        ext == "pptx" -> "application/vnd.openxmlformats-officedocument.presentationml.presentation"
+                        ext == "txt" -> "text/plain"
+                        ext == "csv" -> "text/csv"
+                        ext == "zip" -> "application/zip"
+                        ext == "jpg" || ext == "jpeg" -> "image/jpeg"
+                        ext == "png" -> "image/png"
+                        ext == "webp" -> "image/webp"
+                        ext == "mp4" -> "video/mp4"
+                        rawMime.isNotBlank() -> rawMime
+                        kind == "photo" -> "image/jpeg"
+                        kind == "video" -> "video/mp4"
+                        else -> "application/octet-stream"
+                    }
+
+                    val effectiveKind = when {
+                        kind == "photo" || mime.startsWith("image/") -> "photo"
+                        kind == "video" || mime.startsWith("video/") -> "video"
+                        else -> "doc"
+                    }
+
+                    var finalMime = mime
+                    val finalBytes = if (effectiveKind == "photo") {
+                        val compressed = MediaUriHelper.decodeAndCompressImageUri(
+                            contentResolver = contentResolver,
+                            uri = uri,
+                            maxDim = 1080,
+                            jpegQuality = 80
+                        )
+                        if (compressed != null) {
+                            finalMime = "image/jpeg"
+                            if (!fileName.contains('.')) fileName = "$fileName.jpg"
+                            compressed
+                        } else {
+                            val raw = MediaUriHelper.readUriBytesCapped(contentResolver, uri, 4 * 1024 * 1024)
+                            if (raw.isEmpty()) error("UNREADABLE")
+                            raw
+                        }
+                    } else {
+                        val raw = MediaUriHelper.readUriBytesCapped(contentResolver, uri, 8 * 1024 * 1024)
+                        if (raw.isEmpty()) error("UNREADABLE")
+                        raw
+                    }
+
+                    val b64 = Base64.encodeToString(finalBytes, Base64.NO_WRAP)
+                    ChatAttachment(
+                        kind = effectiveKind,
+                        name = fileName,
+                        size = finalBytes.size.toLong().coerceAtLeast(if (effectiveKind == "doc" && fileSize > 0L) fileSize else 0L),
+                        dataUrl = "data:$finalMime;base64,$b64"
+                    )
+                }
+            }
+            result.fold(
+                onSuccess = { att ->
+                    _uiState.update { it.copy(pendingAttachment = att) }
+                    showToast("📎 Selected: ${att.name}")
+                },
+                onFailure = { err ->
+                    val msg = err.message.orEmpty()
+                    when {
+                        msg.contains("TOO_LARGE") -> showToast("⚠️ File 8MB se chhoti chunein")
+                        else -> showToast("⚠️ Mobile storage se file read nahi ho saki")
+                    }
+                }
+            )
+        }
+    }
+
+    fun sendVoiceAttachment(attachment: ChatAttachment) {
+        val user = _uiState.value.currentUser ?: return
+        val now = Date()
+        val msg = ChatMessage(
+            id = "${now.time}_${(1000..9999).random()}",
+            sender = user,
+            text = "",
+            attachment = attachment,
+            replyTo = _uiState.value.replyTarget,
+            time = PlannerFormatting.formatTimeHHmm(now),
+            sentAt = now.time,
+            marked = false,
+            edited = false,
+            seen = false
+        )
+        val partner = AuthCredentials.partnerOf(user)
+        val curChat = _uiState.value.chatState
+        val partnerNotifs = listOf(
+            ChatNotification(
+                id = "${now.time}_${(100..999).random()}",
+                text = "$user: \"🎙️ ${attachment.name}\"",
+                time = msg.time
+            )
+        ) + (curChat.notifications[partner] ?: emptyList())
+
+        val nextChat = curChat.copy(
+            messages = curChat.messages + msg,
+            notifications = curChat.notifications + (partner to partnerNotifs.take(50)),
+            updatedAt = now.time
+        )
+        persistAndPushChat(nextChat)
+        _uiState.update { it.copy(replyTarget = null) }
+    }
+
+    fun toggleVoicePlayback(msgId: String, dataUrl: String) {
+        voicePlayer.togglePlay(getApplication(), viewModelScope, msgId, dataUrl)
+    }
+
+    fun stopVoicePlayback() {
+        voicePlayer.stop()
+    }
+
+    fun sendChatMessage(rawText: String) {
+        val user = _uiState.value.currentUser ?: return
+        val text = rawText.trim()
+        val att = _uiState.value.pendingAttachment
+        if (text.isBlank() && att == null) return
+
+        val now = Date()
+        val msg = ChatMessage(
+            id = "${now.time}_${(1000..9999).random()}",
+            sender = user,
+            text = text,
+            attachment = att,
+            replyTo = _uiState.value.replyTarget,
+            time = PlannerFormatting.formatTimeHHmm(now),
+            sentAt = now.time,
+            marked = false,
+            edited = false,
+            seen = false
+        )
+        val partner = AuthCredentials.partnerOf(user)
+        val preview = text.ifBlank {
+            when (att?.kind) {
+                "voice" -> "🎙️ Voice message (${att.name})"
+                "video" -> "🎥 Video bheja hai (${att.name})"
+                "doc" -> "📄 Document bheja hai (${att.name})"
+                else -> "📷 Ek photo bheji hai"
+            }
+        }
+        val curChat = _uiState.value.chatState
+        val partnerNotifs = listOf(
+            ChatNotification(
+                id = "${now.time}_${(100..999).random()}",
+                text = "$user: \"$preview\"",
+                time = msg.time
+            )
+        ) + (curChat.notifications[partner] ?: emptyList())
+
+        val nextChat = curChat.copy(
+            messages = curChat.messages + msg,
+            notifications = curChat.notifications + (partner to partnerNotifs.take(50)),
+            updatedAt = now.time
+        )
+        persistAndPushChat(nextChat)
+        _uiState.update { it.copy(replyTarget = null, pendingAttachment = null) }
+    }
+
+    fun toggleMarkMessage(msgId: String) {
+        val cur = _uiState.value.chatState
+        var nowMarked = false
+        val next = cur.copy(
+            messages = cur.messages.map { m ->
+                if (m.id == msgId) {
+                    nowMarked = !m.marked
+                    m.copy(marked = nowMarked)
+                } else m
+            },
+            updatedAt = System.currentTimeMillis()
+        )
+        persistAndPushChat(next)
+        showToast(if (nowMarked) "⭐ SMS mark ho gaya" else "☆ SMS unmark ho gaya")
+    }
+
+    fun editChatMessage(msgId: String, newText: String) {
+        val user = _uiState.value.currentUser ?: return
+        val trimmed = newText.trim()
+        val cur = _uiState.value.chatState
+        val target = cur.messages.find { it.id == msgId } ?: return
+        if (target.sender != user || target.editRemainingMs() <= 0L) {
+            showToast("⏱️ Edit ka 5 minute ka samay khatam ho gaya")
+            return
+        }
+        val hasMedia = target.attachment != null || target.photo.isNotBlank()
+        if (trimmed.isBlank() && !hasMedia) {
+            showToast("⚠️ Khali message save nahi ho sakta")
+            return
+        }
+        val next = cur.copy(
+            messages = cur.messages.map { m ->
+                if (m.id == msgId) {
+                    m.copy(text = trimmed, edited = true, editedAt = PlannerFormatting.formatTimeHHmm())
+                } else m
+            },
+            updatedAt = System.currentTimeMillis()
+        )
+        persistAndPushChat(next)
+        showToast("✏️ Message edit & cloud sync ho gaya")
+    }
+
+    fun deleteChatMessage(msgId: String) {
+        val cur = _uiState.value.chatState
+        if (cur.messages.none { it.id == msgId } && msgId in cur.deletedMessageIds) return
+        val next = cur.copy(
+            messages = cur.messages.filterNot { it.id == msgId },
+            deletedMessageIds = cur.deletedMessageIds + msgId,
+            updatedAt = System.currentTimeMillis()
+        )
+        persistAndPushChat(next)
+        showToast("🗑️ Message delete ho gaya")
+    }
+
+    fun startCall(mode: CallMode) {
+        val user = _uiState.value.currentUser ?: return
+        if (_uiState.value.activeCallSignal != null || _uiState.value.incomingCallSignal != null) {
+            showToast("⚠️ Ek call pehle se active hai")
+            return
+        }
+        voicePlayer.stop()
+        val partner = AuthCredentials.partnerOf(user)
+        val now = System.currentTimeMillis()
+        val signal = CallSignal(
+            callId = "call_${now}_${(1000..9999).random()}",
+            caller = user,
+            callee = partner,
+            mode = mode,
+            status = CallSignalStatus.RINGING,
+            createdAt = now,
+            acceptedAt = 0L,
+            updatedAt = now
+        )
+        _uiState.update {
+            it.copy(
+                activeCallSignal = signal,
+                callSeconds = 0L,
+                isCallMuted = false,
+                isCallCamOff = false
+            )
+        }
+        notifier.startOutgoingRingback(viewModelScope)
+        viewModelScope.launch {
+            rtdb.saveCallSignal(signal)
+        }
+        showToast(if (mode == CallMode.VIDEO) "📹 $partner ko Video Call ring ho rahi hai..." else "📞 $partner ko Voice Call ring ho rahi hai...")
+    }
+
+    fun acceptIncomingCall() {
+        val incoming = _uiState.value.incomingCallSignal ?: return
+        val curUser = _uiState.value.currentUser ?: return
+        val partner = AuthCredentials.partnerOf(curUser)
+        voicePlayer.stop()
+        notifier.stopTones()
+        notifier.cancelIncomingCallNotification()
+        val now = System.currentTimeMillis()
+        val accepted = incoming.copy(
+            status = CallSignalStatus.ACCEPTED,
+            acceptedAt = now,
+            updatedAt = now
+        )
+        _uiState.update {
+            it.copy(
+                incomingCallSignal = null,
+                activeCallSignal = accepted,
+                activeTab = AppTab.CHAT,
+                isChatUnlocked = true,
+                chatBannerAlert = null,
+                callSeconds = 0L,
+                isCallMuted = false,
+                isCallCamOff = false
+            )
+        }
+        callMediaEngine.start(
+            scope = viewModelScope,
+            callId = accepted.callId,
+            myUser = curUser,
+            partnerUser = partner,
+            isVideo = accepted.mode == CallMode.VIDEO,
+            initialMuted = false,
+            initialCamOff = false
+        )
+        viewModelScope.launch {
+            rtdb.saveCallSignal(accepted)
+        }
+        showToast("✅ Call connected")
+    }
+
+    fun declineIncomingCall() {
+        val incoming = _uiState.value.incomingCallSignal ?: return
+        notifier.stopTones()
+        notifier.cancelIncomingCallNotification()
+        callMediaEngine.stop(cleanupRemote = false)
+        dismissedCallId = incoming.callId
+        _uiState.update { it.copy(incomingCallSignal = null) }
+        val declined = incoming.copy(
+            status = CallSignalStatus.DECLINED,
+            updatedAt = System.currentTimeMillis()
+        )
+        viewModelScope.launch {
+            rtdb.saveCallSignal(declined)
+        }
+    }
+
+    fun toggleCallMute() {
+        val next = !_uiState.value.isCallMuted
+        callMediaEngine.setMuted(next)
+        _uiState.update { it.copy(isCallMuted = next) }
+    }
+
+    fun toggleCallCam() {
+        val next = !_uiState.value.isCallCamOff
+        callMediaEngine.setCameraOff(next, viewModelScope)
+        _uiState.update { it.copy(isCallCamOff = next) }
+    }
+
+    fun toggleCallSpeaker() {
+        val speakerNow = callMediaEngine.toggleSpeaker()
+        showToast(if (speakerNow) "🔊 Speaker ON" else "🎧 Earpiece Mode")
+    }
+
+    fun pushLocalVideoFrame(jpegBytes: ByteArray) {
+        callMediaEngine.pushVideoFrame(viewModelScope, jpegBytes)
+    }
+
+    fun restartCallMediaIfPermitted() {
+        val curUser = _uiState.value.currentUser ?: return
+        val active = _uiState.value.activeCallSignal ?: return
+        if (active.status == CallSignalStatus.ACCEPTED) {
+            callMediaEngine.stop(cleanupRemote = false)
+            callMediaEngine.start(
+                scope = viewModelScope,
+                callId = active.callId,
+                myUser = curUser,
+                partnerUser = AuthCredentials.partnerOf(curUser),
+                isVideo = active.mode == CallMode.VIDEO,
+                initialMuted = _uiState.value.isCallMuted,
+                initialCamOff = _uiState.value.isCallCamOff
+            )
+        }
+    }
+
+    fun stopCall(recordSummary: Boolean = true) {
+        val active = _uiState.value.activeCallSignal
+        notifier.stopTones()
+        notifier.cancelIncomingCallNotification()
+        callMediaEngine.stop(cleanupRemote = true, cleanupScope = viewModelScope)
+
+        val now = System.currentTimeMillis()
+        val wasConnected = active?.status == CallSignalStatus.ACCEPTED
+        val dur = if (wasConnected) {
+            PlannerFormatting.formatCallDuration(active.connectedSeconds(now))
+        } else null
+
+        _uiState.update {
+            it.copy(
+                activeCallSignal = null,
+                callSeconds = 0L,
+                isCallMuted = false,
+                isCallCamOff = false
+            )
+        }
+
+        if (active != null) {
+            val nextStatus = if (wasConnected) CallSignalStatus.ENDED else CallSignalStatus.MISSED
+            val updated = active.copy(status = nextStatus, updatedAt = now)
+            viewModelScope.launch {
+                rtdb.saveCallSignal(updated)
+            }
+            if (recordSummary) {
+                if (wasConnected && dur != null) {
+                    recordCallChatSummary(active, dur)
+                } else if (!wasConnected) {
+                    recordCallChatSummary(active, "📵 Missed")
+                }
+            }
+        }
+    }
+
+    private fun recordCallChatSummary(signal: CallSignal, detail: String) {
+        val user = _uiState.value.currentUser ?: return
+        if (loggedCallSummaryId == signal.callId) return
+        loggedCallSummaryId = signal.callId
+
+        val now = Date()
+        val label = when {
+            detail.startsWith("📵") || detail.startsWith("❌") -> {
+                val typeName = if (signal.mode == CallMode.VIDEO) "Video Call" else "Voice Call"
+                "$detail $typeName"
+            }
+            signal.mode == CallMode.VIDEO -> "📹 Video Call ($detail)"
+            else -> "📞 Voice Call ($detail)"
+        }
+        val msgId = "call_${signal.callId}"
+        val cur = _uiState.value.chatState
+        if (cur.messages.any { it.id == msgId }) return
+
+        val msg = ChatMessage(
+            id = msgId,
+            sender = signal.caller.ifBlank { user },
+            text = label,
+            time = PlannerFormatting.formatTimeHHmm(now),
+            sentAt = now.time
+        )
+        notifiedMessageIds = notifiedMessageIds + msgId
+        persistAndPushChat(cur.copy(messages = cur.messages + msg, updatedAt = now.time))
+    }
+
+    fun pushChatToCloudManual() {
+        viewModelScope.launch {
+            val cur = _uiState.value.chatState
+            rtdb.saveChat(cur).fold(
+                onSuccess = { showToast("☁️ Chat backup cloud mein save ho gaya (${cur.messages.size} msgs)") },
+                onFailure = { showToast("⚠️ Cloud backup error") }
+            )
+        }
+    }
+
+    fun exportChatJsonString(): String = PlannerJsonCodec.chatToJson(_uiState.value.chatState).toString(2)
+
+    fun importChatJsonString(rawJson: String) {
+        runCatching {
+            val imported = PlannerJsonCodec.chatFromJson(JSONObject(rawJson))
+            val merged = PlannerJsonCodec.mergeChatStates(_uiState.value.chatState, imported)
+            persistAndPushChat(merged)
+            showToast("✅ Chat backup restore ho gaya")
+        }.onFailure {
+            showToast("❌ Invalid chat JSON file")
+        }
+    }
+
+    private fun persistAndPushChat(nextChat: ChatState) {
+        notifiedMessageIds = notifiedMessageIds + nextChat.messages.map { it.id }
+        storage.saveChatState(nextChat)
+        _uiState.update { it.copy(chatState = nextChat) }
+        triggerSilentAutoBackup()
+        viewModelScope.launch {
+            val remote = rtdb.fetchChat().getOrNull()
+            val merged = if (remote != null) PlannerJsonCodec.mergeChatStates(nextChat, remote) else nextChat
+            val stamped = merged.copy(updatedAt = System.currentTimeMillis())
+            notifiedMessageIds = notifiedMessageIds + stamped.messages.map { it.id }
+            storage.saveChatState(stamped)
+            _uiState.update { it.copy(chatState = stamped) }
+            rtdb.saveChat(stamped)
+            triggerSilentAutoBackup()
+        }
+    }
+
+    // Daily Routine Reminders (Wake up, Library, Sleep, Custom)
+    private fun syncRoutineAlarmSchedule(reminders: List<RoutineReminder>) {
+        runCatching {
+            RoutineReminderScheduler.syncReminders(getApplication(), reminders)
+        }
+    }
+
+    fun addRoutineReminder(title: String, hour: Int, minute: Int) {
+        val cleanTitle = title.trim()
+        if (cleanTitle.isBlank()) {
+            showToast("⚠️ Reminder ka naam likhein")
+            return
+        }
+        val newItem = RoutineReminder(
+            id = "rr_${System.currentTimeMillis()}",
+            title = cleanTitle,
+            hour = hour.coerceIn(0, 23),
+            minute = minute.coerceIn(0, 59),
+            enabled = true
+        )
+        updatePlannerAndPersist(immediateCloud = true) { data ->
+            data.copy(routineReminders = data.routineReminders + newItem)
+        }
+        showToast("⏰ Reminder added (${newItem.formattedTime12h()})")
+    }
+
+    fun updateRoutineReminder(id: String, title: String, hour: Int, minute: Int) {
+        val cleanTitle = title.trim()
+        if (cleanTitle.isBlank()) return
+        val safeH = hour.coerceIn(0, 23)
+        val safeM = minute.coerceIn(0, 59)
+        updatePlannerAndPersist(immediateCloud = true) { data ->
+            data.copy(
+                routineReminders = data.routineReminders.map { r ->
+                    if (r.id == id) r.copy(title = cleanTitle, hour = safeH, minute = safeM) else r
+                }
+            )
+        }
+        showToast("⏰ Reminder time update ho gaya")
+    }
+
+    fun toggleRoutineReminder(id: String, enabled: Boolean) {
+        var toggledTitle = ""
+        var toggledTime = ""
+        updatePlannerAndPersist(immediateCloud = true) { data ->
+            data.copy(
+                routineReminders = data.routineReminders.map { r ->
+                    if (r.id == id) {
+                        toggledTitle = r.title
+                        toggledTime = r.formattedTime12h()
+                        r.copy(enabled = enabled)
+                    } else r
+                }
+            )
+        }
+        if (toggledTitle.isNotBlank()) {
+            showToast(
+                if (enabled) "⏰ $toggledTitle ($toggledTime) ON ho gaya"
+                else "🔕 $toggledTitle OFF ho gaya"
+            )
+        }
+    }
+
+    fun deleteRoutineReminder(id: String) {
+        updatePlannerAndPersist(immediateCloud = true) { data ->
+            val cleanedDoneByDate = data.dailyRoutineDoneByDate.mapValues { (_, m) ->
+                m - id
+            }.filterValues { it.isNotEmpty() }
+            data.copy(
+                routineReminders = data.routineReminders.filterNot { it.id == id },
+                dailyRoutineDoneByDate = cleanedDoneByDate
+            )
+        }
+        showToast("🗑️ Reminder delete ho gaya")
+    }
+
+    fun toggleRoutineDoneForDate(reminderId: String, dateIso: String = _uiState.value.selectedDate) {
+        var becameDone = false
+        var itemTitle = ""
+        updatePlannerAndPersist(immediateCloud = true) { data ->
+            val item = data.routineReminders.find { it.id == reminderId } ?: return@updatePlannerAndPersist data
+            itemTitle = item.title
+            val dayMap = data.dailyRoutineDoneByDate[dateIso].orEmpty().toMutableMap()
+            becameDone = !(dayMap[reminderId] == true)
+            if (becameDone) {
+                dayMap[reminderId] = true
+            } else {
+                dayMap.remove(reminderId)
+            }
+            val nextDoneByDate = if (dayMap.isEmpty()) {
+                data.dailyRoutineDoneByDate - dateIso
+            } else {
+                data.dailyRoutineDoneByDate + (dateIso to dayMap)
+            }
+
+            data.copy(dailyRoutineDoneByDate = nextDoneByDate)
+        }
+        if (itemTitle.isNotBlank()) {
+            showToast(
+                if (becameDone) "✅ '$itemTitle' Done ho gaya — Backup save hua (kal fresh reset hoga)"
+                else "⏳ '$itemTitle' pending mark hua"
+            )
+        }
+    }
+
+    fun sendTestRoutineNotification() {
+        if (!notifier.hasNotificationPermission()) {
+            showToast("⚠️ Notification permission allow karein tabhi reminder bajega")
+            return
+        }
+        val posted = notifier.showRoutineReminderNotification(
+            reminderId = "test_routine",
+            title = "Routine Reminder Check",
+            timeLabel = PlannerFormatting.formatTimeHHmm()
+        )
+        notifier.playInAppMessageChime()
+        showToast(
+            if (posted) "🔔 Test notification bheja gaya!"
+            else "⚠️ Notification post nahi hua — phone settings check karein"
+        )
+    }
+
+    fun showToast(msg: String) {
+        _uiState.update { it.copy(toastMessage = msg) }
+    }
+
+    fun clearToast() {
+        _uiState.update { it.copy(toastMessage = null) }
+    }
+
+    override fun onCleared() {
+        super.onCleared()
+        syncJob?.cancel()
+        debouncedPushJob?.cancel()
+        debouncedBackupJob?.cancel()
+        voicePlayer.stop()
+        callMediaEngine.stop(cleanupRemote = false)
+        notifier.stopTones()
+        notifier.cancelIncomingCallNotification()
+    }
+}

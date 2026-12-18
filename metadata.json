@@ -1,0 +1,6 @@
+{
+  "name": "AKSARA",
+  "description": "AKSARA Study Manager with live study timers, planner tracking, daily tasks, personal notes, and synced dual chat with voice & video calls.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

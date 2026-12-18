@@ -1,0 +1,39 @@
+{
+  "project_info": {
+    "project_number": "757226320173",
+    "project_id": "caramel-feat-416307",
+    "storage_bucket": "caramel-feat-416307.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:757226320173:android:f7800ab5cad52f32f263a4",
+        "android_client_info": {
+          "package_name": "com.aistudio.timetracker.vqmzrk"
+        }
+      },
+      "oauth_client": [
+        {
+          "client_id": "757226320173-6tlk89oufpuodq5ev4b1qdb7lugn2duj.apps.googleusercontent.com",
+          "client_type": 3
+        }
+      ],
+      "api_key": [
+        {
+          "current_key": "AIzaSyAZCPyW2rCluehmbghD8pyaaLUDJa_cRaw"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": [
+            {
+              "client_id": "757226320173-6tlk89oufpuodq5ev4b1qdb7lugn2duj.apps.googleusercontent.com",
+              "client_type": 3
+            }
+          ]
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}

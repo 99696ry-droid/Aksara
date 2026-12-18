@@ -1,0 +1,396 @@
+package com.example.data
+
+import com.google.firebase.Firebase
+import com.google.firebase.auth.auth
+import java.net.URLEncoder
+import java.util.concurrent.TimeUnit
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.tasks.await
+import kotlinx.coroutines.withContext
+import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.OkHttpClient
+import okhttp3.Request
+import okhttp3.RequestBody.Companion.toRequestBody
+import org.json.JSONObject
+
+class FirebaseRtdbClient(
+    private val baseUrl: String = RTDB_BASE_URL
+) {
+    companion object {
+        const val RTDB_BASE_URL = "https://project-e227244d-649f-496a-8a1-default-rtdb.asia-southeast1.firebasedatabase.app"
+    }
+    private val jsonMediaType = "application/json; charset=utf-8".toMediaType()
+    private val client = OkHttpClient.Builder()
+        .connectTimeout(12, TimeUnit.SECONDS)
+        .readTimeout(12, TimeUnit.SECONDS)
+        .writeTimeout(12, TimeUnit.SECONDS)
+        .build()
+    private val sseClient = OkHttpClient.Builder()
+        .connectTimeout(15, TimeUnit.SECONDS)
+        .readTimeout(0, TimeUnit.SECONDS)
+        .writeTimeout(12, TimeUnit.SECONDS)
+        .retryOnConnectionFailure(true)
+        .build()
+
+    fun plannerPath(syncId: String, userName: String): String =
+        "planners/$syncId/${AuthCredentials.slugOf(userName)}"
+
+    suspend fun observePathSse(
+        path: String,
+        onRemoteChange: suspend (isInitial: Boolean) -> Unit
+    ) = withContext(Dispatchers.IO) {
+        var backoffMs = 1000L
+        while (currentCoroutineContext().isActive) {
+            val openedAt = System.currentTimeMillis()
+            val url = buildUrl(path)
+            val request = Request.Builder()
+                .url(url)
+                .header("Accept", "text/event-stream")
+                .header("Cache-Control", "no-cache")
+                .get()
+                .build()
+            val call = sseClient.newCall(request)
+            val cancelHandle = currentCoroutineContext()[Job]?.invokeOnCompletion {
+                runCatching { call.cancel() }
+            }
+            var shouldReconnectQuickly = false
+            try {
+                call.execute().use { response ->
+                    if (!response.isSuccessful) {
+                        error("SSE HTTP ${response.code}")
+                    }
+                    val reader = response.body?.charStream()?.buffered() ?: return@use
+                    var eventName = ""
+                    var hasData = false
+                    var eventCount = 0
+                    while (currentCoroutineContext().isActive) {
+                        val line = reader.readLine() ?: break
+                        if (line.isEmpty()) {
+                            if (eventName == "auth_revoked" || eventName == "cancel") {
+                                shouldReconnectQuickly = eventName == "auth_revoked"
+                                break
+                            }
+                            if ((eventName == "put" || eventName == "patch") && hasData) {
+                                eventCount += 1
+                                onRemoteChange(eventCount == 1)
+                            }
+                            eventName = ""
+                            hasData = false
+                        } else if (line.startsWith("event:")) {
+                            eventName = line.removePrefix("event:").trim()
+                        } else if (line.startsWith("data:")) {
+                            hasData = true
+                        }
+                    }
+                }
+            } catch (_: Throwable) {
+                // Reconnect after backoff when stream drops or network flaps
+            } finally {
+                cancelHandle?.dispose()
+            }
+            if (!currentCoroutineContext().isActive) break
+            val aliveFor = System.currentTimeMillis() - openedAt
+            if (shouldReconnectQuickly || aliveFor > 15_000L) {
+                backoffMs = 1000L
+            }
+            delay(backoffMs)
+            backoffMs = (backoffMs * 2L).coerceAtMost(6000L)
+        }
+    }
+
+    private suspend fun buildUrl(path: String): String {
+        val trimmedBase = baseUrl.trimEnd('/')
+        val trimmedPath = path.trimStart('/')
+        val rawUrl = "$trimmedBase/$trimmedPath.json"
+        val idToken = runCatching {
+            Firebase.auth.currentUser?.getIdToken(false)?.await()?.token
+        }.getOrNull()?.takeIf { it.isNotBlank() }
+        return if (idToken != null) {
+            "$rawUrl?auth=${URLEncoder.encode(idToken, "UTF-8")}"
+        } else {
+            rawUrl
+        }
+    }
+
+    data class ETagJsonResult(
+        val notModified: Boolean,
+        val json: JSONObject? = null,
+        val etag: String? = null
+    )
+
+    suspend fun getJsonWithETag(path: String, ifNoneMatch: String?): Result<ETagJsonResult> = withContext(Dispatchers.IO) {
+        runCatching {
+            val builder = Request.Builder()
+                .url(buildUrl(path))
+                .header("X-Firebase-ETag", "true")
+                .get()
+            if (!ifNoneMatch.isNullOrBlank()) {
+                builder.header("If-None-Match", ifNoneMatch)
+            }
+            client.newCall(builder.build()).execute().use { response ->
+                if (response.code == 304) {
+                    return@use ETagJsonResult(notModified = true, etag = ifNoneMatch)
+                }
+                if (!response.isSuccessful) {
+                    error("HTTP ${response.code}")
+                }
+                val newEtag = response.header("ETag")
+                val body = response.body?.string()?.trim().orEmpty()
+                val json = if (body.isEmpty() || body == "null") null else JSONObject(body)
+                ETagJsonResult(notModified = false, json = json, etag = newEtag)
+            }
+        }
+    }
+
+    suspend fun getJson(path: String): Result<JSONObject?> = withContext(Dispatchers.IO) {
+        runCatching {
+            val request = Request.Builder()
+                .url(buildUrl(path))
+                .get()
+                .build()
+            client.newCall(request).execute().use { response ->
+                if (!response.isSuccessful) {
+                    error("HTTP ${response.code}")
+                }
+                val body = response.body?.string()?.trim().orEmpty()
+                if (body.isEmpty() || body == "null") null else JSONObject(body)
+            }
+        }
+    }
+
+    suspend fun putJsonWithETag(path: String, json: JSONObject): Result<String?> = withContext(Dispatchers.IO) {
+        runCatching {
+            val request = Request.Builder()
+                .url(buildUrl(path))
+                .header("X-Firebase-ETag", "true")
+                .put(json.toString().toRequestBody(jsonMediaType))
+                .build()
+            client.newCall(request).execute().use { response ->
+                if (!response.isSuccessful) {
+                    error("HTTP ${response.code}")
+                }
+                response.header("ETag")
+            }
+        }
+    }
+
+    suspend fun putJson(path: String, json: JSONObject): Result<Unit> = withContext(Dispatchers.IO) {
+        runCatching {
+            val request = Request.Builder()
+                .url(buildUrl(path))
+                .put(json.toString().toRequestBody(jsonMediaType))
+                .build()
+            client.newCall(request).execute().use { response ->
+                if (!response.isSuccessful) {
+                    error("HTTP ${response.code}")
+                }
+            }
+        }
+    }
+
+    data class PlannerFetchResult(
+        val notModified: Boolean,
+        val data: PlannerAppData? = null,
+        val etag: String? = null
+    )
+
+    suspend fun fetchPlannerWithETag(
+        syncId: String,
+        userName: String,
+        ifNoneMatch: String?
+    ): Result<PlannerFetchResult> {
+        val path = "planners/$syncId/${AuthCredentials.slugOf(userName)}"
+        return getJsonWithETag(path, ifNoneMatch).map { res ->
+            if (res.notModified) {
+                PlannerFetchResult(notModified = true, etag = res.etag)
+            } else {
+                PlannerFetchResult(
+                    notModified = false,
+                    data = res.json?.let { PlannerJsonCodec.plannerFromJson(it, userName) },
+                    etag = res.etag
+                )
+            }
+        }
+    }
+
+    suspend fun fetchPlanner(syncId: String, userName: String): Result<PlannerAppData?> {
+        val path = "planners/$syncId/${AuthCredentials.slugOf(userName)}"
+        return getJson(path).map { json ->
+            json?.let { PlannerJsonCodec.plannerFromJson(it, userName) }
+        }
+    }
+
+    suspend fun savePlannerWithETag(syncId: String, userName: String, data: PlannerAppData): Result<String?> {
+        val path = "planners/$syncId/${AuthCredentials.slugOf(userName)}"
+        return putJsonWithETag(path, PlannerJsonCodec.plannerToJson(data))
+    }
+
+    suspend fun savePlanner(syncId: String, userName: String, data: PlannerAppData): Result<Unit> {
+        val path = "planners/$syncId/${AuthCredentials.slugOf(userName)}"
+        return putJson(path, PlannerJsonCodec.plannerToJson(data))
+    }
+
+    suspend fun fetchUserProfile(syncId: String, userName: String): Result<UserProfile?> {
+        val path = "planners/$syncId/${AuthCredentials.slugOf(userName)}/profile"
+        return getJson(path).map { json ->
+            json?.let {
+                UserProfile(
+                    name = it.optString("name").ifBlank { userName },
+                    photo = it.optString("photo", "")
+                )
+            }
+        }
+    }
+
+    suspend fun fetchChat(): Result<ChatState?> {
+        return getJson("chats/shared_dual_chat").map { json ->
+            json?.let { PlannerJsonCodec.chatFromJson(it) }
+        }
+    }
+
+    suspend fun saveChat(state: ChatState): Result<Unit> {
+        return putJson("chats/shared_dual_chat", PlannerJsonCodec.chatToJson(state))
+    }
+
+    suspend fun setChatPresence(userName: String, deviceId: String, open: Boolean): Result<Unit> {
+        val slug = AuthCredentials.slugOf(userName)
+        val now = System.currentTimeMillis()
+        val payload = JSONObject().apply {
+            put("open", open)
+            put("updatedAt", now)
+        }
+        return putJson("chats/chat_open_presence/$slug/devices/$deviceId", payload)
+    }
+
+    suspend fun fetchPartnerPresence(partnerName: String): Result<Boolean> {
+        val slug = AuthCredentials.slugOf(partnerName)
+        val now = System.currentTimeMillis()
+        return getJson("chats/chat_open_presence/$slug").map { json ->
+            if (json == null) return@map false
+            val devicesObj = json.optJSONObject("devices")
+            if (devicesObj != null) {
+                var anyOnline = false
+                val keys = devicesObj.keys()
+                while (keys.hasNext()) {
+                    val devObj = devicesObj.optJSONObject(keys.next())
+                    if (devObj != null &&
+                        devObj.optBoolean("open", false) &&
+                        (now - devObj.optLong("updatedAt", 0L)) <= 60_000L
+                    ) {
+                        anyOnline = true
+                        break
+                    }
+                }
+                if (anyOnline) return@map true
+            }
+            json.optBoolean("open", false) && (now - json.optLong("updatedAt", 0L)) <= 60_000L
+        }
+    }
+
+    suspend fun deletePath(path: String): Result<Unit> = withContext(Dispatchers.IO) {
+        runCatching {
+            val request = Request.Builder()
+                .url(buildUrl(path))
+                .delete()
+                .build()
+            client.newCall(request).execute().use { response ->
+                if (!response.isSuccessful && response.code != 404) {
+                    error("HTTP ${response.code}")
+                }
+            }
+        }
+    }
+
+    suspend fun fetchCallSignal(): Result<CallSignal?> {
+        return getJson("chats/call_session").map { json ->
+            PlannerJsonCodec.callSignalFromJson(json)
+        }
+    }
+
+    suspend fun saveCallSignal(signal: CallSignal): Result<Unit> {
+        return putJson("chats/call_session", PlannerJsonCodec.callSignalToJson(signal))
+    }
+
+    suspend fun putCallMediaPacket(callId: String, streamKey: String, payload: JSONObject): Result<Unit> {
+        return putJson("chats/call_media/$callId/$streamKey", payload)
+    }
+
+    suspend fun fetchCallMediaPacket(callId: String, streamKey: String): Result<JSONObject?> {
+        return getJson("chats/call_media/$callId/$streamKey")
+    }
+
+    suspend fun clearCallMedia(callId: String): Result<Unit> {
+        if (callId.isBlank()) return Result.success(Unit)
+        return deletePath("chats/call_media/$callId")
+    }
+
+    suspend fun fetchAuthConfig(): Result<AuthConfig?> {
+        return getJson("auth/credentials_config").map { json ->
+            PlannerJsonCodec.authConfigFromJson(json)
+        }
+    }
+
+    suspend fun saveAuthConfig(config: AuthConfig): Result<Unit> {
+        return putJson("auth/credentials_config", PlannerJsonCodec.authConfigToJson(config))
+    }
+
+    suspend fun saveFullBackup(syncId: String, userName: String, bundle: FullBackupBundle): Result<Unit> {
+        val slug = AuthCredentials.slugOf(userName)
+        val json = PlannerJsonCodec.fullBackupToJson(bundle)
+        val latestRes = putJson("backups/$syncId/$slug/latest", json)
+        if (latestRes.isSuccess) {
+            val dateIso = PlannerFormatting.todayIso(bundle.exportedAt.takeIf { it > 0L } ?: System.currentTimeMillis())
+            putJson("backups/$syncId/$slug/history/$dateIso", json)
+        }
+        return latestRes
+    }
+
+    suspend fun fetchFullBackup(syncId: String, userName: String): Result<FullBackupBundle?> {
+        val path = "backups/$syncId/${AuthCredentials.slugOf(userName)}/latest"
+        return getJson(path).map { json ->
+            PlannerJsonCodec.fullBackupFromJson(json, userName)
+        }
+    }
+
+    suspend fun fetchAppUpdateGate(): Result<AppUpdateGateConfig?> {
+        return getJson("app_config/version_gate").map { json ->
+            PlannerJsonCodec.appUpdateGateFromJson(json)
+        }
+    }
+
+    suspend fun fetchLatestGithubReleaseGate(): Result<AppUpdateGateConfig?> = withContext(Dispatchers.IO) {
+        runCatching {
+            val request = Request.Builder()
+                .url("https://api.github.com/repos/99696ry-droid/Time-Tracker/releases/latest")
+                .header("Accept", "application/vnd.github+json")
+                .header("User-Agent", "AKSARA-App")
+                .get()
+                .build()
+            client.newCall(request).execute().use { response ->
+                if (!response.isSuccessful) {
+                    error("HTTP ${response.code}")
+                }
+                val body = response.body?.string()?.trim().orEmpty()
+                if (body.isEmpty()) return@use null
+                val json = JSONObject(body)
+                if (json.optBoolean("draft", false) || json.optBoolean("prerelease", false)) {
+                    return@use null
+                }
+                val tag = json.optString("tag_name", "").trim()
+                if (tag.isBlank()) return@use null
+                AppUpdateGateConfig(
+                    minSupportedVersionCode = 0,
+                    latestVersionCode = 0,
+                    latestVersionName = tag,
+                    downloadUrl = "https://aksara-private.invalid",
+                    message = "Naya update ($tag) uplabdh hai. Purana version band hai — naya app sirf owner ke share karne par hi milega.",
+                    forceUpdate = true
+                )
+            }
+        }
+    }
+}

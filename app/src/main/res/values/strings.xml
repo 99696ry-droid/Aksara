@@ -1,0 +1,105 @@
+<resources>
+    <string name="app_name">AKSARA</string>
+
+    <!-- Mobile Login -->
+    <string name="auth_banner_cd">App header illustration</string>
+    <string name="login_title">Sign In</string>
+    <string name="login_subtitle">Enter your mobile number and password to continue.</string>
+    <string name="mobile_number_label">Mobile Number</string>
+    <string name="mobile_number_placeholder">10-digit mobile number</string>
+    <string name="password_label">Password</string>
+    <string name="password_placeholder">Enter password</string>
+    <string name="toggle_password_cd">Toggle password visibility</string>
+    <string name="login_button">Login</string>
+
+    <!-- Chat -->
+    <string name="chat_status_online">online</string>
+    <string name="chat_call_cd">Call %1$s</string>
+    <string name="chat_empty_hint">Send a message to start chatting with %1$s.</string>
+    <string name="chat_input_placeholder">Message</string>
+    <string name="send_message_cd">Send message</string>
+    <string name="delete_message_title">Delete this message?</string>
+    <string name="delete">Delete</string>
+
+    <!-- Timer & Entries -->
+    <string name="timer_status_running">Recording</string>
+    <string name="timer_status_paused">Paused</string>
+    <string name="timer_status_ready">Ready to track</string>
+    <string name="billable">Billable</string>
+    <string name="timer_task_placeholder">What are you working on?</string>
+    <string name="project_general">General</string>
+    <string name="new_project_short">New Project</string>
+    <string name="start_timer">Start Timer</string>
+    <string name="pause">Pause</string>
+    <string name="resume">Resume</string>
+    <string name="stop_and_save">Stop &amp; Save</string>
+    <string name="discard_timer_cd">Discard active timer</string>
+    <string name="resume_entry_cd">Start timer for this task</string>
+    <string name="quick_resume">Quick resume</string>
+    <string name="todays_sessions">Today\'s Sessions</string>
+    <string name="today_total_format">Today: %1$s</string>
+    <string name="log_entry_button">Log Entry</string>
+    <string name="empty_today_cd">Empty today sessions illustration</string>
+    <string name="empty_today_title">No sessions logged today</string>
+    <string name="empty_today_subtitle">Start the live timer above or tap Log Entry to record completed work.</string>
+
+    <!-- Entry Editor -->
+    <string name="log_time_entry">Log Time Entry</string>
+    <string name="edit_time_entry">Edit Time Entry</string>
+    <string name="delete_entry_cd">Delete entry</string>
+    <string name="entry_title_label">Task description</string>
+    <string name="project_label">Project</string>
+    <string name="duration_label">Duration</string>
+    <string name="hours_label">Hours</string>
+    <string name="minutes_label">Minutes</string>
+    <string name="today">Today</string>
+    <string name="yesterday">Yesterday</string>
+    <string name="notes_optional_label">Notes (optional)</string>
+    <string name="billable_session">Billable session</string>
+    <string name="save_entry">Save Entry</string>
+
+    <!-- History -->
+    <string name="history_title">Logbook</string>
+    <string name="search_entries_placeholder">Search tasks, projects, or notes</string>
+    <string name="clear_search_cd">Clear search</string>
+    <string name="all_projects">All Projects</string>
+    <string name="empty_history_title">No matching entries</string>
+    <string name="empty_history_subtitle">Logged sessions will appear here grouped by day.</string>
+
+    <!-- Projects -->
+    <string name="projects_title">Projects</string>
+    <string name="create_project">New Project</string>
+    <string name="edit_project">Edit Project</string>
+    <string name="delete_project_cd">Delete project</string>
+    <string name="project_name_label">Project name</string>
+    <string name="project_color_label">Color tag</string>
+    <string name="hourly_rate_label">Hourly rate ($)</string>
+    <string name="weekly_goal_hours_label">Weekly goal (hrs)</string>
+    <string name="archive_project">Archive project</string>
+    <string name="save_project">Save Project</string>
+    <string name="empty_projects_title">No projects yet</string>
+    <string name="empty_projects_subtitle">Create projects to categorize time, set weekly hour goals, and track billable rates.</string>
+    <string name="archived_projects">Archived</string>
+    <string name="archived_badge">Archived</string>
+    <string name="project_total_format">Total: %1$s</string>
+    <string name="weekly_goal_progress_label">This week</string>
+    <string name="start_project_timer_cd">Start timer for project</string>
+
+    <!-- Insights -->
+    <string name="insights_title">Insights</string>
+    <string name="kpi_total_tracked">Total Tracked</string>
+    <string name="kpi_daily_avg">Daily Avg</string>
+    <string name="kpi_billable_time">Billable Time</string>
+    <string name="kpi_est_value">Est. Value</string>
+    <string name="kpi_sessions">Sessions</string>
+    <string name="last_7_days_activity">Last 7 Days</string>
+    <string name="project_distribution">Project Breakdown</string>
+    <string name="empty_insights_breakdown">Track or log sessions to see your time distribution across projects.</string>
+
+    <!-- Logout -->
+    <string name="logout">Logout</string>
+    <string name="logout_dialog_title">Logout</string>
+    <string name="logged_in_as">Signed in as %1$s (%2$s)</string>
+    <string name="logout_dialog_note">You will stay logged in until you tap Logout.</string>
+    <string name="close">Close</string>
+</resources>

@@ -1,0 +1,205 @@
+package com.example.notifications
+
+import android.app.AlarmManager
+import android.app.PendingIntent
+import android.content.Context
+import android.content.Intent
+import android.os.Build
+import com.example.data.PlannerFormatting
+import com.example.data.RoutineReminder
+import org.json.JSONArray
+import org.json.JSONObject
+import java.util.Calendar
+
+object RoutineReminderScheduler {
+    private const val PREF_NAME = "aksara_routine_scheduler"
+    private const val KEY_IDS = "scheduled_ids"
+    private const val KEY_REMINDERS_JSON = "stored_reminders_json"
+
+    fun syncReminders(context: Context, reminders: List<RoutineReminder>) {
+        val prefs = context.getSharedPreferences(PREF_NAME, Context.MODE_PRIVATE)
+        val oldIds = prefs.getStringSet(KEY_IDS, emptySet()).orEmpty()
+        val enabled = reminders.filter { it.enabled }
+        val activeIds = enabled.map { it.id }.toSet()
+
+        (oldIds - activeIds).forEach { removedId ->
+            cancelReminder(context, removedId)
+        }
+        reminders.filter { !it.enabled }.forEach { disabled ->
+            cancelReminder(context, disabled.id)
+        }
+
+        val snapshotArr = JSONArray().apply {
+            enabled.forEach { r ->
+                put(JSONObject().apply {
+                    put("id", r.id)
+                    put("title", r.title)
+                    put("hour", r.hour)
+                    put("minute", r.minute)
+                    put("enabled", r.enabled)
+                })
+            }
+        }
+        prefs.edit()
+            .putStringSet(KEY_IDS, activeIds)
+            .putString(KEY_REMINDERS_JSON, snapshotArr.toString())
+            .apply()
+
+        enabled.forEach { r ->
+            scheduleNextOccurrence(
+                context = context,
+                id = r.id,
+                title = r.title,
+                hour = r.hour,
+                minute = r.minute,
+                timeLabel = r.formattedTime12h(),
+                forceTomorrow = false
+            )
+        }
+    }
+
+    fun rescheduleStoredReminders(context: Context) {
+        val reminders = loadStoredEnabledReminders(context)
+        reminders.forEach { r ->
+            scheduleNextOccurrence(
+                context = context,
+                id = r.id,
+                title = r.title,
+                hour = r.hour,
+                minute = r.minute,
+                timeLabel = r.formattedTime12h(),
+                forceTomorrow = false
+            )
+        }
+    }
+
+    fun isReminderEnabled(context: Context, id: String): Boolean {
+        val prefs = context.getSharedPreferences(PREF_NAME, Context.MODE_PRIVATE)
+        val ids = prefs.getStringSet(KEY_IDS, emptySet()).orEmpty()
+        return id in ids
+    }
+
+    private fun loadStoredEnabledReminders(context: Context): List<RoutineReminder> {
+        val prefs = context.getSharedPreferences(PREF_NAME, Context.MODE_PRIVATE)
+        val raw = prefs.getString(KEY_REMINDERS_JSON, null).orEmpty()
+        if (raw.isBlank()) return emptyList()
+        return runCatching {
+            val arr = JSONArray(raw)
+            buildList {
+                for (i in 0 until arr.length()) {
+                    val obj = arr.optJSONObject(i) ?: continue
+                    val id = obj.optString("id").trim()
+                    val title = obj.optString("title").trim()
+                    if (id.isBlank() || title.isBlank()) continue
+                    add(
+                        RoutineReminder(
+                            id = id,
+                            title = title,
+                            hour = obj.optInt("hour", 8).coerceIn(0, 23),
+                            minute = obj.optInt("minute", 0).coerceIn(0, 59),
+                            enabled = obj.optBoolean("enabled", true)
+                        )
+                    )
+                }
+            }
+        }.getOrDefault(emptyList())
+    }
+
+    fun scheduleNextOccurrence(
+        context: Context,
+        id: String,
+        title: String,
+        hour: Int,
+        minute: Int,
+        timeLabel: String,
+        forceTomorrow: Boolean
+    ) {
+        val alarmManager = context.getSystemService(Context.ALARM_SERVICE) as? AlarmManager ?: return
+        val pi = buildPendingIntent(
+            context = context,
+            id = id,
+            title = title,
+            hour = hour,
+            minute = minute,
+            timeLabel = timeLabel,
+            create = true
+        ) ?: return
+
+        val now = System.currentTimeMillis()
+        val targetCal = PlannerFormatting.istCalendar(now).apply {
+            set(Calendar.HOUR_OF_DAY, hour.coerceIn(0, 23))
+            set(Calendar.MINUTE, minute.coerceIn(0, 59))
+            set(Calendar.SECOND, 0)
+            set(Calendar.MILLISECOND, 0)
+            if (forceTomorrow || timeInMillis <= now + 5_000L) {
+                add(Calendar.DAY_OF_YEAR, 1)
+            }
+        }
+
+        val triggerAt = targetCal.timeInMillis
+        runCatching {
+            when {
+                Build.VERSION.SDK_INT >= Build.VERSION_CODES.S -> {
+                    if (alarmManager.canScheduleExactAlarms()) {
+                        alarmManager.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, triggerAt, pi)
+                    } else {
+                        alarmManager.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, triggerAt, pi)
+                    }
+                }
+                Build.VERSION.SDK_INT >= Build.VERSION_CODES.M -> {
+                    alarmManager.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, triggerAt, pi)
+                }
+                else -> {
+                    alarmManager.setExact(AlarmManager.RTC_WAKEUP, triggerAt, pi)
+                }
+            }
+        }.onFailure {
+            runCatching {
+                alarmManager.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, triggerAt, pi)
+            }
+        }
+    }
+
+    fun cancelReminder(context: Context, id: String) {
+        val alarmManager = context.getSystemService(Context.ALARM_SERVICE) as? AlarmManager ?: return
+        val pi = buildPendingIntent(
+            context = context,
+            id = id,
+            title = "",
+            hour = 8,
+            minute = 0,
+            timeLabel = "",
+            create = false
+        ) ?: return
+        runCatching {
+            alarmManager.cancel(pi)
+            pi.cancel()
+        }
+    }
+
+    private fun buildPendingIntent(
+        context: Context,
+        id: String,
+        title: String,
+        hour: Int,
+        minute: Int,
+        timeLabel: String,
+        create: Boolean
+    ): PendingIntent? {
+        val intent = Intent(context, RoutineReminderReceiver::class.java).apply {
+            action = "com.example.aksara.ROUTINE_REMINDER_$id"
+            putExtra(RoutineReminderReceiver.EXTRA_REMINDER_ID, id)
+            putExtra(RoutineReminderReceiver.EXTRA_REMINDER_TITLE, title)
+            putExtra(RoutineReminderReceiver.EXTRA_REMINDER_HOUR, hour)
+            putExtra(RoutineReminderReceiver.EXTRA_REMINDER_MINUTE, minute)
+            putExtra(RoutineReminderReceiver.EXTRA_REMINDER_TIME_LABEL, timeLabel)
+        }
+        val flags = if (create) {
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        } else {
+            PendingIntent.FLAG_NO_CREATE or PendingIntent.FLAG_IMMUTABLE
+        }
+        val requestCode = (id.hashCode() and 0x7FFFFFFF) % 90000 + 1000
+        return PendingIntent.getBroadcast(context, requestCode, intent, flags)
+    }
+}
