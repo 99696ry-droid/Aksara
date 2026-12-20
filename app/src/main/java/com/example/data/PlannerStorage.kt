@@ -207,4 +207,33 @@ class PlannerStorage(context: Context) {
     fun clearRequiredUpdateGate() {
         sessionPrefs.edit().remove("aksara_required_update_gate_v1").commit()
     }
+
+    fun loadNotifiedMessageIds(): Set<String> {
+        val raw = sessionPrefs.getString("aksara_notified_msg_ids_v1", null).orEmpty()
+        if (raw.isBlank()) return emptySet()
+        return raw.split(",").filter { it.isNotBlank() }.toSet()
+    }
+
+    fun saveNotifiedMessageIds(ids: Set<String>) {
+        val trimmed = if (ids.size > 250) ids.toList().takeLast(250) else ids.toList()
+        sessionPrefs.edit().putString("aksara_notified_msg_ids_v1", trimmed.joinToString(",")).apply()
+    }
+
+    fun loadNotifiedCallIds(): Set<String> {
+        val raw = sessionPrefs.getString("aksara_notified_call_ids_v1", null).orEmpty()
+        if (raw.isBlank()) return emptySet()
+        return raw.split(",").filter { it.isNotBlank() }.toSet()
+    }
+
+    fun saveNotifiedCallIds(ids: Set<String>) {
+        val trimmed = if (ids.size > 50) ids.toList().takeLast(50) else ids.toList()
+        sessionPrefs.edit().putString("aksara_notified_call_ids_v1", trimmed.joinToString(",")).apply()
+    }
+
+    fun clearNotifiedTracking() {
+        sessionPrefs.edit()
+            .remove("aksara_notified_msg_ids_v1")
+            .remove("aksara_notified_call_ids_v1")
+            .commit()
+    }
 }

@@ -323,8 +323,6 @@ fun PlannerApp(
                             onUpdateSecurityPin = viewModel::updateSecurityPin,
                             onToggleAppLock = viewModel::toggleAppLock,
                             onToggleAppBiometric = viewModel::toggleAppBiometric,
-                            onUpdateChatPin = viewModel::updateChatPin,
-                            onToggleChatLock = viewModel::toggleChatLock,
                             onUpdateNotesPin = viewModel::updateNotesPin,
                             onToggleNotesLock = viewModel::toggleNotesLock,
                             onLockNow = viewModel::lockNow,

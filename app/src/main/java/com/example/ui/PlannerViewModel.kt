@@ -46,6 +46,7 @@ import com.example.data.UserProfile
 import com.example.data.VerifiedGoogleAccount
 import com.example.data.VoicePlaybackState
 import com.example.data.VoicePlayerController
+import com.example.notifications.BackgroundSyncReceiver
 import com.example.notifications.PlannerNotifier
 import com.example.notifications.RoutineReminderScheduler
 import com.google.firebase.Firebase
@@ -185,6 +186,24 @@ class PlannerViewModel(application: Application) : AndroidViewModel(application)
     private var lastKnownRemoteUpdatedAt: Long = 0L
     private var notifiedMessageIds: Set<String> = emptySet()
     private var notifiedCallIds: Set<String> = emptySet()
+
+    private fun recordNotifiedMessages(ids: Collection<String>) {
+        if (ids.isEmpty()) return
+        val next = notifiedMessageIds + ids
+        if (next.size != notifiedMessageIds.size) {
+            notifiedMessageIds = next
+            storage.saveNotifiedMessageIds(next)
+        }
+    }
+
+    private fun recordNotifiedCall(callId: String) {
+        if (callId.isBlank()) return
+        val next = notifiedCallIds + callId
+        if (next.size != notifiedCallIds.size) {
+            notifiedCallIds = next
+            storage.saveNotifiedCallIds(next)
+        }
+    }
     private var dismissedCallId: String? = null
     private var loggedCallSummaryId: String? = null
     private var isAppForeground: Boolean = false
@@ -278,6 +297,7 @@ class PlannerViewModel(application: Application) : AndroidViewModel(application)
         } else {
             val user = state.currentUser
             if (user != null) {
+                BackgroundSyncReceiver.scheduleNext(getApplication(), delayMs = 30_000L)
                 viewModelScope.launch {
                     runCatching { flushPendingPlannerPush(user) }
                     runCatching { flushPendingAuthConfig() }
@@ -665,8 +685,10 @@ class PlannerViewModel(application: Application) : AndroidViewModel(application)
             migratedLocal
         }
         val localChat = storage.loadChatState()
-        notifiedMessageIds = localChat.messages.filter { it.sender == userName || it.seen }.map { it.id }.toSet()
-        notifiedCallIds = emptySet()
+        val persistedMsgIds = storage.loadNotifiedMessageIds()
+        notifiedMessageIds = persistedMsgIds + localChat.messages.filter { it.sender == userName || it.seen }.map { it.id }.toSet()
+        storage.saveNotifiedMessageIds(notifiedMessageIds)
+        notifiedCallIds = storage.loadNotifiedCallIds()
         dismissedCallId = null
         loggedCallSummaryId = null
         lastPlannerSyncKey = ""
@@ -702,6 +724,7 @@ class PlannerViewModel(application: Application) : AndroidViewModel(application)
             )
         }
         syncRoutineAlarmSchedule(localPlanner.routineReminders)
+        BackgroundSyncReceiver.scheduleNext(getApplication(), delayMs = 60_000L)
         startCloudSyncLoop()
     }
 
@@ -724,6 +747,9 @@ class PlannerViewModel(application: Application) : AndroidViewModel(application)
         lastPlannerETag = null
         lastKnownRemoteUpdatedAt = 0L
         notifiedMessageIds = emptySet()
+        notifiedCallIds = emptySet()
+        storage.clearNotifiedTracking()
+        BackgroundSyncReceiver.cancel(getApplication())
         storage.saveActiveSessionUser(null)
         storage.saveActiveSessionMethod(null)
         if (user != null) {
@@ -800,7 +826,7 @@ class PlannerViewModel(application: Application) : AndroidViewModel(application)
                 isPrivateLockActive = true
             )
             if (posted) {
-                notifiedMessageIds = notifiedMessageIds + freshToNotify.map { it.id }
+                recordNotifiedMessages(freshToNotify.map { it.id })
             }
         }
     }
@@ -942,7 +968,7 @@ class PlannerViewModel(application: Application) : AndroidViewModel(application)
             }
             val isNewAlertForCall = remote.callId !in notifiedCallIds
             if (isNewAlertForCall) {
-                notifiedCallIds = notifiedCallIds + remote.callId
+                recordNotifiedCall(remote.callId)
                 notifier.showIncomingCallNotification(remote)
             }
             if (incoming?.callId != remote.callId) {
@@ -1235,7 +1261,7 @@ class PlannerViewModel(application: Application) : AndroidViewModel(application)
 
             if (suppressNotifs) {
                 notifier.cancelChatMessageNotification()
-                notifiedMessageIds = notifiedMessageIds + unseenIncoming.map { it.id }
+                recordNotifiedMessages(unseenIncoming.map { it.id })
             } else if (freshUnnotified.isNotEmpty() && !canReadChat) {
                 _uiState.update {
                     it.copy(
@@ -1254,7 +1280,7 @@ class PlannerViewModel(application: Application) : AndroidViewModel(application)
                     isPrivateLockActive = true
                 )
                 if (posted) {
-                    notifiedMessageIds = notifiedMessageIds + freshUnnotified.map { it.id }
+                    recordNotifiedMessages(freshUnnotified.map { it.id })
                 }
             }
 
@@ -1266,7 +1292,7 @@ class PlannerViewModel(application: Application) : AndroidViewModel(application)
                         m.copy(seen = true)
                     } else m
                 }
-                notifiedMessageIds = notifiedMessageIds + merged.messages.map { it.id }
+                recordNotifiedMessages(merged.messages.map { it.id })
                 if (changed) {
                     merged = merged.copy(messages = updatedMsgs, updatedAt = System.currentTimeMillis())
                 }
@@ -2072,6 +2098,7 @@ class PlannerViewModel(application: Application) : AndroidViewModel(application)
             updatedAt = now
         )
         notifiedMessageIds = emptySet()
+        storage.saveNotifiedMessageIds(emptySet())
         storage.saveChatState(cleared)
         _uiState.update {
             it.copy(
@@ -3287,7 +3314,7 @@ class PlannerViewModel(application: Application) : AndroidViewModel(application)
             time = PlannerFormatting.formatTimeHHmm(now),
             sentAt = now.time
         )
-        notifiedMessageIds = notifiedMessageIds + msgId
+        recordNotifiedMessages(listOf(msgId))
         persistAndPushChat(cur.copy(messages = cur.messages + msg, updatedAt = now.time))
     }
 
@@ -3315,7 +3342,7 @@ class PlannerViewModel(application: Application) : AndroidViewModel(application)
     }
 
     private fun persistAndPushChat(nextChat: ChatState) {
-        notifiedMessageIds = notifiedMessageIds + nextChat.messages.map { it.id }
+        recordNotifiedMessages(nextChat.messages.map { it.id })
         storage.saveChatState(nextChat)
         _uiState.update { it.copy(chatState = nextChat) }
         triggerSilentAutoBackup()
@@ -3323,7 +3350,7 @@ class PlannerViewModel(application: Application) : AndroidViewModel(application)
             val remote = rtdb.fetchChat().getOrNull()
             val merged = if (remote != null) PlannerJsonCodec.mergeChatStates(nextChat, remote) else nextChat
             val stamped = merged.copy(updatedAt = System.currentTimeMillis())
-            notifiedMessageIds = notifiedMessageIds + stamped.messages.map { it.id }
+            recordNotifiedMessages(stamped.messages.map { it.id })
             storage.saveChatState(stamped)
             _uiState.update { it.copy(chatState = stamped) }
             rtdb.saveChat(stamped)

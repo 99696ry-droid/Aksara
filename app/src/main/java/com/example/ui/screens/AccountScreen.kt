@@ -105,8 +105,6 @@ fun AccountScreen(
     onUpdateSecurityPin: (oldOrMasterPin: String, newPin: String, biometricVerified: Boolean) -> Boolean,
     onToggleAppLock: (enabled: Boolean, oldOrMasterPin: String, biometricVerified: Boolean) -> Boolean,
     onToggleAppBiometric: (Boolean) -> Unit,
-    onUpdateChatPin: (oldOrMasterPin: String, newPin: String, biometricVerified: Boolean) -> Boolean,
-    onToggleChatLock: (enabled: Boolean, oldOrMasterPin: String, biometricVerified: Boolean) -> Boolean,
     onUpdateNotesPin: (oldOrMasterPin: String, newPin: String, biometricVerified: Boolean) -> Boolean,
     onToggleNotesLock: (enabled: Boolean, oldOrMasterPin: String, biometricVerified: Boolean) -> Boolean,
     onLockNow: () -> Unit,
@@ -607,8 +605,6 @@ fun AccountScreen(
                 onUpdateAppPin = onUpdateSecurityPin,
                 onToggleAppLock = onToggleAppLock,
                 onToggleAppBiometric = onToggleAppBiometric,
-                onUpdateChatPin = onUpdateChatPin,
-                onToggleChatLock = onToggleChatLock,
                 onUpdateNotesPin = onUpdateNotesPin,
                 onToggleNotesLock = onToggleNotesLock,
                 onLockAppNow = {

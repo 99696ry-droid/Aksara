@@ -43,6 +43,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
@@ -97,10 +98,12 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
@@ -220,6 +223,9 @@ fun ChatScreen(
                     msg.text.contains(q, ignoreCase = true) ||
                     msg.attachment?.name?.contains(q, ignoreCase = true) == true)
         }
+    }
+    val reversedMessages = remember(displayedMessages) {
+        displayedMessages.asReversed()
     }
 
     val exportChatLauncher = rememberLauncherForActivityResult(
@@ -403,9 +409,13 @@ fun ChatScreen(
         }
     }
 
-    LaunchedEffect(displayedMessages.size) {
-        if (displayedMessages.isNotEmpty() && searchQuery.isBlank() && !onlyMarkedFilter) {
-            listState.animateScrollToItem(displayedMessages.lastIndex)
+    val lastMessageId = displayedMessages.lastOrNull()?.id
+    val lastMessageSender = displayedMessages.lastOrNull()?.sender
+    LaunchedEffect(lastMessageId) {
+        if (lastMessageId != null && searchQuery.isBlank() && !onlyMarkedFilter) {
+            if (lastMessageSender == currentUser || listState.firstVisibleItemIndex <= 2) {
+                listState.animateScrollToItem(0)
+            }
         }
     }
 
@@ -942,16 +952,17 @@ fun ChatScreen(
             }
         }
 
-        // Chat Stream
+        // Chat Stream (anchored to bottom right above the typing box even while keyboard opens)
         LazyColumn(
             state = listState,
+            reverseLayout = true,
             modifier = Modifier
                 .weight(1f)
                 .fillMaxWidth(),
-            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 12.dp),
-            verticalArrangement = Arrangement.spacedBy(9.dp)
+            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            if (displayedMessages.isEmpty()) {
+            if (reversedMessages.isEmpty()) {
                 item {
                     Box(
                         modifier = Modifier
@@ -978,7 +989,7 @@ fun ChatScreen(
                     }
                 }
             } else {
-                items(displayedMessages, key = { it.id }) { msg ->
+                items(reversedMessages, key = { it.id }) { msg ->
                     RoundedChatBubble(
                         msg = msg,
                         isMine = msg.sender == currentUser,
@@ -1113,18 +1124,18 @@ fun ChatScreen(
             }
         }
 
-        // Modern Bottom Composer Pill / Voice Recording Bar
+        // Slim Modern Bottom Composer Pill / Voice Recording Bar
         Surface(
             color = Color.Transparent,
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 10.dp, vertical = 8.dp)
+                .padding(horizontal = 8.dp, vertical = 4.dp)
                 .testTag("chat_composer_bar")
         ) {
             if (isRecordingVoice) {
                 Surface(
                     color = MaterialTheme.colorScheme.surface,
-                    shape = RoundedCornerShape(28.dp),
+                    shape = RoundedCornerShape(24.dp),
                     border = BorderStroke(1.2.dp, StatusDanger.copy(alpha = 0.55f)),
                     shadowElevation = 3.dp,
                     modifier = Modifier
@@ -1134,9 +1145,9 @@ fun ChatScreen(
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(horizontal = 8.dp, vertical = 6.dp),
+                            .padding(horizontal = 6.dp, vertical = 2.dp),
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
                         IconButton(
                             onClick = {
@@ -1167,19 +1178,19 @@ fun ChatScreen(
                                 )
                                 Text(
                                     text = "Recording ${PlannerFormatting.formatCallDuration(voiceRecordSeconds)}",
-                                    fontSize = 13.sp,
+                                    fontSize = 12.5.sp,
                                     fontWeight = FontWeight.ExtraBold,
                                     color = StatusDanger
                                 )
                             }
-                            Spacer(Modifier.height(4.dp))
+                            Spacer(Modifier.height(3.dp))
                             LinearProgressIndicator(
                                 progress = { voiceRecordLevel.coerceIn(0.08f, 1f) },
                                 color = StatusDanger,
                                 trackColor = MaterialTheme.colorScheme.surfaceVariant,
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .height(5.dp)
+                                    .height(4.dp)
                                     .clip(CircleShape)
                             )
                         }
@@ -1212,17 +1223,19 @@ fun ChatScreen(
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     verticalAlignment = Alignment.Bottom,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
                     Surface(
                         color = MaterialTheme.colorScheme.surface,
-                        shape = RoundedCornerShape(28.dp),
+                        shape = RoundedCornerShape(24.dp),
                         shadowElevation = 2.dp,
                         modifier = Modifier.weight(1f)
                     ) {
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
-                            modifier = Modifier.padding(horizontal = 4.dp)
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 2.dp)
                         ) {
                             IconButton(
                                 onClick = { showEmojiPicker = !showEmojiPicker },
@@ -1231,14 +1244,20 @@ fun ChatScreen(
                                 Icon(
                                     imageVector = Icons.Filled.EmojiEmotions,
                                     contentDescription = "Emoji",
-                                    tint = WaTealHeader
+                                    tint = WaTealHeader,
+                                    modifier = Modifier.size(21.dp)
                                 )
                             }
 
-                            OutlinedTextField(
+                            BasicTextField(
                                 value = inputText,
                                 onValueChange = { inputText = it },
-                                placeholder = { Text("Message likhein...", color = WaSubtleText, fontSize = 14.sp) },
+                                textStyle = TextStyle(
+                                    color = MaterialTheme.colorScheme.onSurface,
+                                    fontSize = 14.5.sp,
+                                    lineHeight = 19.sp
+                                ),
+                                cursorBrush = SolidColor(WaTealHeader),
                                 maxLines = 4,
                                 keyboardOptions = KeyboardOptions(imeAction = ImeAction.Send),
                                 keyboardActions = KeyboardActions(
@@ -1247,43 +1266,64 @@ fun ChatScreen(
                                             onSendMessage(inputText)
                                             inputText = ""
                                             showEmojiPicker = false
+                                            scope.launch { listState.animateScrollToItem(0) }
                                         }
                                     }
                                 ),
-                                colors = OutlinedTextFieldDefaults.colors(
-                                    focusedBorderColor = Color.Transparent,
-                                    unfocusedBorderColor = Color.Transparent,
-                                    focusedContainerColor = Color.Transparent,
-                                    unfocusedContainerColor = Color.Transparent
-                                ),
+                                decorationBox = { innerTextField ->
+                                    Box(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .heightIn(min = 36.dp, max = 92.dp)
+                                            .padding(vertical = 7.dp, horizontal = 2.dp),
+                                        contentAlignment = Alignment.CenterStart
+                                    ) {
+                                        if (inputText.isEmpty()) {
+                                            Text(
+                                                text = "Message likhein...",
+                                                color = WaSubtleText,
+                                                fontSize = 14.sp,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis
+                                            )
+                                        }
+                                        innerTextField()
+                                    }
+                                },
                                 modifier = Modifier
                                     .weight(1f)
                                     .testTag("chat_message_input")
                             )
 
-                            IconButton(
-                                onClick = {
-                                    runCatching { docPicker.launch(arrayOf("*/*")) }
-                                        .onFailure {
-                                            runCatching { fallbackDocPicker.launch("*/*") }
-                                                .onFailure { onShowMessage("⚠️ Storage picker open nahi ho saka") }
-                                        }
-                                },
-                                modifier = Modifier.size(48.dp).testTag("chat_attach_doc_btn")
-                            ) {
-                                Icon(Icons.Filled.AttachFile, contentDescription = "Attach document from storage", tint = WaSubtleText)
-                            }
                             Box {
                                 IconButton(
                                     onClick = { showPhotoSourceMenu = true },
-                                    modifier = Modifier.size(48.dp).testTag("chat_attach_photo_btn")
+                                    modifier = Modifier
+                                        .size(48.dp)
+                                        .testTag("chat_attach_doc_btn")
                                 ) {
-                                    Icon(Icons.Filled.PhotoCamera, contentDescription = "Attach photo", tint = WaSubtleText)
+                                    Icon(
+                                        imageVector = Icons.Filled.AttachFile,
+                                        contentDescription = "Attach file, photo, or video",
+                                        tint = WaSubtleText,
+                                        modifier = Modifier.size(21.dp)
+                                    )
                                 }
                                 DropdownMenu(
                                     expanded = showPhotoSourceMenu,
                                     onDismissRequest = { showPhotoSourceMenu = false }
                                 ) {
+                                    DropdownMenuItem(
+                                        text = { Text("📄 Document / File") },
+                                        onClick = {
+                                            showPhotoSourceMenu = false
+                                            runCatching { docPicker.launch(arrayOf("*/*")) }
+                                                .onFailure {
+                                                    runCatching { fallbackDocPicker.launch("*/*") }
+                                                        .onFailure { onShowMessage("⚠️ Storage picker open nahi ho saka") }
+                                                }
+                                        }
+                                    )
                                     DropdownMenuItem(
                                         text = { Text("🖼️ Gallery (Photo Picker)") },
                                         onClick = {
@@ -1308,20 +1348,42 @@ fun ChatScreen(
                                             }
                                         }
                                     )
+                                    DropdownMenuItem(
+                                        text = { Text("🎬 Video bhejein") },
+                                        onClick = {
+                                            showPhotoSourceMenu = false
+                                            runCatching {
+                                                videoPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.VideoOnly))
+                                            }.onFailure {
+                                                runCatching { storageVideoPicker.launch(arrayOf("video/*")) }
+                                                    .onFailure { onShowMessage("⚠️ Video picker open nahi ho saka") }
+                                            }
+                                        }
+                                    )
                                 }
                             }
-                            IconButton(
-                                onClick = {
-                                    runCatching {
-                                        videoPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.VideoOnly))
-                                    }.onFailure {
-                                        runCatching { storageVideoPicker.launch(arrayOf("video/*")) }
-                                            .onFailure { onShowMessage("⚠️ Video picker open nahi ho saka") }
-                                    }
-                                },
-                                modifier = Modifier.size(48.dp).testTag("chat_attach_video_btn")
-                            ) {
-                                Icon(Icons.Filled.Videocam, contentDescription = "Attach video", tint = WaSubtleText)
+
+                            if (inputText.isEmpty()) {
+                                IconButton(
+                                    onClick = {
+                                        runCatching {
+                                            photoPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+                                        }.onFailure {
+                                            runCatching { storagePhotoPicker.launch(arrayOf("image/*")) }
+                                                .onFailure { fallbackPhotoPicker.launch("image/*") }
+                                        }
+                                    },
+                                    modifier = Modifier
+                                        .size(48.dp)
+                                        .testTag("chat_attach_photo_btn")
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Filled.PhotoCamera,
+                                        contentDescription = "Attach photo",
+                                        tint = WaSubtleText,
+                                        modifier = Modifier.size(21.dp)
+                                    )
+                                }
                             }
                         }
                     }
@@ -1333,6 +1395,7 @@ fun ChatScreen(
                                 onSendMessage(inputText)
                                 inputText = ""
                                 showEmojiPicker = false
+                                scope.launch { listState.animateScrollToItem(0) }
                             },
                             modifier = Modifier
                                 .size(48.dp)
@@ -1343,7 +1406,8 @@ fun ChatScreen(
                             Icon(
                                 imageVector = Icons.AutoMirrored.Filled.Send,
                                 contentDescription = "Send",
-                                tint = Color.White
+                                tint = Color.White,
+                                modifier = Modifier.size(20.dp)
                             )
                         }
                     } else {
@@ -1368,7 +1432,8 @@ fun ChatScreen(
                             Icon(
                                 imageVector = Icons.Filled.Mic,
                                 contentDescription = "Record Voice Message",
-                                tint = Color.White
+                                tint = Color.White,
+                                modifier = Modifier.size(21.dp)
                             )
                         }
                     }

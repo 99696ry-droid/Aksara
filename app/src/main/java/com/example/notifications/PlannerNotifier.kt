@@ -104,7 +104,7 @@ class PlannerNotifier(private val context: Context) {
     }
 
     fun hasNotificationPermission(): Boolean {
-        return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+        val granted = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
             ContextCompat.checkSelfPermission(
                 context,
                 Manifest.permission.POST_NOTIFICATIONS
@@ -112,6 +112,7 @@ class PlannerNotifier(private val context: Context) {
         } else {
             true
         }
+        return granted && NotificationManagerCompat.from(context).areNotificationsEnabled()
     }
 
     private fun openChatPendingIntent(requestCode: Int): PendingIntent {
@@ -130,17 +131,17 @@ class PlannerNotifier(private val context: Context) {
     fun showIncomingCallNotification(@Suppress("UNUSED_PARAMETER") signal: CallSignal) {
         if (!hasNotificationPermission()) return
         ensureChannels()
-        val publicVersion = NotificationCompat.Builder(context, CHANNEL_CHAT)
-            .setSmallIcon(R.mipmap.ic_launcher)
+        val publicVersion = NotificationCompat.Builder(context, CHANNEL_CALLS)
+            .setSmallIcon(R.drawable.ic_stat_aksara)
             .setContentTitle("AKSARA")
             .setContentText("Nayi notification aayi hai")
             .build()
 
-        val notification = NotificationCompat.Builder(context, CHANNEL_CHAT)
-            .setSmallIcon(R.mipmap.ic_launcher)
+        val notification = NotificationCompat.Builder(context, CHANNEL_CALLS)
+            .setSmallIcon(R.drawable.ic_stat_aksara)
             .setContentTitle("AKSARA")
             .setContentText("Nayi notification aayi hai")
-            .setPriority(NotificationCompat.PRIORITY_HIGH)
+            .setPriority(NotificationCompat.PRIORITY_MAX)
             .setCategory(NotificationCompat.CATEGORY_MESSAGE)
             .setDefaults(NotificationCompat.DEFAULT_ALL)
             .setPublicVersion(publicVersion)
@@ -183,13 +184,13 @@ class PlannerNotifier(private val context: Context) {
         if (!hasNotificationPermission()) return false
         ensureChannels()
         val publicVersion = NotificationCompat.Builder(context, CHANNEL_CHAT)
-            .setSmallIcon(R.mipmap.ic_launcher)
+            .setSmallIcon(R.drawable.ic_stat_aksara)
             .setContentTitle("AKSARA")
             .setContentText("Nayi notification aayi hai")
             .build()
 
         val notification = NotificationCompat.Builder(context, CHANNEL_CHAT)
-            .setSmallIcon(R.mipmap.ic_launcher)
+            .setSmallIcon(R.drawable.ic_stat_aksara)
             .setContentTitle("AKSARA")
             .setContentText("Nayi notification aayi hai")
             .setPriority(NotificationCompat.PRIORITY_HIGH)
@@ -227,16 +228,21 @@ class PlannerNotifier(private val context: Context) {
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
 
+        val alarmSound = RingtoneManager.getDefaultUri(RingtoneManager.TYPE_ALARM)
+            ?: RingtoneManager.getDefaultUri(RingtoneManager.TYPE_NOTIFICATION)
         val bodyText = "Samay ho gaya ($timeLabel) — apna routine poora karke Notes me Done mark karein!"
         val notification = NotificationCompat.Builder(context, CHANNEL_REMINDERS)
-            .setSmallIcon(R.mipmap.ic_launcher)
+            .setSmallIcon(R.drawable.ic_stat_aksara)
             .setContentTitle("⏰ AKSARA Routine: $title")
             .setContentText(bodyText)
             .setStyle(NotificationCompat.BigTextStyle().bigText(bodyText))
             .setPriority(NotificationCompat.PRIORITY_MAX)
             .setCategory(NotificationCompat.CATEGORY_ALARM)
             .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
-            .setDefaults(NotificationCompat.DEFAULT_ALL)
+            .setSound(alarmSound)
+            .setVibrate(longArrayOf(0L, 350L, 140L, 350L))
+            .setDefaults(NotificationCompat.DEFAULT_LIGHTS)
+            .setOnlyAlertOnce(false)
             .setAutoCancel(true)
             .setContentIntent(pi)
             .build()

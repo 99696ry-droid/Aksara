@@ -48,8 +48,6 @@ fun CompactSecurityCard(
     onUpdateAppPin: (oldOrMasterPin: String, newPin: String, biometricVerified: Boolean) -> Boolean,
     onToggleAppLock: (enabled: Boolean, oldOrMasterPin: String, biometricVerified: Boolean) -> Boolean,
     onToggleAppBiometric: (Boolean) -> Unit,
-    onUpdateChatPin: (oldOrMasterPin: String, newPin: String, biometricVerified: Boolean) -> Boolean,
-    onToggleChatLock: (enabled: Boolean, oldOrMasterPin: String, biometricVerified: Boolean) -> Boolean,
     onUpdateNotesPin: (oldOrMasterPin: String, newPin: String, biometricVerified: Boolean) -> Boolean,
     onToggleNotesLock: (enabled: Boolean, oldOrMasterPin: String, biometricVerified: Boolean) -> Boolean,
     onLockAppNow: () -> Unit
@@ -57,11 +55,9 @@ fun CompactSecurityCard(
     val context = LocalContext.current
     val biometricSupported = remember(context) { BiometricHelper.canAuthenticate(context) }
     var showAppPinDialog by remember { mutableStateOf(false) }
-    var showChatPinDialog by remember { mutableStateOf(false) }
     var showNotesPinDialog by remember { mutableStateOf(false) }
 
     val appLockActive = security.lockOnStart || security.pin.isNotBlank()
-    val chatLockActive = security.lockChat
     val notesLockActive = security.lockNotes
 
     Surface(
@@ -92,14 +88,14 @@ fun CompactSecurityCard(
                 )
                 Surface(
                     shape = CircleShape,
-                    color = if (appLockActive || chatLockActive || notesLockActive) MaterialTheme.colorScheme.primaryContainer
+                    color = if (appLockActive || notesLockActive) MaterialTheme.colorScheme.primaryContainer
                     else MaterialTheme.colorScheme.surfaceVariant
                 ) {
                     Text(
-                        text = if (isAdmin) "5 Controls" else "2 Controls",
+                        text = if (isAdmin) "4 Controls" else "2 Controls",
                         fontSize = 10.sp,
                         fontWeight = FontWeight.Bold,
-                        color = if (appLockActive || chatLockActive || notesLockActive) MaterialTheme.colorScheme.onPrimaryContainer
+                        color = if (appLockActive || notesLockActive) MaterialTheme.colorScheme.onPrimaryContainer
                         else MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
                     )
@@ -195,27 +191,6 @@ fun CompactSecurityCard(
                     )
                 }
             }
-
-            if (isAdmin) {
-                OutlinedButton(
-                    onClick = { showChatPinDialog = true },
-                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 0.dp),
-                    shape = RoundedCornerShape(10.dp),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .minimumInteractiveComponentSize()
-                        .heightIn(min = 48.dp)
-                        .testTag("compact_chat_lock_btn")
-                ) {
-                    Text(
-                        text = if (chatLockActive) "💬 Chat Lock Password (ON)" else "🔓 Chat Lock Password (OFF)",
-                        fontSize = 11.5.sp,
-                        fontWeight = FontWeight.Bold,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                }
-            }
         }
     }
 
@@ -252,15 +227,6 @@ fun CompactSecurityCard(
         )
     }
 
-    if (showChatPinDialog) {
-        ChatPinSetupDialog(
-            security = security,
-            onUpdateChatPin = onUpdateChatPin,
-            onToggleChatLock = onToggleChatLock,
-            onDismiss = { showChatPinDialog = false }
-        )
-    }
-
     if (showNotesPinDialog) {
         NotesPinSetupDialog(
             security = security,
@@ -290,8 +256,6 @@ fun CompactPasswordBar(
         onUpdateAppPin = onUpdateAppPin,
         onToggleAppLock = onToggleAppLock,
         onToggleAppBiometric = onToggleAppBiometric,
-        onUpdateChatPin = { _, _, _ -> false },
-        onToggleChatLock = { _, _, _ -> false },
         onUpdateNotesPin = onUpdateNotesPin,
         onToggleNotesLock = onToggleNotesLock,
         onLockAppNow = onLockAppNow

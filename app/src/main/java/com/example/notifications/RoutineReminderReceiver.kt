@@ -1,8 +1,10 @@
 package com.example.notifications
 
+import android.app.AlarmManager
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
+import android.os.PowerManager
 
 class RoutineReminderReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
@@ -11,7 +13,8 @@ class RoutineReminderReceiver : BroadcastReceiver() {
             "android.intent.action.QUICKBOOT_POWERON",
             Intent.ACTION_MY_PACKAGE_REPLACED,
             Intent.ACTION_TIME_CHANGED,
-            Intent.ACTION_TIMEZONE_CHANGED -> {
+            Intent.ACTION_TIMEZONE_CHANGED,
+            AlarmManager.ACTION_SCHEDULE_EXACT_ALARM_PERMISSION_STATE_CHANGED -> {
                 RoutineReminderScheduler.rescheduleStoredReminders(context)
                 return
             }
@@ -25,22 +28,35 @@ class RoutineReminderReceiver : BroadcastReceiver() {
         val minute = intent.getIntExtra(EXTRA_REMINDER_MINUTE, 0).coerceIn(0, 59)
         val timeLabel = intent.getStringExtra(EXTRA_REMINDER_TIME_LABEL).orEmpty()
 
-        val notifier = PlannerNotifier(context)
-        notifier.showRoutineReminderNotification(
-            reminderId = id,
-            title = title,
-            timeLabel = timeLabel.ifBlank { String.format(java.util.Locale.US, "%02d:%02d", hour, minute) }
-        )
+        val pm = context.getSystemService(Context.POWER_SERVICE) as? PowerManager
+        val wakeLock = runCatching {
+            pm?.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "aksara:routine_alarm_wl")?.apply {
+                acquire(5_000L)
+            }
+        }.getOrNull()
 
-        RoutineReminderScheduler.scheduleNextOccurrence(
-            context = context,
-            id = id,
-            title = title,
-            hour = hour,
-            minute = minute,
-            timeLabel = timeLabel,
-            forceTomorrow = true
-        )
+        try {
+            val notifier = PlannerNotifier(context)
+            notifier.showRoutineReminderNotification(
+                reminderId = id,
+                title = title,
+                timeLabel = timeLabel.ifBlank { String.format(java.util.Locale.US, "%02d:%02d", hour, minute) }
+            )
+
+            RoutineReminderScheduler.scheduleNextOccurrence(
+                context = context,
+                id = id,
+                title = title,
+                hour = hour,
+                minute = minute,
+                timeLabel = timeLabel,
+                forceTomorrow = true
+            )
+        } finally {
+            runCatching {
+                if (wakeLock?.isHeld == true) wakeLock.release()
+            }
+        }
     }
 
     companion object {

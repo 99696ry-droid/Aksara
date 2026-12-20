@@ -62,6 +62,7 @@ class MainActivity : FragmentActivity() {
         super.onStart()
         plannerViewModel.setAppForeground(true)
         plannerViewModel.checkInactivityLock()
+        runCatching { com.example.notifications.RoutineReminderScheduler.rescheduleStoredReminders(this) }
     }
 
     override fun onStop() {
