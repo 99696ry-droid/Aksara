@@ -257,17 +257,17 @@ fun LoginScreen(
 
             Spacer(modifier = Modifier.weight(1f))
 
-            Column(
-                horizontalAlignment = Alignment.CenterHorizontally,
+            Box(
+                contentAlignment = Alignment.Center,
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(top = 12.dp, bottom = 4.dp)
+                    .padding(top = 12.dp, bottom = 2.dp)
             ) {
                 Box(
                     contentAlignment = Alignment.Center,
                     modifier = Modifier
                         .heightIn(min = 48.dp)
-                        .padding(horizontal = 20.dp)
+                        .padding(horizontal = 24.dp, vertical = 4.dp)
                         .pointerInput(adminMasterLoginEnabled, busy) {
                             awaitEachGesture {
                                 awaitFirstDown(requireUnconsumed = false)
@@ -286,7 +286,19 @@ fun LoginScreen(
                         }
                         .testTag("login_powered_by_footer")
                 ) {
-                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    Column(
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(2.dp)
+                    ) {
+                        Text(
+                            text = "AKSARA Version ${BuildConfig.VERSION_NAME}",
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            letterSpacing = 0.4.sp,
+                            color = subtleVersionColor,
+                            textAlign = TextAlign.Center,
+                            modifier = Modifier.testTag("login_version_footer")
+                        )
                         Text(
                             text = "Powered by Rahul Yadav",
                             fontSize = 11.5.sp,
@@ -294,15 +306,6 @@ fun LoginScreen(
                             letterSpacing = 0.5.sp,
                             color = subtleFooterColor,
                             textAlign = TextAlign.Center
-                        )
-                        Spacer(Modifier.height(3.dp))
-                        Text(
-                            text = "v${BuildConfig.VERSION_NAME}",
-                            fontSize = 10.sp,
-                            fontWeight = FontWeight.Normal,
-                            color = subtleVersionColor,
-                            textAlign = TextAlign.Center,
-                            modifier = Modifier.testTag("login_version_footer")
                         )
                     }
                 }

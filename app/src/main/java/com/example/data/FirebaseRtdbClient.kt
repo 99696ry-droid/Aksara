@@ -192,6 +192,20 @@ class FirebaseRtdbClient(
         }
     }
 
+    suspend fun patchJson(path: String, json: JSONObject): Result<Unit> = withContext(Dispatchers.IO) {
+        runCatching {
+            val request = Request.Builder()
+                .url(buildUrl(path))
+                .patch(json.toString().toRequestBody(jsonMediaType))
+                .build()
+            client.newCall(request).execute().use { response ->
+                if (!response.isSuccessful) {
+                    error("HTTP ${response.code}")
+                }
+            }
+        }
+    }
+
     data class PlannerFetchResult(
         val notModified: Boolean,
         val data: PlannerAppData? = null,
@@ -338,6 +352,18 @@ class FirebaseRtdbClient(
 
     suspend fun saveCallSignal(signal: CallSignal): Result<Unit> {
         return putJson("chats/call_session", PlannerJsonCodec.callSignalToJson(signal))
+    }
+
+    suspend fun markCallDelivered(callId: String, deliveredAt: Long): Result<Unit> {
+        if (callId.isBlank()) return Result.success(Unit)
+        val latest = fetchCallSignal().getOrNull() ?: return Result.success(Unit)
+        if (latest.callId != callId || latest.status != CallSignalStatus.RINGING || latest.deliveredAt > 0L) {
+            return Result.success(Unit)
+        }
+        val patch = JSONObject().apply {
+            put("deliveredAt", deliveredAt)
+        }
+        return patchJson("chats/call_session", patch)
     }
 
     suspend fun putCallMediaPacket(callId: String, streamKey: String, payload: JSONObject): Result<Unit> {

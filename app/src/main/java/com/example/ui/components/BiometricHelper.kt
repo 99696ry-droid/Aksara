@@ -26,17 +26,17 @@ object BiometricHelper {
     fun authenticate(
         context: Context,
         title: String = "AKSARA Fingerprint Lock",
-        subtitle: String = "App unlock karne ke liye apna fingerprint lagayein",
-        negativeButtonText: String = "Password Use Karein",
+        subtitle: String = "Touch the fingerprint sensor to unlock",
+        negativeButtonText: String = "Use Password",
         onSuccess: () -> Unit,
         onError: (String) -> Unit = {}
     ) {
         val activity = context.findFragmentActivity() ?: run {
-            onError("Fingerprint prompt available nahi hai.")
+            onError("Fingerprint prompt is unavailable.")
             return
         }
         if (!canAuthenticate(context)) {
-            onError("Is device par Fingerprint setup nahi hai.")
+            onError("Fingerprint is not set up on this device.")
             return
         }
         val executor = ContextCompat.getMainExecutor(context)

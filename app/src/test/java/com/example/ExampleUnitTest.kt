@@ -434,7 +434,7 @@ class ExampleUnitTest {
             totalMarks = 200.0
         )
         assertEquals(89, highAcc.accuracyPercent())
-        assertEquals("🌟 Bahut Badhiya", highAcc.accuracyStatus())
+        assertEquals("🌟 Excellent", highAcc.accuracyStatus())
         assertEquals(165.0, highAcc.effectiveMarks(), 0.001)
         assertEquals(200.0, highAcc.effectiveTotalMarks(), 0.001)
 
@@ -448,7 +448,7 @@ class ExampleUnitTest {
             skippedCount = 10
         )
         assertEquals(50, fallbackMarks.accuracyPercent())
-        assertEquals("📈 Sudhar Jari", fallbackMarks.accuracyStatus())
+        assertEquals("📈 Keep Improving", fallbackMarks.accuracyStatus())
         assertEquals(30.0, fallbackMarks.effectiveMarks(), 0.001)
         assertEquals(100.0, fallbackMarks.effectiveTotalMarks(), 0.001)
     }
@@ -970,6 +970,92 @@ class ExampleUnitTest {
         assertTrue(loginSrc.contains("Powered by Rahul Yadav"))
         assertFalse(loginSrc.contains("15 sec", ignoreCase = true))
         assertFalse(loginSrc.contains("Live Time", ignoreCase = true))
+    }
+
+    @Test
+    fun overallSyllabusProgress_computesCompletedAndRemainingPercentages() {
+        val empty = StudyAnalytics.overallSyllabusProgress(emptyList())
+        assertEquals(0, empty.completedPercent)
+        assertEquals(100, empty.remainingPercent)
+        assertEquals(0, empty.completedUnits)
+        assertEquals(0, empty.totalUnits)
+
+        val sub1 = SubjectItem(
+            id = "s1",
+            name = "SOM",
+            totalClasses = 2,
+            classSteps = listOf(listOf(true, true, true), listOf(false, false, false))
+        )
+        val sub2 = SubjectItem(
+            id = "s2",
+            name = "FM",
+            totalClasses = 2,
+            classSteps = listOf(listOf(true, true, false), listOf(false, false, false))
+        )
+        // Total steps = 12, done steps = 5 -> 41%, remaining = 59%; completedUnits = 1, totalUnits = 4
+        val prog = StudyAnalytics.overallSyllabusProgress(listOf(sub1, sub2))
+        assertEquals(41, prog.completedPercent)
+        assertEquals(59, prog.remainingPercent)
+        assertEquals(100, prog.completedPercent + prog.remainingPercent)
+        assertEquals(1, prog.completedUnits)
+        assertEquals(4, prog.totalUnits)
+    }
+
+    @Test
+    fun outgoingCallStageLabel_showsCallingWhenOfflineOrUnreachableAndRingingWhenConnected() {
+        assertEquals(
+            "● Calling...",
+            PlannerFormatting.outgoingCallStageLabel(
+                isNetworkOnline = false,
+                isDeliveredToCloud = true,
+                isPartnerReachable = true
+            )
+        )
+        assertEquals(
+            "● Calling...",
+            PlannerFormatting.outgoingCallStageLabel(
+                isNetworkOnline = true,
+                isDeliveredToCloud = false,
+                isPartnerReachable = true
+            )
+        )
+        assertEquals(
+            "● Calling...",
+            PlannerFormatting.outgoingCallStageLabel(
+                isNetworkOnline = true,
+                isDeliveredToCloud = true,
+                isPartnerReachable = false
+            )
+        )
+        assertEquals(
+            "● Ringing...",
+            PlannerFormatting.outgoingCallStageLabel(
+                isNetworkOnline = true,
+                isDeliveredToCloud = true,
+                isPartnerReachable = true
+            )
+        )
+    }
+
+    @Test
+    fun chatAndNoteDateFormatting_separatesTodayYesterdayAndPastDates() {
+        val dec20 = java.util.Calendar.getInstance(java.util.TimeZone.getTimeZone("Asia/Kolkata")).apply {
+            set(2026, java.util.Calendar.DECEMBER, 20, 12, 0, 0)
+        }.timeInMillis
+        val dec19 = java.util.Calendar.getInstance(java.util.TimeZone.getTimeZone("Asia/Kolkata")).apply {
+            set(2026, java.util.Calendar.DECEMBER, 19, 12, 0, 0)
+        }.timeInMillis
+        val dec10 = java.util.Calendar.getInstance(java.util.TimeZone.getTimeZone("Asia/Kolkata")).apply {
+            set(2026, java.util.Calendar.DECEMBER, 10, 12, 0, 0)
+        }.timeInMillis
+
+        assertEquals("Today", PlannerFormatting.formatChatDateSeparator(dec20, todayIso = "2026-12-20"))
+        assertEquals("Yesterday", PlannerFormatting.formatChatDateSeparator(dec19, todayIso = "2026-12-20"))
+        assertEquals("10 December 2026", PlannerFormatting.formatChatDateSeparator(dec10, todayIso = "2026-12-20"))
+
+        assertEquals("Today (2026-12-20)", PlannerFormatting.formatNoteDateGroupHeader(dec20, todayIso = "2026-12-20"))
+        assertEquals("Yesterday (2026-12-19)", PlannerFormatting.formatNoteDateGroupHeader(dec19, todayIso = "2026-12-20"))
+        assertEquals("Earlier Notes", PlannerFormatting.formatNoteDateGroupHeader(0L, todayIso = "2026-12-20"))
     }
 }
 

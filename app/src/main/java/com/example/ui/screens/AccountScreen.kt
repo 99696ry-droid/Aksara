@@ -162,14 +162,14 @@ fun AccountScreen(
             }
             if (dataUrl != null) {
                 pendingConfirm = AccountConfirmRequest(
-                    title = "📷 Nayi DP Save Karein?",
-                    message = "Kya aap is chuni hui photo ko apni Profile DP par save karna chahte hain?",
-                    confirmLabel = "Haan, Save DP"
+                    title = "📷 Save New Profile Photo?",
+                    message = "Save the selected photo as your Profile DP?",
+                    confirmLabel = "Yes, Save Photo"
                 ) {
                     onUpdateProfile(data.profile.name, dataUrl)
                 }
             } else {
-                onShowMessage("⚠️ Photo load nahi ho saki")
+                onShowMessage("⚠️ Could not load photo")
             }
         }
     }
@@ -191,7 +191,7 @@ fun AccountScreen(
             runCatching { profileDocPhotoPicker.launch(arrayOf("image/*")) }
                 .onFailure {
                     runCatching { profileFallbackPhotoPicker.launch("image/*") }
-                        .onFailure { onShowMessage("⚠️ Photo picker open nahi ho saka") }
+                        .onFailure { onShowMessage("⚠️ Could not open photo picker") }
                 }
         }
     }
@@ -205,8 +205,8 @@ fun AccountScreen(
                     context.contentResolver.openOutputStream(uri)?.use {
                         it.write(exportFullBackupJson().toByteArray(Charsets.UTF_8))
                     }
-                }.onSuccess { onShowMessage("✅ Full backup file save ho gaya") }
-                    .onFailure { onShowMessage("⚠️ Export fail ho gaya") }
+                }.onSuccess { onShowMessage("✅ Full backup file saved") }
+                    .onFailure { onShowMessage("⚠️ Export failed") }
             }
         }
     }
@@ -223,16 +223,16 @@ fun AccountScreen(
                     val summary = previewBackupSummary(raw)
                     launch(Dispatchers.Main) {
                         val details = if (summary != null) {
-                            "\n\nBackup me mila:\n• Subjects/Planner: ${summary.subjectsCount}\n• Notes & Personal Kaam: ${summary.notesCount + summary.personalWorkCount}\n• Roj ke Tasks: ${summary.notesTasksCount + summary.dailyTaskTemplatesCount}\n• Test Records: ${summary.testRecordsCount}"
+                            "\n\nFound in backup:\n• Subjects/Planner: ${summary.subjectsCount}\n• Notes & Personal Work: ${summary.notesCount + summary.personalWorkCount}\n• Daily Tasks: ${summary.notesTasksCount + summary.dailyTaskTemplatesCount}\n• Test Records: ${summary.testRecordsCount}"
                         } else ""
                         pendingConfirm = AccountConfirmRequest(
-                            title = "📂 Full Backup Restore Karein?",
-                            message = "Selected backup file se Notes, Day Planner, Subjects aur Study Time restore karein?$details",
-                            confirmLabel = "Haan, Restore"
+                            title = "📂 Restore Full Backup?",
+                            message = "Restore Notes, Day Planner, Subjects, and Study Time from the selected backup file?$details",
+                            confirmLabel = "Yes, Restore"
                         ) { importFullBackupJson(raw) }
                     }
                 } else {
-                    onShowMessage("❌ Backup file read nahi hui")
+                    onShowMessage("❌ Could not read backup file")
                 }
             }
         }
@@ -282,9 +282,9 @@ fun AccountScreen(
                                 modifier = Modifier
                                     .clickable {
                                         pendingConfirm = AccountConfirmRequest(
-                                            title = "📷 DP Badlein?",
-                                            message = "Nayi Profile DP select karne ke liye photo picker kholein?",
-                                            confirmLabel = "Photo Chunein"
+                                            title = "📷 Change Profile Photo?",
+                                            message = "Open photo picker to choose a new profile photo?",
+                                            confirmLabel = "Choose Photo"
                                         ) { launchDirectDpPicker() }
                                     }
                                     .testTag("account_profile_avatar")
@@ -498,9 +498,9 @@ fun AccountScreen(
                                     onClick = {
                                         showBackupPopup = false
                                         pendingConfirm = AccountConfirmRequest(
-                                            title = "☁️ Cloud Backup Karein?",
-                                            message = "Aapke saare data ka backup abhi cloud par save kiya jayega.",
-                                            confirmLabel = "Haan, Backup"
+                                            title = "☁️ Cloud Backup Now?",
+                                            message = "Back up all your current data to the cloud now?",
+                                            confirmLabel = "Yes, Backup"
                                         ) { onCloudBackupNow() }
                                     },
                                     enabled = !state.isBackupBusy,
@@ -518,9 +518,9 @@ fun AccountScreen(
                                     onClick = {
                                         showBackupPopup = false
                                         pendingConfirm = AccountConfirmRequest(
-                                            title = "⬇️ Cloud Restore Karein?",
-                                            message = "Aakhri backup se saara data restore karein?",
-                                            confirmLabel = "Haan, Restore"
+                                            title = "⬇️ Cloud Restore Now?",
+                                            message = "Restore all data from the latest cloud backup?",
+                                            confirmLabel = "Yes, Restore"
                                         ) { onCloudRestoreNow() }
                                     },
                                     enabled = !state.isBackupBusy,
@@ -619,13 +619,13 @@ fun AccountScreen(
                 masterLoginEnabled = state.authConfig.adminMasterLoginEnabled,
                 onToggleMasterLogin = { nextEnabled ->
                     pendingConfirm = AccountConfirmRequest(
-                        title = if (nextEnabled) "🛡️ Master Login ON Karein?" else "🔒 Master Login OFF Karein?",
+                        title = if (nextEnabled) "🛡️ Enable Master Login?" else "🔒 Disable Master Login?",
                         message = if (nextEnabled) {
-                            "Login screen par Master Password login chalu karein?"
+                            "Enable Master Password sign-in on the login screen?"
                         } else {
-                            "Master Password login band karein? Iske baad sirf Google Sign-In chalega."
+                            "Disable Master Password sign-in? Only Google Sign-In will work after this."
                         },
-                        confirmLabel = if (nextEnabled) "ON Karein" else "OFF Karein",
+                        confirmLabel = if (nextEnabled) "Turn ON" else "Turn OFF",
                         isDestructive = !nextEnabled
                     ) { onToggleAdminMasterEnabled(nextEnabled) }
                 },
@@ -637,8 +637,8 @@ fun AccountScreen(
                 onToggleNotesLock = onToggleNotesLock,
                 onLockAppNow = {
                     pendingConfirm = AccountConfirmRequest(
-                        title = "🔒 App Lock Karein?",
-                        message = "Kya aap abhi App lock karna chahte hain?"
+                        title = "🔒 Lock App Now?",
+                        message = "Do you want to lock the app right now?"
                     ) { onLockNow() }
                 }
             )
@@ -687,8 +687,8 @@ fun AccountScreen(
                         onClick = {
                             val nextDark = !state.isDarkMode
                             pendingConfirm = AccountConfirmRequest(
-                                title = if (nextDark) "🌙 Dark Mode ON?" else "☀️ Light Mode ON?",
-                                message = "App ki theme ko ${if (nextDark) "Dark Mode" else "Light Mode"} par badlein?"
+                                title = if (nextDark) "🌙 Turn On Dark Mode?" else "☀️ Turn On Light Mode?",
+                                message = "Switch the app theme to ${if (nextDark) "Dark Mode" else "Light Mode"}?"
                             ) { onToggleDarkMode(nextDark) }
                         },
                         shape = RoundedCornerShape(10.dp),
@@ -775,8 +775,8 @@ fun AccountScreen(
 
     if (showEditProfileNameDialog) {
         SimpleTextInputDialog(
-            title = "✏️ Profile Name Badlein",
-            label = "Aapka Naam",
+            title = "✏️ Change Profile Name",
+            label = "Your Name",
             initialValue = data.profile.name,
             confirmLabel = "Next",
             onConfirm = { newName ->
@@ -784,8 +784,8 @@ fun AccountScreen(
                 val clean = newName.trim()
                 if (clean.isNotBlank()) {
                     pendingConfirm = AccountConfirmRequest(
-                        title = "👤 Profile Name Save Karein?",
-                        message = "Profile name ko \"$clean\" par update karein?"
+                        title = "👤 Save Profile Name?",
+                        message = "Update profile name to \"$clean\"?"
                     ) { onUpdateProfile(clean, null) }
                 }
             },
@@ -795,7 +795,7 @@ fun AccountScreen(
 
     if (showEditDashboardNameDialog) {
         SimpleTextInputDialog(
-            title = "🎯 Dashboard Name Badlein",
+            title = "🎯 Change Dashboard Name",
             label = "Dashboard Heading",
             initialValue = data.examTitle,
             confirmLabel = "Next",
@@ -804,8 +804,8 @@ fun AccountScreen(
                 val clean = newTitle.trim()
                 if (clean.isNotBlank()) {
                     pendingConfirm = AccountConfirmRequest(
-                        title = "🎯 Dashboard Name Save Karein?",
-                        message = "Dashboard heading ko \"$clean\" par update karein?"
+                        title = "🎯 Save Dashboard Name?",
+                        message = "Update dashboard heading to \"$clean\"?"
                     ) { onEditExamTitle(clean) }
                 }
             },
@@ -839,9 +839,9 @@ fun AccountScreen(
                     )
                     Text(
                         text = when (passTarget) {
-                            "admin_login" -> "Admin Login (${AuthCredentials.EMAIL_RAHUL}) ka Master Password badlein"
-                            "user_login" -> "User Login (${AuthCredentials.EMAIL_AKSHANSHI}) ka Master Password badlein"
-                            else -> "App Lock, Chat Lock aur Note Lock teeno ka universal Master Password badlein"
+                            "admin_login" -> "Update the Master Password for Admin Login (${AuthCredentials.EMAIL_RAHUL})"
+                            "user_login" -> "Update the Master Password for User Login (${AuthCredentials.EMAIL_AKSHANSHI})"
+                            else -> "Update the universal Master Password for App Lock, Chat Lock, and Note Lock"
                         },
                         fontSize = 11.sp,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
@@ -892,7 +892,7 @@ fun AccountScreen(
                         onValueChange = { newPassInput = it },
                         label = {
                             Text(
-                                text = if (passTarget == "master_lock") "Naya Lock Master Password" else "Naya Login Master Password",
+                                text = if (passTarget == "master_lock") "New Lock Master Password" else "New Login Master Password",
                                 fontSize = 12.sp
                             )
                         },
@@ -917,18 +917,18 @@ fun AccountScreen(
                                 val clean = newPassInput.trim()
                                 showAdminPassDialog = false
                                 if (clean.length < 4) {
-                                    onShowMessage("⚠️ Valid password dalein")
+                                    onShowMessage("⚠️ Enter a valid password")
                                 } else if (passTarget == "master_lock") {
                                     pendingConfirm = AccountConfirmRequest(
-                                        title = "🔐 Lock Master Password Badlein?",
-                                        message = "App Lock, Chat Lock aur Note Lock ke liye naya Master Password save karein?"
+                                        title = "🔐 Change Lock Master Password?",
+                                        message = "Save the new Master Password for App Lock, Chat Lock, and Note Lock?"
                                     ) { onUpdateMasterLockPassword(clean) }
                                 } else {
                                     val targetAcc = if (passTarget == "admin_login") AuthCredentials.USER_RAHUL else AuthCredentials.USER_AKSHANSHI
                                     val roleLabel = if (passTarget == "admin_login") "Admin" else "User"
                                     pendingConfirm = AccountConfirmRequest(
-                                        title = "🔑 Password Update Karein?",
-                                        message = "$roleLabel ke liye naya Master Login Password save karein?"
+                                        title = "🔑 Update Password?",
+                                        message = "Save the new Master Login Password for $roleLabel?"
                                     ) { onUpdateAdminMasterPassword(targetAcc, clean) }
                                 }
                             },
@@ -965,7 +965,7 @@ fun AccountScreen(
                             Column(modifier = Modifier.weight(1f)) {
                                 Text("Unified Cloud Sync", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                                 Text(
-                                    text = "Google + Master dono par same live data",
+                                    text = "Both Google + Master share the same live data",
                                     fontWeight = FontWeight.ExtraBold,
                                     fontSize = 12.sp,
                                     color = MaterialTheme.colorScheme.onPrimaryContainer
@@ -989,8 +989,8 @@ fun AccountScreen(
                         Button(
                             onClick = {
                                 pendingConfirm = AccountConfirmRequest(
-                                    title = "⬆️ Cloud Save Karein?",
-                                    message = "Apna latest local study data Cloud par save karein?"
+                                    title = "⬆️ Upload to Cloud?",
+                                    message = "Save your latest local study data to the cloud?"
                                 ) { onManualCloudPush() }
                             },
                             modifier = Modifier.weight(1f).height(48.dp)
@@ -1000,8 +1000,8 @@ fun AccountScreen(
                         OutlinedButton(
                             onClick = {
                                 pendingConfirm = AccountConfirmRequest(
-                                    title = "⬇️ Cloud Load Karein?",
-                                    message = "Cloud se latest study data load karein?"
+                                    title = "⬇️ Download from Cloud?",
+                                    message = "Load the latest study data from the cloud?"
                                 ) { onManualCloudPull() }
                             },
                             modifier = Modifier.weight(1f).height(48.dp)
@@ -1010,12 +1010,12 @@ fun AccountScreen(
                         }
                     }
                     OutlinedButton(onClick = { showRulesDialog = true }, modifier = Modifier.fillMaxWidth().height(48.dp)) {
-                        Text("⚙️ Database Rules Dekhein", fontSize = 12.sp)
+                        Text("⚙️ View Database Rules", fontSize = 12.sp)
                     }
                 }
             },
             confirmButton = {
-                Button(onClick = { showFirebaseDialog = false }) { Text("Band Karein") }
+                Button(onClick = { showFirebaseDialog = false }) { Text("Close") }
             }
         )
     }
@@ -1054,7 +1054,7 @@ fun AccountScreen(
                 }
             },
             confirmButton = {
-                Button(onClick = { showRulesDialog = false }) { Text("Samajh Gaya") }
+                Button(onClick = { showRulesDialog = false }) { Text("Got It") }
             }
         )
     }
@@ -1062,8 +1062,8 @@ fun AccountScreen(
     if (showLogoutConfirm) {
         ConfirmActionDialog(
             title = "🚪 Confirm Logout",
-            message = "Kya aap is device se account logout karna chahte hain? Doosre logged-in devices par iska koi asar nahi padega.",
-            confirmLabel = "Haan, Logout Karein",
+            message = "Are you sure you want to log out from this device? Other logged-in devices will not be affected.",
+            confirmLabel = "Yes, Log Out",
             isDestructive = true,
             onConfirm = {
                 showLogoutConfirm = false

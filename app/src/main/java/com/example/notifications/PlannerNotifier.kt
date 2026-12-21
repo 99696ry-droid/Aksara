@@ -330,6 +330,17 @@ class PlannerNotifier(private val context: Context) {
         notification.flags = notification.flags or Notification.FLAG_INSISTENT
 
         runCatching {
+            val pm = context.getSystemService(Context.POWER_SERVICE) as? PowerManager
+            if (pm != null && !pm.isInteractive) {
+                @Suppress("DEPRECATION")
+                val wl = pm.newWakeLock(
+                    PowerManager.FULL_WAKE_LOCK or PowerManager.ACQUIRE_CAUSES_WAKEUP or PowerManager.ON_AFTER_RELEASE,
+                    "aksara:incoming_call_wake"
+                )
+                wl.acquire(5_000L)
+            }
+        }
+        runCatching {
             NotificationManagerCompat.from(context).notify(NOTIF_ID_CALL, notification)
         }
     }
@@ -362,7 +373,7 @@ class PlannerNotifier(private val context: Context) {
         if (!hasNotificationPermission()) return false
         ensureChannels()
         val msgSound = RingtoneManager.getDefaultUri(RingtoneManager.TYPE_NOTIFICATION)
-        val countLabel = if (unreadCount > 1) "$unreadCount naye messages" else "Naya message aaya hai"
+        val countLabel = if (unreadCount > 1) "$unreadCount new messages" else "New message received"
         val publicVersion = NotificationCompat.Builder(context, CHANNEL_CHAT)
             .setSmallIcon(R.drawable.ic_stat_aksara)
             .setContentTitle("AKSARA")
@@ -423,7 +434,7 @@ class PlannerNotifier(private val context: Context) {
             stopIntent,
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
-        val bodyText = "Samay ho gaya ($timeLabel) — apna routine poora karke Notes me Done mark karein!"
+        val bodyText = "It's time ($timeLabel) — complete your routine and mark Done in Notes!"
         val notification = NotificationCompat.Builder(context, CHANNEL_REMINDERS)
             .setSmallIcon(R.drawable.ic_stat_aksara)
             .setContentTitle("⏰ AKSARA Routine: $title")

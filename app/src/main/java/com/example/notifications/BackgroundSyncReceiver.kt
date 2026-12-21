@@ -146,7 +146,7 @@ class BackgroundSyncReceiver : BroadcastReceiver() {
             if (fresh.isNotEmpty()) {
                 val posted = notifier.showChatMessageNotification(
                     sender = "AKSARA",
-                    preview = "Naya message aaya hai",
+                    preview = "New message received",
                     unreadCount = unseenIncoming.size,
                     isPrivateLockActive = true
                 )
@@ -164,6 +164,9 @@ class BackgroundSyncReceiver : BroadcastReceiver() {
             remoteCall.status == CallSignalStatus.RINGING &&
             (now - remoteCall.createdAt) in -300_000L..90_000L
         ) {
+            if (remoteCall.deliveredAt <= 0L) {
+                runCatching { rtdb.markCallDelivered(remoteCall.callId, now) }
+            }
             val notifiedCallIds = storage.loadNotifiedCallIds()
             if (remoteCall.callId !in notifiedCallIds) {
                 notifier.showIncomingCallNotification(remoteCall)

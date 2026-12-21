@@ -225,8 +225,8 @@ fun DashboardScreen(
                             border = BorderStroke(1.dp, pillBorder as Color),
                             modifier = Modifier.clickable {
                                 pendingConfirm = DashboardConfirmRequest(
-                                    title = "☁️ Cloud Data Load?",
-                                    message = "Cloud se latest study data load karein?"
+                                    title = "☁️ Load Cloud Data?",
+                                    message = "Load the latest study data from the cloud?"
                                 ) { onManualCloudPull() }
                             }
                         ) {
@@ -245,9 +245,9 @@ fun DashboardScreen(
                             modifier = Modifier
                                 .clickable {
                                     pendingConfirm = DashboardConfirmRequest(
-                                        title = "🔒 App Lock Karein?",
-                                        message = "Kya aap abhi App ko lock karna chahte hain?",
-                                        confirmLabel = "Haan, Lock Karein"
+                                        title = "🔒 Lock App Now?",
+                                        message = "Do you want to lock the app right now?",
+                                        confirmLabel = "Yes, Lock"
                                     ) { onLockApp() }
                                 }
                                 .testTag("dashboard_lock_button")
@@ -359,7 +359,7 @@ fun DashboardScreen(
                                     verticalArrangement = Arrangement.SpaceBetween
                                 ) {
                                     Text(
-                                        text = activeTimerLabel?.let { "⏱️ $it" } ?: "⏱️ Bina Subject",
+                                        text = activeTimerLabel?.let { "⏱️ $it" } ?: "⏱️ No Subject",
                                         fontSize = 10.sp,
                                         fontWeight = FontWeight.Bold,
                                         color = if (activeTimerLabel != null) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
@@ -379,7 +379,7 @@ fun DashboardScreen(
                                         modifier = Modifier.testTag("timer_display")
                                     )
                                     Text(
-                                        text = if (isRunning) "● Live Running" else "💾 Save -> Aaj Padha",
+                                        text = if (isRunning) "● Live Running" else "💾 Save -> Today's Study",
                                         fontSize = 9.5.sp,
                                         fontWeight = FontWeight.SemiBold,
                                         color = if (isRunning) StatusSuccess else MaterialTheme.colorScheme.onSurfaceVariant,
@@ -415,7 +415,7 @@ fun DashboardScreen(
                                         verticalAlignment = Alignment.CenterVertically
                                     ) {
                                         Text(
-                                            text = "📊 Aaj Padha",
+                                            text = "📊 Today's Study",
                                             fontSize = 10.sp,
                                             fontWeight = FontWeight.Bold,
                                             color = MaterialTheme.colorScheme.onSurfaceVariant
@@ -456,7 +456,7 @@ fun DashboardScreen(
                                         text = if (targetAchieved) {
                                             "🏆 Target Achieved!"
                                         } else {
-                                            "⏳ Bacha: ${PlannerFormatting.formatHMS(remainingScheduleSec)}"
+                                            "⏳ Left: ${PlannerFormatting.formatHMS(remainingScheduleSec)}"
                                         },
                                         fontSize = 10.sp,
                                         fontWeight = FontWeight.Bold,
@@ -475,7 +475,7 @@ fun DashboardScreen(
                             ) {
                                 Text(
                                     text = activeTimerLabel?.let { "🔆 $it • Live Running" }
-                                        ?: "🔆 Bina Subject • Live Running",
+                                        ?: "🔆 No Subject • Live Running",
                                     color = MaterialTheme.colorScheme.onSecondaryContainer,
                                     fontSize = 9.5.sp,
                                     fontWeight = FontWeight.Bold,
@@ -505,17 +505,17 @@ fun DashboardScreen(
                                 modifier = Modifier
                                     .clickable {
                                         if (isRunning) {
-                                            onShowMessage("⏸️ Timer chal raha hai — badalne ke liye pehle Pause ya Save karein")
+                                            onShowMessage("⏸️ Timer is running — Pause or Save before switching")
                                         } else if (isBlankMode) {
-                                            onShowMessage("⏱️ Bina Subject mode selected hai — chalane ke liye ▶ Start dabayein")
+                                            onShowMessage("⏱️ No Subject mode is selected — press ▶ Start to begin")
                                         } else {
                                             val switchMsg = if (state.timerDisplaySeconds > 0L && activeTimerSub != null) {
-                                                "\"${activeTimerSub.name}\" ka ${PlannerFormatting.formatHMS(state.timerDisplaySeconds)} save karke Bina Subject timer select karein? (Ye kisi subject me add nahi hoga)"
+                                                "Save ${PlannerFormatting.formatHMS(state.timerDisplaySeconds)} for \"${activeTimerSub.name}\" and switch to No Subject timer? (It won't be added to any subject)"
                                             } else {
-                                                "Bina Subject ke stopwatch chalane ke liye select karein? Ye sirf Aaj Padha me judega, kisi subject me add nahi hoga."
+                                                "Select stopwatch without a subject? Time will only count toward Today's Study."
                                             }
                                             pendingConfirm = DashboardConfirmRequest(
-                                                title = "⏱️ Bina Subject Select Karein?",
+                                                title = "⏱️ Select No Subject Timer?",
                                                 message = switchMsg
                                             ) { onSelectBlankTimer() }
                                         }
@@ -523,7 +523,7 @@ fun DashboardScreen(
                                     .testTag("timer_mode_blank_chip")
                             ) {
                                 Text(
-                                    text = "⏱️ Bina Subject",
+                                    text = "⏱️ No Subject",
                                     fontSize = 10.sp,
                                     fontWeight = FontWeight.Bold,
                                     color = if (isBlankMode) Color.White else MaterialTheme.colorScheme.onSurface,
@@ -545,18 +545,18 @@ fun DashboardScreen(
                                             val cNum = sub.currentClassIdx + 1
                                             val uName = SubjectItem.shortUnitSingularFor(sub.kind)
                                             if (isRunning) {
-                                                onShowMessage("⏸️ Timer chal raha hai — badalne ke liye pehle Pause ya Save karein")
+                                                onShowMessage("⏸️ Timer is running — Pause or Save before switching")
                                             } else if (isSubSelected) {
-                                                onShowMessage("⏱️ \"${sub.name}\" selected hai — chalane ke liye ▶ Start dabayein")
+                                                onShowMessage("⏱️ \"${sub.name}\" is already selected — press ▶ Start to begin")
                                             } else {
                                                 val switchMsg = if (state.timerDisplaySeconds > 0L) {
-                                                    val prevLabel = activeTimerSub?.name ?: "Bina Subject"
-                                                    "\"$prevLabel\" ka ${PlannerFormatting.formatHMS(state.timerDisplaySeconds)} save karke \"${sub.name}\" ($uName #$cNum) ko timer par select karein?"
+                                                    val prevLabel = activeTimerSub?.name ?: "No Subject"
+                                                    "Save ${PlannerFormatting.formatHMS(state.timerDisplaySeconds)} for \"$prevLabel\" and select \"${sub.name}\" ($uName #$cNum) on the timer?"
                                                 } else {
-                                                    "\"${sub.name}\" ($uName #$cNum) ko timer par select karein? (▶ Start dabane par hi chalega)"
+                                                    "Select \"${sub.name}\" ($uName #$cNum) on the timer? (Starts only when you press ▶ Start)"
                                                 }
                                                 pendingConfirm = DashboardConfirmRequest(
-                                                    title = "⏱️ Subject Select Karein?",
+                                                    title = "⏱️ Select Subject?",
                                                     message = switchMsg
                                                 ) { onSelectSubjectTimer(sub.id) }
                                             }
@@ -628,15 +628,15 @@ fun DashboardScreen(
                                         val targetSub = activeTimerSub
                                         if (targetSub == null) {
                                             pendingConfirm = DashboardConfirmRequest(
-                                                title = "▶ Bina Subject Timer Start?",
-                                                message = "Bina kisi subject ke general stopwatch start karein? Time sirf Aaj Padha me judega, kisi subject me add nahi hoga."
+                                                title = "▶ Start No Subject Timer?",
+                                                message = "Start a general stopwatch without a subject? Time will only count toward Today's Study."
                                             ) { onStartTimer() }
                                         } else {
                                             val cNum = targetSub.currentClassIdx + 1
                                             val uName = SubjectItem.shortUnitSingularFor(targetSub.kind)
                                             pendingConfirm = DashboardConfirmRequest(
-                                                title = "▶ Subject Timer Confirm Karein?",
-                                                message = "\"${targetSub.name}\" ($uName #$cNum) ke liye timer start karein?"
+                                                title = "▶ Confirm Subject Timer?",
+                                                message = "Start the timer for \"${targetSub.name}\" ($uName #$cNum)?"
                                             ) { onStartTimer() }
                                         }
                                     },
@@ -655,8 +655,8 @@ fun DashboardScreen(
                                 Button(
                                     onClick = {
                                         pendingConfirm = DashboardConfirmRequest(
-                                            title = "⏸ Timer Pause Karein?",
-                                            message = "Kya aap chalta hua timer pause karna chahte hain?"
+                                            title = "⏸ Pause Timer?",
+                                            message = "Do you want to pause the running timer?"
                                         ) { onPauseTimer() }
                                     },
                                     colors = ButtonDefaults.buttonColors(containerColor = StatusWarning),
@@ -674,7 +674,7 @@ fun DashboardScreen(
                             Button(
                                 onClick = {
                                     if (state.timerDisplaySeconds <= 0L) {
-                                        onShowMessage("⚠️ Pehle timer chalayein")
+                                        onShowMessage("⚠️ Start the timer first")
                                     } else {
                                         showSaveTimeConfirm = true
                                     }
@@ -693,7 +693,7 @@ fun DashboardScreen(
                             OutlinedButton(
                                 onClick = {
                                     if (isRunning) {
-                                        onShowMessage("⏸️ Timer chal raha hai — reset ke liye pehle Pause karein")
+                                        onShowMessage("⏸️ Timer is running — Pause before resetting")
                                     } else {
                                         showResetConfirm = true
                                     }
@@ -775,17 +775,17 @@ fun DashboardScreen(
                                                 val stepLabels = SubjectItem.stepFullLabelsFor(sub?.kind ?: SubjectItem.KIND_SUBJECT)
                                                 val willBeDone = !task.done
                                                 if (willBeDone && autoStep.stepIdx > 0 && !steps.getOrElse(autoStep.stepIdx - 1) { false }) {
-                                                    onShowMessage("⚠️ Pehle ${stepLabels[autoStep.stepIdx - 1]} complete karein!")
+                                                    onShowMessage("⚠️ Complete ${stepLabels[autoStep.stepIdx - 1]} first!")
                                                 } else {
                                                     val willCompleteTestUnit = willBeDone && autoStep.stepIdx == 2 && sub != null &&
                                                         (sub.kind == SubjectItem.KIND_TESTBOOK || sub.kind == SubjectItem.KIND_PRACTICE)
                                                     val msg = when {
-                                                        !willBeDone -> "\"${task.title}\" ko wapas Pending mark karein?"
-                                                        autoStep.stepIdx == 2 -> "\"${task.title}\" complete karein? Aaj ✓ mark rahega, teeno steps poore hone par agla unit add hoga aur kal task list update hogi."
-                                                        else -> "\"${task.title}\" complete karein? Aaj ✓ mark rahega aur kal list se update hoga."
+                                                        !willBeDone -> "Mark \"${task.title}\" back as Pending?"
+                                                        autoStep.stepIdx == 2 -> "Complete \"${task.title}\"? It stays marked ✓ today, adds the next unit when all three steps are done, and refreshes tomorrow."
+                                                        else -> "Complete \"${task.title}\"? It stays marked ✓ today and updates tomorrow."
                                                     }
                                                     pendingConfirm = DashboardConfirmRequest(
-                                                        title = if (willBeDone) "✅ Step Complete Karein?" else "⚠️ Step Pending Karein?",
+                                                        title = if (willBeDone) "✅ Complete Step?" else "⚠️ Mark Step Pending?",
                                                         message = msg
                                                     ) {
                                                         onToggleDailyTask(task.id)
@@ -797,8 +797,8 @@ fun DashboardScreen(
                                             } else {
                                                 val willBeDone = !task.done
                                                 pendingConfirm = DashboardConfirmRequest(
-                                                    title = if (willBeDone) "☑️ Task Complete Karein?" else "⚠️ Task Pending Karein?",
-                                                    message = "\"${task.title}\" ko Complete mark karein? Active subject sync hokar agla unit auto-add ho jayega."
+                                                    title = if (willBeDone) "☑️ Complete Task?" else "⚠️ Mark Task Pending?",
+                                                    message = "Mark \"${task.title}\" as Complete? The active subject will sync and queue the next unit automatically."
                                                 ) { onToggleDailyTask(task.id) }
                                             }
                                         }
@@ -871,18 +871,18 @@ fun DashboardScreen(
                             val cNum = sub.currentClassIdx + 1
                             val uName = SubjectItem.shortUnitSingularFor(sub.kind)
                             if (data.timerSession.running) {
-                                onShowMessage("⏸️ Timer chal raha hai — badalne ke liye pehle Pause ya Save karein")
+                                onShowMessage("⏸️ Timer is running — Pause or Save before switching")
                             } else if (sub.id == state.activeTimerSubId) {
-                                onShowMessage("⏱️ \"${sub.name}\" pehle se selected hai — chalane ke liye ▶ Start dabayein")
+                                onShowMessage("⏱️ \"${sub.name}\" is already selected — press ▶ Start to begin")
                             } else {
                                 val switchMsg = if (state.timerDisplaySeconds > 0L) {
-                                    val prevLabel = activeTimerSub?.name ?: "Bina Subject"
-                                    "\"$prevLabel\" ka ${PlannerFormatting.formatHMS(state.timerDisplaySeconds)} save karke \"${sub.name}\" ($uName #$cNum) ko timer par select karein? (▶ Start dabane par hi chalega)"
+                                    val prevLabel = activeTimerSub?.name ?: "No Subject"
+                                    "Save ${PlannerFormatting.formatHMS(state.timerDisplaySeconds)} for \"$prevLabel\" and select \"${sub.name}\" ($uName #$cNum) on the timer?"
                                 } else {
-                                    "\"${sub.name}\" ($uName #$cNum) ko timer par select karein? (▶ Start dabane par hi chalega)"
+                                    "Select \"${sub.name}\" ($uName #$cNum) on the timer? (Starts only when you press ▶ Start)"
                                 }
                                 pendingConfirm = DashboardConfirmRequest(
-                                    title = "⏱️ Subject Select Karein?",
+                                    title = "⏱️ Select Subject?",
                                     message = switchMsg
                                 ) { onSelectSubjectTimer(sub.id) }
                             }
@@ -898,14 +898,14 @@ fun DashboardScreen(
                             val stepLabels = SubjectItem.stepFullLabelsFor(sub.kind)
                             val unitLabel = SubjectItem.shortUnitSingularFor(sub.kind)
                             if (!steps.getOrElse(stepIdx) { false } && stepIdx > 0 && !steps.getOrElse(stepIdx - 1) { false }) {
-                                onShowMessage("⚠️ Pehle ${stepLabels[stepIdx - 1]} complete karein!")
+                                onShowMessage("⚠️ Complete ${stepLabels[stepIdx - 1]} first!")
                             } else {
                                 val willBeDone = !steps.getOrElse(stepIdx) { false }
                                 val willCompleteTestUnit = willBeDone && stepIdx == 2 &&
                                     (sub.kind == SubjectItem.KIND_TESTBOOK || sub.kind == SubjectItem.KIND_PRACTICE)
                                 pendingConfirm = DashboardConfirmRequest(
                                     title = if (willBeDone) "✅ Confirm Complete" else "⚠️ Confirm Undo",
-                                    message = "${sub.name} ($unitLabel #${cIdx + 1}) ka ${stepLabels[stepIdx]} ${if (willBeDone) "Complete" else "Pending"} mark karein?"
+                                    message = "Mark ${stepLabels[stepIdx]} of ${sub.name} ($unitLabel #${cIdx + 1}) as ${if (willBeDone) "Complete" else "Pending"}?"
                                 ) {
                                     onToggleClassStep(sub.id, stepIdx)
                                     if (willCompleteTestUnit) {
@@ -918,8 +918,8 @@ fun DashboardScreen(
                             val unitLabel = SubjectItem.shortUnitSingularFor(sub.kind)
                             if (cIdx != sub.currentClassIdx) {
                                 pendingConfirm = DashboardConfirmRequest(
-                                    title = "📘 $unitLabel #${cIdx + 1} Active Karein?",
-                                    message = "${sub.name} mein $unitLabel #${cIdx + 1} select karein?"
+                                    title = "📘 Activate $unitLabel #${cIdx + 1}?",
+                                    message = "Select $unitLabel #${cIdx + 1} in ${sub.name}?"
                                 ) { onSelectClassNumber(sub.id, cIdx) }
                             }
                         }
@@ -958,8 +958,8 @@ fun DashboardScreen(
                             val pickedIso = fmt.format(Date(pickedMs))
                             if (pickedIso != state.selectedDate) {
                                 pendingConfirm = DashboardConfirmRequest(
-                                    title = "📅 Date Select Karein?",
-                                    message = "Active date ko $pickedIso par set karein?"
+                                    title = "📅 Select Date?",
+                                    message = "Set the active date to $pickedIso?"
                                 ) { onPickDate(pickedIso) }
                             }
                         }
@@ -987,19 +987,19 @@ fun DashboardScreen(
         }
         SimpleTextInputDialog(
             title = "🎯 Daily Study Schedule Target",
-            label = "Roz Kitne Ghante Padhna Hai (0.5 - 24)",
+            label = "Daily Study Hours Goal (0.5 - 24)",
             initialValue = currentHrsText,
             keyboardType = KeyboardType.Decimal,
             onConfirm = { raw ->
                 showTargetDialog = false
                 val hrs = raw.trim().toDoubleOrNull()
                 if (hrs == null || hrs < 0.5 || hrs > 24.0) {
-                    onShowMessage("⚠️ 0.5 se 24 ke beech sahi ghante likhein")
+                    onShowMessage("⚠️ Enter valid hours between 0.5 and 24")
                 } else {
                     val fmt = if (hrs % 1.0 == 0.0) "${hrs.toInt()}" else "$hrs"
                     pendingConfirm = DashboardConfirmRequest(
-                        title = "🎯 Daily Target Save Karein?",
-                        message = "Daily study schedule target $fmt Hours set karein?"
+                        title = "🎯 Save Daily Target?",
+                        message = "Set daily study schedule target to $fmt Hours?"
                     ) { onUpdateTargetHours(hrs) }
                 }
             },
@@ -1010,7 +1010,7 @@ fun DashboardScreen(
     if (showResetConfirm) {
         ConfirmActionDialog(
             title = "⚠️ Confirm Timer Reset",
-            message = "Kya aap waqai timer ko 00:00:00 par reset karna chahte hain?",
+            message = "Are you sure you want to reset the timer to 00:00:00?",
             confirmLabel = "Confirm Reset",
             isDestructive = true,
             onConfirm = {
@@ -1023,11 +1023,11 @@ fun DashboardScreen(
 
     if (showSaveTimeConfirm) {
         val formatted = PlannerFormatting.formatHMS(state.timerDisplaySeconds)
-        val bucketLabel = activeTimerSub?.name ?: "Bina Subject (General Study)"
+        val bucketLabel = activeTimerSub?.name ?: "No Subject (General Study)"
         val targetHint = if (activeTimerSub != null) {
-            "${state.selectedDate} ke liye $bucketLabel mein $formatted save karein? Yeh Aaj Padha total mein jud jayega aur stopwatch 00:00:00 par reset hoga."
+            "Save $formatted to $bucketLabel for ${state.selectedDate}? This will be added to Today's Study and reset the stopwatch to 00:00:00."
         } else {
-            "${state.selectedDate} ke liye $bucketLabel mein $formatted save karein? Yeh sirf Aaj Padha total mein judega (kisi subject mein nahi)."
+            "Save $formatted to $bucketLabel for ${state.selectedDate}? This counts only toward Today's Study (not tied to a subject)."
         }
         ConfirmActionDialog(
             title = "💾 Confirm Save Study Time",
@@ -1047,8 +1047,8 @@ fun DashboardScreen(
             onSave = { name, prio, total, kind ->
                 editingSubject = null
                 pendingConfirm = DashboardConfirmRequest(
-                    title = "✏️ Item Save Karein?",
-                    message = "\"$name\" ($prio, $total ${SubjectItem.unitLabelFor(kind)}) update karein?"
+                    title = "✏️ Save Item?",
+                    message = "Update \"$name\" ($prio, $total ${SubjectItem.unitLabelFor(kind)})?"
                 ) { onEditSubject(sub.id, name, prio, total, kind) }
             },
             onReset = {
@@ -1074,8 +1074,8 @@ fun DashboardScreen(
                 val att = (correct + wrong).coerceAtLeast(1)
                 val acc = ((correct * 100.0) / att).toInt().coerceIn(0, 100)
                 pendingConfirm = DashboardConfirmRequest(
-                    title = "📝 Score Record Save Karein?",
-                    message = "${sub.name} (Test #$unitNum):\n🏆 Number: $mStr/$tStr | 🎯 Accuracy: $acc%\n✅ Sahi: $correct | ❌ Galat: $wrong | ⏭️ Chhode: $skipped"
+                    title = "📝 Save Score Record?",
+                    message = "${sub.name} (Test #$unitNum):\n🏆 Score: $mStr/$tStr | 🎯 Accuracy: $acc%\n✅ Correct: $correct | ❌ Wrong: $wrong | ⏭️ Skipped: $skipped"
                 ) { onLogTestRecord(sub.id, correct, wrong, skipped, unitNum, marksScored, totalMarks) }
             },
             onDismiss = { scoreDialogTarget = null }
@@ -1277,10 +1277,10 @@ private fun ActiveSubjectCard(
                     else -> StatusDanger
                 }
                 val accRating = when {
-                    accPct >= 85 -> "🌟 Bahut Badhiya"
-                    accPct >= 70 -> "✅ Achhi Accuracy"
-                    accPct >= 50 -> "📈 Sudhar Jari"
-                    else -> "⚠️ Focus Karein"
+                    accPct >= 85 -> "🌟 Excellent"
+                    accPct >= 70 -> "✅ Good Accuracy"
+                    accPct >= 50 -> "📈 Keep Improving"
+                    else -> "⚠️ Needs Focus"
                 }
                 Surface(
                     color = MaterialTheme.colorScheme.surface,
@@ -1300,7 +1300,7 @@ private fun ActiveSubjectCard(
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             Text(
-                                text = "🏆 Number: $mScored/$mTotal${if (latest.unitNumber > 0) " (Test #${latest.unitNumber})" else ""}",
+                                text = "🏆 Score: $mScored/$mTotal${if (latest.unitNumber > 0) " (Test #${latest.unitNumber})" else ""}",
                                 fontSize = 11.sp,
                                 fontWeight = FontWeight.ExtraBold,
                                 color = MaterialTheme.colorScheme.onPrimaryContainer
@@ -1338,7 +1338,7 @@ private fun ActiveSubjectCard(
                                 modifier = Modifier.weight(1f)
                             ) {
                                 Text(
-                                    "✅ Sahi: $sumCorrect",
+                                    "✅ Correct: $sumCorrect",
                                     fontSize = 10.sp,
                                     fontWeight = FontWeight.Bold,
                                     color = MaterialTheme.colorScheme.onSecondaryContainer,
@@ -1352,7 +1352,7 @@ private fun ActiveSubjectCard(
                                 modifier = Modifier.weight(1f)
                             ) {
                                 Text(
-                                    "❌ Galat: $sumWrong",
+                                    "❌ Wrong: $sumWrong",
                                     fontSize = 10.sp,
                                     fontWeight = FontWeight.Bold,
                                     color = MaterialTheme.colorScheme.onErrorContainer,
@@ -1366,7 +1366,7 @@ private fun ActiveSubjectCard(
                                 modifier = Modifier.weight(1f)
                             ) {
                                 Text(
-                                    "⏭️ Chhode: $sumSkipped",
+                                    "⏭️ Skipped: $sumSkipped",
                                     fontSize = 10.sp,
                                     fontWeight = FontWeight.Bold,
                                     color = MaterialTheme.colorScheme.onTertiaryContainer,

@@ -65,8 +65,8 @@ class VoiceRecorderController {
     }
 
     fun stopAndBuildAttachment(): Result<ChatAttachment> = runCatching {
-        val mr = recorder ?: error("Recorder active nahi hai")
-        val file = outputFile ?: error("Voice file nahi mili")
+        val mr = recorder ?: error("Recorder is not active")
+        val file = outputFile ?: error("Voice file not found")
         val durationSec = ((System.currentTimeMillis() - startedAtMs) / 1000L).coerceAtLeast(1L)
         recorder = null
         outputFile = null
@@ -77,12 +77,12 @@ class VoiceRecorderController {
 
         if (!file.exists() || file.length() <= 0L) {
             runCatching { file.delete() }
-            error("Voice record nahi ho saki")
+            error("Could not record voice")
         }
         val bytes = file.readBytes()
         runCatching { file.delete() }
         if (bytes.size > 4 * 1024 * 1024) {
-            error("Voice message 4MB se chhota rakhein")
+            error("Keep voice messages under 4 MB")
         }
         val b64 = Base64.encodeToString(bytes, Base64.NO_WRAP)
         ChatAttachment(

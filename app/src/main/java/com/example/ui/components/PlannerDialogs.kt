@@ -245,9 +245,9 @@ fun SubjectEditorDialog(
 
     if (showResetConfirm && onReset != null) {
         ConfirmActionDialog(
-            title = "↺ Reset Karein?",
-            message = "${existing?.name ?: "Is item"} ki saari completed progress, revisions aur saved study time 0 par reset ho jayegi.",
-            confirmLabel = "Haan, Reset Karein",
+            title = "↺ Reset Item?",
+            message = "All completed progress, revisions, and saved study time for ${existing?.name ?: "this item"} will be reset to 0.",
+            confirmLabel = "Yes, Reset",
             isDestructive = true,
             onConfirm = {
                 showResetConfirm = false
@@ -261,8 +261,8 @@ fun SubjectEditorDialog(
     if (showDeleteConfirm && onDelete != null) {
         ConfirmActionDialog(
             title = "⚠️ Confirm Delete",
-            message = "Kya aap waqai ${existing?.name ?: "is item"} ko delete karna chahte hain?",
-            confirmLabel = "Haan, Delete Karein",
+            message = "Are you sure you want to delete ${existing?.name ?: "this item"}?",
+            confirmLabel = "Yes, Delete",
             isDestructive = true,
             onConfirm = {
                 showDeleteConfirm = false
@@ -279,7 +279,7 @@ fun SubjectEditorDialog(
         onDismissRequest = onDismiss,
         title = {
             Text(
-                if (existing == null) "➕ Naya Planner Item Add Karein" else "✏️ Edit: ${existing.name}",
+                if (existing == null) "➕ Add Planner Item" else "✏️ Edit: ${existing.name}",
                 fontWeight = FontWeight.Bold,
                 color = MaterialTheme.colorScheme.onPrimaryContainer
             )
@@ -319,7 +319,7 @@ fun SubjectEditorDialog(
                 OutlinedTextField(
                     value = name,
                     onValueChange = { name = it },
-                    label = { Text("Naam") },
+                    label = { Text("Name") },
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth().testTag("subject_name_input")
                 )
@@ -427,7 +427,7 @@ fun TestScoreRecordDialog(
                     OutlinedTextField(
                         value = correctText,
                         onValueChange = { correctText = it.filter { ch -> ch.isDigit() }.take(4) },
-                        label = { Text("✅ Sahi") },
+                        label = { Text("✅ Correct") },
                         singleLine = true,
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                         modifier = Modifier.weight(1f).testTag("test_score_correct_input")
@@ -435,7 +435,7 @@ fun TestScoreRecordDialog(
                     OutlinedTextField(
                         value = wrongText,
                         onValueChange = { wrongText = it.filter { ch -> ch.isDigit() }.take(4) },
-                        label = { Text("❌ Galat") },
+                        label = { Text("❌ Wrong") },
                         singleLine = true,
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                         modifier = Modifier.weight(1f).testTag("test_score_wrong_input")
@@ -443,7 +443,7 @@ fun TestScoreRecordDialog(
                     OutlinedTextField(
                         value = skippedText,
                         onValueChange = { skippedText = it.filter { ch -> ch.isDigit() }.take(4) },
-                        label = { Text("⏭️ Chhode") },
+                        label = { Text("⏭️ Skipped") },
                         singleLine = true,
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                         modifier = Modifier.weight(1f).testTag("test_score_skipped_input")
@@ -455,7 +455,7 @@ fun TestScoreRecordDialog(
                         onValueChange = { raw ->
                             marksText = raw.filter { it.isDigit() || it == '.' || it == '-' }.take(7)
                         },
-                        label = { Text("🏆 Number Aaye") },
+                        label = { Text("🏆 Marks Scored") },
                         singleLine = true,
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                         modifier = Modifier.weight(1f).testTag("test_score_marks_input")
@@ -617,7 +617,7 @@ fun SecurityLockDialog(
                 if (showError) {
                     Spacer(Modifier.height(6.dp))
                     Text(
-                        "Galat password! Sahi password dalein.",
+                        "Incorrect password! Please enter the right password.",
                         color = MaterialTheme.colorScheme.error,
                         fontSize = 12.sp,
                         fontWeight = FontWeight.Bold
@@ -633,7 +633,7 @@ fun SecurityLockDialog(
                             onClick = onCancel,
                             modifier = Modifier.heightIn(min = 48.dp)
                         ) {
-                            Text("Wapas")
+                            Text("Back")
                         }
                     }
                     Button(
@@ -676,7 +676,7 @@ fun DateDetailDialog(
         },
         confirmButton = {
             Button(onClick = onDismiss) {
-                Text("Band Karein")
+                Text("Close")
             }
         }
     )
@@ -778,7 +778,7 @@ fun DateDetailContent(
                                     modifier = Modifier.weight(1f)
                                 ) {
                                     Text(
-                                        text = "✅ Sahi: ${rec.correctCount}",
+                                        text = "✅ Correct: ${rec.correctCount}",
                                         color = MaterialTheme.colorScheme.onSecondaryContainer,
                                         fontSize = 10.sp,
                                         fontWeight = FontWeight.Bold,
@@ -792,7 +792,7 @@ fun DateDetailContent(
                                     modifier = Modifier.weight(1f)
                                 ) {
                                     Text(
-                                        text = "❌ Galat: ${rec.wrongCount}",
+                                        text = "❌ Wrong: ${rec.wrongCount}",
                                         color = MaterialTheme.colorScheme.onErrorContainer,
                                         fontSize = 10.sp,
                                         fontWeight = FontWeight.Bold,
@@ -806,7 +806,7 @@ fun DateDetailContent(
                                     modifier = Modifier.weight(1f)
                                 ) {
                                     Text(
-                                        text = "⏭️ Chhode: ${rec.skippedCount}",
+                                        text = "⏭️ Skipped: ${rec.skippedCount}",
                                         color = MaterialTheme.colorScheme.onTertiaryContainer,
                                         fontSize = 10.sp,
                                         fontWeight = FontWeight.Bold,
@@ -865,7 +865,7 @@ fun DateDetailContent(
 
             if (dayTasks.isEmpty()) {
                 Text(
-                    text = "Is date ke liye koi daily task record nahi hai.",
+                    text = "No daily task records for this date.",
                     fontSize = 12.sp,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
@@ -927,7 +927,7 @@ fun DateDetailContent(
         text = if (filteredCompleted.isNotEmpty()) {
             "✅ Completed Items: ${filteredCompleted.joinToString(", ")}"
         } else {
-            "✅ Completed Items: Is date ka koi log nahi hai."
+            "✅ Completed Items: No records for this date."
         },
         fontSize = 12.sp,
         color = if (filteredCompleted.isNotEmpty()) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant
@@ -958,7 +958,7 @@ fun DateDetailContent(
     }
 
     if (activeOrLogged.isEmpty() && blankSec <= 0L) {
-        Text("Is date ke liye koi record nahi mila.", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Text("No study records found for this date.", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
     } else {
         activeOrLogged.forEach { sub ->
             val sec = daySecs[sub.id] ?: 0L
@@ -1053,11 +1053,11 @@ fun PhotoPreviewDialog(
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     if (onChangePhoto != null) {
                         Button(onClick = onChangePhoto) {
-                            Text("📷 DP Badlein")
+                            Text("📷 Change DP")
                         }
                     }
                     TextButton(onClick = onDismiss) {
-                        Text("Band Karein")
+                        Text("Close")
                     }
                 }
             }

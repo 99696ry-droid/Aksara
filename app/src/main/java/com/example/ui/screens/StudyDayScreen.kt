@@ -237,7 +237,7 @@ fun StudyDayScreen(
                                     color = doneText
                                 )
                                 Text(
-                                    "Daily Report • Date tap karein",
+                                    "Daily Report • Tap a date",
                                     fontSize = 10.sp,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
@@ -294,7 +294,7 @@ fun StudyDayScreen(
                             activeText
                         )
                         LegendPill(
-                            "🍂 Missed",
+                            "🌫️ No Study",
                             missedBg,
                             missedText
                         )
@@ -439,7 +439,12 @@ fun StudyDayScreen(
         item {
             WeeklyStudyGraphCard(
                 data = data,
-                referenceDateIso = state.inspectedCalendarDate.ifBlank { todayIso }
+                referenceDateIso = state.inspectedCalendarDate.ifBlank { todayIso },
+                onSelectDateFromGraph = { iso -> onSelectCalendarDate(iso) },
+                onOpenDateReport = { iso ->
+                    onSelectCalendarDate(iso)
+                    showDetailPopup = true
+                }
             )
         }
 
@@ -450,16 +455,21 @@ fun StudyDayScreen(
                 year = year,
                 monthZeroBased = month,
                 monthTitle = MONTH_NAMES[month],
-                highlightedDateIso = state.inspectedCalendarDate
+                highlightedDateIso = state.inspectedCalendarDate,
+                onSelectDateFromGraph = { iso -> onSelectCalendarDate(iso) },
+                onOpenDateReport = { iso ->
+                    onSelectCalendarDate(iso)
+                    showDetailPopup = true
+                }
             )
         }
     }
 
     pendingCalendarDateConfirm?.let { targetDate ->
         ConfirmActionDialog(
-            title = "📊 Daily Report Dekhein?",
-            message = "Kya aap $targetDate ki poori Daily Report (Study Time, Tests aur Tasks) dekhna chahte hain?",
-            confirmLabel = "Haan, Dekhein",
+            title = "📊 View Daily Report?",
+            message = "View complete Daily Report for $targetDate (Study Time, Tests & Tasks)?",
+            confirmLabel = "Yes, View",
             onConfirm = {
                 pendingCalendarDateConfirm = null
                 onSelectCalendarDate(targetDate)

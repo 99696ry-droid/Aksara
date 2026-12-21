@@ -213,6 +213,10 @@ fun PlannerApp(
                     callSeconds = state.callSeconds,
                     isMuted = state.isCallMuted,
                     isSpeakerOn = isCallSpeakerOn,
+                    isNetworkOnline = state.isNetworkOnline,
+                    isOutgoingCallDelivered = state.isOutgoingCallDelivered,
+                    isPartnerOnline = state.isPartnerOnline,
+                    isOutgoing = lockedCall.caller == state.currentUser,
                     onToggleMute = viewModel::toggleCallMute,
                     onToggleSpeaker = viewModel::toggleCallSpeaker,
                     onEndCall = { viewModel.stopCall(recordSummary = true) },
@@ -604,12 +608,29 @@ private fun LockedActiveCallOverlay(
     callSeconds: Long,
     isMuted: Boolean,
     isSpeakerOn: Boolean,
+    isNetworkOnline: Boolean,
+    isOutgoingCallDelivered: Boolean,
+    isPartnerOnline: Boolean,
+    isOutgoing: Boolean,
     onToggleMute: () -> Unit,
     onToggleSpeaker: () -> Unit,
     onEndCall: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     val isRinging = callSignal.status == CallSignalStatus.RINGING
+    val stageBadge = if (isRinging) {
+        if (isOutgoing) {
+            PlannerFormatting.outgoingCallStageLabel(
+                isNetworkOnline = isNetworkOnline,
+                isDeliveredToCloud = isOutgoingCallDelivered,
+                isPartnerReachable = isPartnerOnline || callSignal.deliveredAt > 0L
+            )
+        } else {
+            "● Ringing..."
+        }
+    } else {
+        "● ${PlannerFormatting.formatCallDuration(callSeconds)}"
+    }
     Surface(
         color = WaCallStageDark,
         shape = RoundedCornerShape(18.dp),
@@ -637,7 +658,7 @@ private fun LockedActiveCallOverlay(
                     overflow = TextOverflow.Ellipsis
                 )
                 Text(
-                    text = if (isRinging) "● Ringing..." else "● ${PlannerFormatting.formatCallDuration(callSeconds)}",
+                    text = stageBadge,
                     color = if (isRinging) Color(0xFFFACC15) else StatusSuccess,
                     fontWeight = FontWeight.Bold,
                     fontSize = 12.sp
@@ -798,7 +819,7 @@ private fun FullScreenAppLockScreen(
 
                 if (showError) {
                     Text(
-                        text = "Galat password!",
+                        text = "Incorrect password!",
                         color = MaterialTheme.colorScheme.error,
                         fontSize = 12.sp,
                         fontWeight = FontWeight.SemiBold
@@ -910,7 +931,7 @@ private fun ForceUpdateScreen(
                 }
 
                 Text(
-                    text = "🚀 Naya AKSARA Update Zaroori Hai",
+                    text = "🚀 AKSARA Update Required",
                     style = MaterialTheme.typography.titleLarge,
                     fontWeight = FontWeight.ExtraBold,
                     color = MaterialTheme.colorScheme.onPrimaryContainer
@@ -921,7 +942,7 @@ private fun ForceUpdateScreen(
                 }
                 Text(
                     text = gate.message.ifBlank {
-                        "Aapka purana version (v${BuildConfig.VERSION_NAME}) ab band ho gaya hai. Naya update ($latestTag) download karein."
+                        "Your current version (v${BuildConfig.VERSION_NAME}) is no longer supported. Please download $latestTag to continue."
                     },
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
@@ -985,7 +1006,7 @@ private fun ForceUpdateScreen(
                         .testTag("force_update_exit_button")
                 ) {
                     Text(
-                        text = "✕ Old App Band Karein",
+                        text = "✕ Close App",
                         fontSize = 13.sp,
                         fontWeight = FontWeight.Bold,
                         color = MaterialTheme.colorScheme.error
@@ -998,7 +1019,7 @@ private fun ForceUpdateScreen(
                     modifier = Modifier.testTag("force_update_recheck_button")
                 ) {
                     Text(
-                        text = if (isChecking) "⏳ Checking..." else "🔄 Dobara Check Karein",
+                        text = if (isChecking) "⏳ Checking..." else "🔄 Check Again",
                         fontSize = 12.sp,
                         fontWeight = FontWeight.SemiBold,
                         color = MaterialTheme.colorScheme.primary

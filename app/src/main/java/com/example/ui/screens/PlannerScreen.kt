@@ -50,6 +50,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.example.data.StudyAnalytics
 import com.example.data.SubjectItem
 import com.example.data.TestRecordEntry
 import com.example.ui.PlannerFilter
@@ -96,6 +97,7 @@ fun PlannerScreen(
     val totalSubjects = subjects.size
     val completedCount = subjects.count { it.isFullyComplete() }
     val pendingCount = (totalSubjects - completedCount).coerceAtLeast(0)
+    val overallProgress = remember(subjects) { StudyAnalytics.overallSyllabusProgress(subjects) }
     val allTestRecords = remember(state.plannerData.dailyTestRecords) {
         state.plannerData.dailyTestRecords.values.flatten().sortedByDescending { it.timestamp }
     }
@@ -158,7 +160,7 @@ fun PlannerScreen(
                                 color = MaterialTheme.colorScheme.onPrimaryContainer
                             )
                             Text(
-                                "Add karke jab chahein Active karein",
+                                "Add items and activate on Dashboard anytime",
                                 fontSize = 10.sp,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
@@ -185,19 +187,69 @@ fun PlannerScreen(
                             modifier = Modifier.weight(1f)
                         )
                         StatTile(
-                            label = "Ho Gaye",
+                            label = "Completed",
                             count = completedCount,
                             bg = MaterialTheme.colorScheme.secondaryContainer,
                             textColor = MaterialTheme.colorScheme.onSecondaryContainer,
                             modifier = Modifier.weight(1f)
                         )
                         StatTile(
-                            label = "Bache Hain",
+                            label = "Remaining",
                             count = pendingCount,
                             bg = if (isDark) Color(0xFF2D2317) else Color(0xFFFFF3DF),
                             textColor = if (isDark) Color(0xFFF6CE87) else Color(0xFF8C5300),
                             modifier = Modifier.weight(1f)
                         )
+                    }
+
+                    Surface(
+                        color = MaterialTheme.colorScheme.background,
+                        shape = RoundedCornerShape(10.dp),
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("planner_overall_progress")
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp),
+                            verticalArrangement = Arrangement.spacedBy(5.dp)
+                        ) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(
+                                    text = "📊 Overall Progress (${overallProgress.completedUnits}/${overallProgress.totalUnits} units)",
+                                    fontSize = 11.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = MaterialTheme.colorScheme.onPrimaryContainer
+                                )
+                                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                    Text(
+                                        text = "${overallProgress.completedPercent}% Done",
+                                        fontSize = 10.5.sp,
+                                        fontWeight = FontWeight.ExtraBold,
+                                        color = StatusSuccess
+                                    )
+                                    Text(
+                                        text = "• ${overallProgress.remainingPercent}% Left",
+                                        fontSize = 10.5.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        color = StatusWarning
+                                    )
+                                }
+                            }
+                            LinearProgressIndicator(
+                                progress = { (overallProgress.completedPercent / 100f).coerceIn(0f, 1f) },
+                                color = if (overallProgress.completedPercent >= 100) StatusSuccess else MaterialTheme.colorScheme.primary,
+                                trackColor = MaterialTheme.colorScheme.surfaceVariant,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(6.dp)
+                                    .clip(CircleShape)
+                            )
+                        }
                     }
 
                     Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -280,7 +332,7 @@ fun PlannerScreen(
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Text(
-                        "Is filter mein koi item nahi hai.",
+                        "No items found in this filter.",
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         fontSize = 13.sp,
                         modifier = Modifier.padding(16.dp)
@@ -299,8 +351,8 @@ fun PlannerScreen(
                         } else {
                             val willAdd = !sub.isActiveOnDashboard
                             pendingConfirm = PlannerConfirmRequest(
-                                title = if (willAdd) "➕ Dashboard Par Active Karein?" else "➖ Dashboard Se Hatayein?",
-                                message = "\"${sub.name}\" ko Dashboard par ${if (willAdd) "Active" else "Remove"} karein?"
+                                title = if (willAdd) "➕ Activate on Dashboard?" else "➖ Remove from Dashboard?",
+                                message = "${if (willAdd) "Activate" else "Remove"} \"${sub.name}\" on Dashboard?"
                             ) { onToggleDashboardActive(sub.id) }
                         }
                     },
@@ -324,8 +376,8 @@ fun PlannerScreen(
             onSave = { name, prio, total, kind ->
                 showAddDialog = false
                 pendingConfirm = PlannerConfirmRequest(
-                    title = "➕ Naya Item Add Karein?",
-                    message = "\"$name\" ($prio, $total ${SubjectItem.unitLabelFor(kind)}) ko Planner mein add karein?"
+                    title = "➕ Add New Item?",
+                    message = "Add \"$name\" ($prio, $total ${SubjectItem.unitLabelFor(kind)}) to Planner?"
                 ) { onAddSubject(name, prio, total, kind) }
             },
             onDismiss = { showAddDialog = false }
@@ -338,8 +390,8 @@ fun PlannerScreen(
             onSave = { name, prio, total, kind ->
                 editingSubject = null
                 pendingConfirm = PlannerConfirmRequest(
-                    title = "✏️ Changes Save Karein?",
-                    message = "\"$name\" ($prio, $total ${SubjectItem.unitLabelFor(kind)}) update karein?"
+                    title = "✏️ Save Changes?",
+                    message = "Update \"$name\" ($prio, $total ${SubjectItem.unitLabelFor(kind)})?"
                 ) { onEditSubject(sub.id, name, prio, total, kind) }
             },
             onReset = {
@@ -357,8 +409,8 @@ fun PlannerScreen(
     pendingClassToggle?.let { (sub, idx, willComplete) ->
         val unitName = SubjectItem.shortUnitSingularFor(sub.kind)
         ConfirmActionDialog(
-            title = "📘 $unitName #${idx + 1} Update Karein?",
-            message = "${sub.name} ka $unitName #${idx + 1} ko ${if (willComplete) "Complete" else "Pending"} mark karein?",
+            title = "📘 Update $unitName #${idx + 1}?",
+            message = "Mark ${sub.name} $unitName #${idx + 1} as ${if (willComplete) "Complete" else "Pending"}?",
             confirmLabel = if (willComplete) "Mark Complete" else "Mark Pending",
             onConfirm = {
                 onTogglePlannerClassComplete(sub.id, idx)
@@ -382,9 +434,9 @@ fun PlannerScreen(
                 val att = (correct + wrong).coerceAtLeast(1)
                 val acc = ((correct * 100.0) / att).toInt().coerceIn(0, 100)
                 pendingConfirm = PlannerConfirmRequest(
-                    title = "📝 Test Score Save Karein?",
-                    message = "${sub.name} (Test #$unitNum):\n🏆 Number: $mStr/$tStr | 🎯 Accuracy: $acc%\n✅ Sahi: $correct | ❌ Galat: $wrong | ⏭️ Chhode: $skipped",
-                    confirmLabel = "Haan, Save Karein"
+                    title = "📝 Save Test Score?",
+                    message = "${sub.name} (Test #$unitNum):\n🏆 Marks: $mStr/$tStr | 🎯 Accuracy: $acc%\n✅ Correct: $correct | ❌ Wrong: $wrong | ⏭️ Skipped: $skipped",
+                    confirmLabel = "Yes, Save"
                 ) {
                     onLogTestRecord(sub.id, correct, wrong, skipped, unitNum, marksScored, totalMarks)
                 }
@@ -589,7 +641,7 @@ private fun MasterSubjectCard(
                     shape = CircleShape
                 ) {
                     Text(
-                        if (fullDone) "HO GAYA" else "BACHA",
+                        if (fullDone) "DONE" else "REMAINING",
                         color = statusText,
                         fontSize = 9.sp,
                         fontWeight = FontWeight.ExtraBold,
@@ -622,10 +674,10 @@ private fun MasterSubjectCard(
                     else -> StatusDanger
                 }
                 val accBadgeText = when {
-                    overallAcc >= 85 -> "🌟 Bahut Badhiya"
-                    overallAcc >= 70 -> "✅ Achhi Accuracy"
-                    overallAcc >= 50 -> "📈 Sudhar Jari"
-                    else -> "⚠️ Focus Karein"
+                    overallAcc >= 85 -> "🌟 Excellent"
+                    overallAcc >= 70 -> "✅ Good Accuracy"
+                    overallAcc >= 50 -> "📈 Keep Improving"
+                    else -> "⚠️ Needs Focus"
                 }
 
                 Surface(
@@ -646,7 +698,7 @@ private fun MasterSubjectCard(
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             Text(
-                                text = "🏆 Number: $mScored/$mTotal${if (latest.unitNumber > 0) " (Test #${latest.unitNumber})" else ""}",
+                                text = "🏆 Marks: $mScored/$mTotal${if (latest.unitNumber > 0) " (Test #${latest.unitNumber})" else ""}",
                                 fontSize = 11.sp,
                                 fontWeight = FontWeight.ExtraBold,
                                 color = MaterialTheme.colorScheme.onPrimaryContainer
@@ -684,7 +736,7 @@ private fun MasterSubjectCard(
                                 modifier = Modifier.weight(1f)
                             ) {
                                 Text(
-                                    text = "✅ Sahi: $sumC",
+                                    text = "✅ Correct: $sumC",
                                     fontSize = 10.sp,
                                     fontWeight = FontWeight.Bold,
                                     color = MaterialTheme.colorScheme.onSecondaryContainer,
@@ -698,7 +750,7 @@ private fun MasterSubjectCard(
                                 modifier = Modifier.weight(1f)
                             ) {
                                 Text(
-                                    text = "❌ Galat: $sumW",
+                                    text = "❌ Wrong: $sumW",
                                     fontSize = 10.sp,
                                     fontWeight = FontWeight.Bold,
                                     color = MaterialTheme.colorScheme.onErrorContainer,
@@ -712,7 +764,7 @@ private fun MasterSubjectCard(
                                 modifier = Modifier.weight(1f)
                             ) {
                                 Text(
-                                    text = "⏭️ Chhode: $sumS",
+                                    text = "⏭️ Skipped: $sumS",
                                     fontSize = 10.sp,
                                     fontWeight = FontWeight.Bold,
                                     color = MaterialTheme.colorScheme.onTertiaryContainer,

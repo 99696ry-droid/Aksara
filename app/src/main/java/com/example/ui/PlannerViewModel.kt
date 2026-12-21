@@ -2,7 +2,12 @@ package com.example.ui
 
 import android.app.Application
 import android.content.ContentResolver
+import android.content.Context
+import android.net.ConnectivityManager
+import android.net.Network
+import android.net.NetworkCapabilities
 import android.net.Uri
+import android.os.Build
 import android.provider.OpenableColumns
 import android.util.Base64
 import androidx.lifecycle.AndroidViewModel
@@ -80,9 +85,9 @@ enum class AppTab(val label: String) {
 }
 
 enum class PlannerFilter(val label: String) {
-    ALL("All Subjects"),
-    COMPLETED("Ho Gaye (Complete)"),
-    NON_COMPLETED("Bache Hain (Non-Complete)")
+    ALL("All"),
+    COMPLETED("Completed ✓"),
+    NON_COMPLETED("Pending ⏳")
 }
 
 enum class CloudSyncStatus {
@@ -120,6 +125,8 @@ data class PlannerUiState(
     val isPartnerOnline: Boolean = false,
     val isPartnerTyping: Boolean = false,
     val partnerPhoto: String = "",
+    val isNetworkOnline: Boolean = true,
+    val isOutgoingCallDelivered: Boolean = false,
     val replyTarget: ChatReplyTarget? = null,
     val pendingAttachment: ChatAttachment? = null,
     val activeCallSignal: CallSignal? = null,
@@ -215,6 +222,65 @@ class PlannerViewModel(application: Application) : AndroidViewModel(application)
     private var lastTypingPushMs: Long = 0L
     private var lastActivityMillis: Long = System.currentTimeMillis()
     private var lastPersistedActivityMillis: Long = 0L
+    private var outgoingRingbackStartedForCallId: String? = null
+    private var connectivityCallback: ConnectivityManager.NetworkCallback? = null
+
+    private fun checkNetworkConnectedNow(): Boolean {
+        val cm = getApplication<Application>().getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager
+            ?: return true
+        return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+            val activeNet = cm.activeNetwork ?: return false
+            val caps = cm.getNetworkCapabilities(activeNet) ?: return false
+            caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) &&
+                caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)
+        } else {
+            @Suppress("DEPRECATION")
+            cm.activeNetworkInfo?.isConnected == true
+        }
+    }
+
+    private fun updateNetworkStatus(online: Boolean) {
+        val prevOnline = _uiState.value.isNetworkOnline
+        _uiState.update { state ->
+            state.copy(
+                isNetworkOnline = online,
+                isOutgoingCallDelivered = if (online) state.isOutgoingCallDelivered else false
+            )
+        }
+        val cur = _uiState.value
+        val activeCall = cur.activeCallSignal
+        if (!online && activeCall?.status == CallSignalStatus.RINGING) {
+            outgoingRingbackStartedForCallId = null
+            notifier.stopTones()
+        } else if (online && !prevOnline &&
+            activeCall != null &&
+            activeCall.status == CallSignalStatus.RINGING &&
+            activeCall.caller == cur.currentUser &&
+            !cur.isOutgoingCallDelivered
+        ) {
+            viewModelScope.launch {
+                val res = rtdb.saveCallSignal(activeCall)
+                if (res.isSuccess && _uiState.value.activeCallSignal?.callId == activeCall.callId) {
+                    _uiState.update { it.copy(isOutgoingCallDelivered = true) }
+                    maybeStartOutgoingRingback()
+                }
+            }
+        }
+    }
+
+    private fun maybeStartOutgoingRingback() {
+        val st = _uiState.value
+        val active = st.activeCallSignal ?: return
+        val curUser = st.currentUser ?: return
+        if (active.caller != curUser || active.status != CallSignalStatus.RINGING) return
+        val reachable = st.isPartnerOnline || active.deliveredAt > 0L
+        if (st.isNetworkOnline && st.isOutgoingCallDelivered && reachable) {
+            if (outgoingRingbackStartedForCallId != active.callId) {
+                outgoingRingbackStartedForCallId = active.callId
+                notifier.startOutgoingRingback(viewModelScope)
+            }
+        }
+    }
 
     private fun publishUiVisibility(state: PlannerUiState = _uiState.value) {
         val unlockedVisible = isAppForeground &&
@@ -245,6 +311,29 @@ class PlannerViewModel(application: Application) : AndroidViewModel(application)
     }
 
     init {
+        _uiState.update { it.copy(isNetworkOnline = checkNetworkConnectedNow()) }
+        runCatching {
+            val cm = getApplication<Application>().getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager
+            if (cm != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
+                val cb = object : ConnectivityManager.NetworkCallback() {
+                    override fun onAvailable(network: Network) {
+                        updateNetworkStatus(checkNetworkConnectedNow())
+                    }
+
+                    override fun onLost(network: Network) {
+                        updateNetworkStatus(checkNetworkConnectedNow())
+                    }
+
+                    override fun onCapabilitiesChanged(network: Network, networkCapabilities: NetworkCapabilities) {
+                        val valid = networkCapabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) &&
+                            networkCapabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)
+                        updateNetworkStatus(valid)
+                    }
+                }
+                connectivityCallback = cb
+                cm.registerDefaultNetworkCallback(cb)
+            }
+        }
         startClockTicker()
         viewModelScope.launch {
             runCatching { checkAppUpdateRequired(manual = false) }
@@ -256,7 +345,7 @@ class PlannerViewModel(application: Application) : AndroidViewModel(application)
             ) {
                 logout()
                 _uiState.update {
-                    it.copy(loginError = "🔒 Admin login abhi disabled hai. Google Sign-In se login karein.")
+                    it.copy(loginError = "🔒 Security Key login is currently disabled. Please continue with Google.")
                 }
             }
         }
@@ -287,7 +376,7 @@ class PlannerViewModel(application: Application) : AndroidViewModel(application)
             if (fbUser != null) {
                 runCatching { Firebase.auth.signOut() }
                 _uiState.update {
-                    it.copy(loginError = "❌ Sirf authorized verified Gmail account se hi login hoga.")
+                    it.copy(loginError = "❌ Only authorized verified Gmail accounts can sign in.")
                 }
             }
         }
@@ -396,12 +485,12 @@ class PlannerViewModel(application: Application) : AndroidViewModel(application)
             _uiState.update { it.copy(requiredUpdateGate = null, isCheckingUpdate = false) }
             publishUiVisibility(_uiState.value)
             if (manual) {
-                showToast("✅ Aapka app latest version par hai")
+                showToast("✅ Your app is up to date")
             }
         } else {
             _uiState.update { it.copy(isCheckingUpdate = false) }
             if (manual) {
-                showToast("⚠️ Internet check karein, update status check nahi ho saka")
+                showToast("⚠️ Check your internet connection to verify updates")
             }
         }
     }
@@ -463,7 +552,7 @@ class PlannerViewModel(application: Application) : AndroidViewModel(application)
                 }
                 if (timedOutRinging) {
                     stopCall(recordSummary = true)
-                    showToast("📵 Partner ne call receive nahi ki")
+                    showToast("📵 Partner did not answer the call")
                 }
                 val curSnapshot = _uiState.value
                 if (curSnapshot.currentUser != null && curSnapshot.requiredUpdateGate == null) {
@@ -545,7 +634,7 @@ class PlannerViewModel(application: Application) : AndroidViewModel(application)
         ) {
             logout()
             _uiState.update {
-                it.copy(loginError = "🔒 Admin login abhi Admin dwara band kiya gaya hai.")
+                it.copy(loginError = "🔒 Security Key login has been disabled by Admin.")
             }
         }
         resolved
@@ -564,13 +653,13 @@ class PlannerViewModel(application: Application) : AndroidViewModel(application)
             verifiedEmail = account.email,
             loginMethod = "google"
         )
-        showToast("✅ Welcome ${account.userName} (${account.email})")
+        showToast("✅ Welcome ${account.userName}")
     }
 
     fun loginWithAdminMaster(rawPassword: String) {
         val passClean = rawPassword.trim()
         if (passClean.isEmpty()) {
-            _uiState.update { it.copy(loginError = "⚠️ Security Key dalein.") }
+            _uiState.update { it.copy(loginError = "⚠️ Enter Security Key.") }
             return
         }
         viewModelScope.launch {
@@ -580,7 +669,7 @@ class PlannerViewModel(application: Application) : AndroidViewModel(application)
                 _uiState.update {
                     it.copy(
                         isAdminLoggingIn = false,
-                        loginError = "🔒 Access disabled hai."
+                        loginError = "🔒 Access is currently disabled."
                     )
                 }
                 return@launch
@@ -590,7 +679,7 @@ class PlannerViewModel(application: Application) : AndroidViewModel(application)
                 _uiState.update {
                     it.copy(
                         isAdminLoggingIn = false,
-                        loginError = "❌ Galat Security Key."
+                        loginError = "❌ Invalid Security Key."
                     )
                 }
                 return@launch
@@ -609,14 +698,14 @@ class PlannerViewModel(application: Application) : AndroidViewModel(application)
                 verifiedEmail = AuthCredentials.authorizedEmailOf(targetUser),
                 loginMethod = "admin_master"
             )
-            showToast("🛡️ Login successful ($targetUser)")
+            showToast("🛡️ Signed in ($targetUser)")
         }
     }
 
     fun toggleAdminMasterLoginEnabled(enabled: Boolean) {
         val state = _uiState.value
         if (state.currentUser != AuthCredentials.USER_RAHUL) {
-            showToast("🔒 Sirf Admin Rahul Yadav hi yeh setting badal sakte hain")
+            showToast("🔒 Only Admin Rahul Yadav can change this setting")
             return
         }
         val nextTs = maxOf(System.currentTimeMillis(), state.authConfig.updatedAt + 1L)
@@ -630,7 +719,7 @@ class PlannerViewModel(application: Application) : AndroidViewModel(application)
         viewModelScope.launch {
             flushPendingAuthConfig()
         }
-        showToast(if (enabled) "🛡️ Master Password Login ON ho gaya" else "🔒 Master Password Login OFF kar diya gaya")
+        showToast(if (enabled) "🛡️ Master Password Login turned ON" else "🔒 Master Password Login turned OFF")
     }
 
     private fun isChatNotificationsSuppressed(state: PlannerUiState = _uiState.value): Boolean {
@@ -641,7 +730,7 @@ class PlannerViewModel(application: Application) : AndroidViewModel(application)
     fun toggleUserChatNotificationsDisabled(disabled: Boolean) {
         val state = _uiState.value
         if (state.currentUser != AuthCredentials.USER_RAHUL) {
-            showToast("🔒 Sirf Admin hi yeh setting badal sakte hain")
+            showToast("🔒 Only Admin can change this setting")
             return
         }
         val nextTs = maxOf(System.currentTimeMillis(), state.authConfig.updatedAt + 1L)
@@ -655,25 +744,25 @@ class PlannerViewModel(application: Application) : AndroidViewModel(application)
         viewModelScope.launch {
             flushPendingAuthConfig()
         }
-        showToast(if (disabled) "🔕 User ki Chat/Call notifications band kar di gayi (SMS bhej sakte hain)" else "🔔 User ki Chat/Call notifications ON kar di gayi")
+        showToast(if (disabled) "🔕 User chat/call notifications muted" else "🔔 User chat/call notifications enabled")
     }
 
     fun updateAdminMasterPassword(targetUser: String, newPassword: String) {
         val state = _uiState.value
         if (state.currentUser != AuthCredentials.USER_RAHUL) {
-            showToast("🔒 Sirf Admin Rahul Yadav hi master password badal sakte hain")
+            showToast("🔒 Only Admin Rahul Yadav can update master passwords")
             return
         }
         val cleaned = newPassword.trim()
         if (cleaned.length < 4) {
-            showToast("⚠️ Sahi master password dalein")
+            showToast("⚠️ Enter a valid master password")
             return
         }
         val curCfg = state.authConfig
         val nextTs = maxOf(System.currentTimeMillis(), curCfg.updatedAt + 1L)
         val next = if (targetUser == AuthCredentials.USER_AKSHANSHI) {
             if (cleaned == curCfg.effectiveRahulMasterPassword()) {
-                showToast("⚠️ Dono accounts ke master password alag-alag hone chahiye")
+                showToast("⚠️ Both accounts must have different master passwords")
                 return
             }
             curCfg.copy(
@@ -683,7 +772,7 @@ class PlannerViewModel(application: Application) : AndroidViewModel(application)
             )
         } else {
             if (cleaned == curCfg.effectiveAkshanshiMasterPassword()) {
-                showToast("⚠️ Dono accounts ke master password alag-alag hone chahiye")
+                showToast("⚠️ Both accounts must have different master passwords")
                 return
             }
             curCfg.copy(
@@ -698,18 +787,18 @@ class PlannerViewModel(application: Application) : AndroidViewModel(application)
         viewModelScope.launch {
             flushPendingAuthConfig()
         }
-        showToast("🔑 $targetUser ka Master Password update ho gaya")
+        showToast("🔑 Master password updated for $targetUser")
     }
 
     fun updateMasterLockPassword(newPassword: String) {
         val state = _uiState.value
         if (state.currentUser != AuthCredentials.USER_RAHUL) {
-            showToast("🔒 Sirf Admin Rahul Yadav hi Lock Master Password badal sakte hain")
+            showToast("🔒 Only Admin Rahul Yadav can update Lock Master Password")
             return
         }
         val cleaned = newPassword.trim()
         if (cleaned.length < 4) {
-            showToast("⚠️ Sahi Lock Master Password dalein")
+            showToast("⚠️ Enter a valid Lock Master Password")
             return
         }
         val curCfg = state.authConfig
@@ -725,7 +814,7 @@ class PlannerViewModel(application: Application) : AndroidViewModel(application)
         viewModelScope.launch {
             flushPendingAuthConfig()
         }
-        showToast("🔐 App / Chat / Note Master Lock Password update ho gaya")
+        showToast("🔐 Master Lock Password updated")
     }
 
     fun setLoginError(message: String?) {
@@ -928,7 +1017,7 @@ class PlannerViewModel(application: Application) : AndroidViewModel(application)
         if (freshToNotify.isNotEmpty()) {
             val posted = notifier.showChatMessageNotification(
                 sender = "AKSARA",
-                preview = "Nayi notification aayi hai",
+                preview = "New message received",
                 unreadCount = unseen.size,
                 isPrivateLockActive = true
             )
@@ -1015,6 +1104,7 @@ class PlannerViewModel(application: Application) : AndroidViewModel(application)
                                         isPartnerTyping = presence.typing
                                     )
                                 }
+                                maybeStartOutgoingRingback()
                             }
                         }
                     }
@@ -1085,11 +1175,18 @@ class PlannerViewModel(application: Application) : AndroidViewModel(application)
         val state = _uiState.value
         val curUser = state.currentUser ?: return
         val partner = AuthCredentials.partnerOf(curUser)
-        val remote = rtdb.fetchCallSignal().getOrNull()
+        val remoteRes = rtdb.fetchCallSignal()
+        if (remoteRes.isSuccess) {
+            val curNet = checkNetworkConnectedNow()
+            if (curNet != state.isNetworkOnline) {
+                updateNetworkStatus(curNet)
+            }
+        }
+        val remote = remoteRes.getOrNull()
         val now = System.currentTimeMillis()
 
-        val active = state.activeCallSignal
-        val incoming = state.incomingCallSignal
+        val active = _uiState.value.activeCallSignal
+        val incoming = _uiState.value.incomingCallSignal
 
         // 1. Incoming RINGING call for current user (tolerate device clock skew)
         if (remote != null &&
@@ -1099,6 +1196,9 @@ class PlannerViewModel(application: Application) : AndroidViewModel(application)
             dismissedCallId != remote.callId &&
             active?.callId != remote.callId
         ) {
+            if (remote.deliveredAt <= 0L) {
+                runCatching { rtdb.markCallDelivered(remote.callId, now) }
+            }
             if (isChatNotificationsSuppressed(state)) {
                 notifier.cancelIncomingCallNotification()
                 notifier.stopTones()
@@ -1134,18 +1234,32 @@ class PlannerViewModel(application: Application) : AndroidViewModel(application)
             notifier.cancelIncomingCallNotification()
             _uiState.update { it.copy(incomingCallSignal = null) }
             if (remote?.callId == incoming.callId && remote.status == CallSignalStatus.MISSED) {
-                showToast("📵 Call miss ho gayi")
+                showToast("📵 Missed call")
             }
         }
 
         // 3. Outgoing/Active call updates from partner
         if (active != null && remote != null && remote.callId == active.callId) {
             when {
+                active.status == CallSignalStatus.RINGING && remote.status == CallSignalStatus.RINGING -> {
+                    val deliveryUpdated = remote.deliveredAt != active.deliveredAt || !_uiState.value.isOutgoingCallDelivered
+                    if (deliveryUpdated) {
+                        _uiState.update {
+                            it.copy(
+                                activeCallSignal = remote,
+                                isOutgoingCallDelivered = true
+                            )
+                        }
+                        maybeStartOutgoingRingback()
+                    }
+                }
                 active.status == CallSignalStatus.RINGING && remote.status == CallSignalStatus.ACCEPTED -> {
+                    outgoingRingbackStartedForCallId = null
                     notifier.stopTones()
                     _uiState.update {
                         it.copy(
                             activeCallSignal = remote,
+                            isOutgoingCallDelivered = true,
                             callSeconds = remote.connectedSeconds(now)
                         )
                     }
@@ -1158,18 +1272,26 @@ class PlannerViewModel(application: Application) : AndroidViewModel(application)
                         initialMuted = _uiState.value.isCallMuted,
                         initialCamOff = _uiState.value.isCallCamOff
                     )
-                    showToast("✅ $partner ne call receive kar li!")
+                    showToast("✅ $partner joined the call")
                 }
                 active.status == CallSignalStatus.RINGING && remote.status == CallSignalStatus.DECLINED -> {
+                    outgoingRingbackStartedForCallId = null
                     notifier.stopTones()
                     callMediaEngine.stop(cleanupRemote = true, cleanupScope = viewModelScope)
                     _uiState.update {
-                        it.copy(activeCallSignal = null, callSeconds = 0L, isCallMuted = false, isCallCamOff = false)
+                        it.copy(
+                            activeCallSignal = null,
+                            isOutgoingCallDelivered = false,
+                            callSeconds = 0L,
+                            isCallMuted = false,
+                            isCallCamOff = false
+                        )
                     }
                     recordCallChatSummary(remote, "❌ Declined")
-                    showToast("❌ $partner ne call decline kar di")
+                    showToast("❌ $partner declined the call")
                 }
                 remote.status == CallSignalStatus.ENDED || remote.status == CallSignalStatus.MISSED -> {
+                    outgoingRingbackStartedForCallId = null
                     notifier.stopTones()
                     notifier.cancelIncomingCallNotification()
                     callMediaEngine.stop(cleanupRemote = true, cleanupScope = viewModelScope)
@@ -1177,12 +1299,18 @@ class PlannerViewModel(application: Application) : AndroidViewModel(application)
                         PlannerFormatting.formatCallDuration(active.connectedSeconds(now))
                     } else null
                     _uiState.update {
-                        it.copy(activeCallSignal = null, callSeconds = 0L, isCallMuted = false, isCallCamOff = false)
+                        it.copy(
+                            activeCallSignal = null,
+                            isOutgoingCallDelivered = false,
+                            callSeconds = 0L,
+                            isCallMuted = false,
+                            isCallCamOff = false
+                        )
                     }
                     if (finalDur != null) {
                         recordCallChatSummary(active, finalDur)
                     }
-                    showToast("📵 Call khatam ho gayi")
+                    showToast("📵 Call ended")
                 }
             }
         }
@@ -1261,7 +1389,7 @@ class PlannerViewModel(application: Application) : AndroidViewModel(application)
                     } else {
                         _uiState.update { it.copy(cloudSyncStatus = CloudSyncStatus.SYNCED) }
                     }
-                    if (notify) showToast("☁️ $userName ka data synced hai")
+                    if (notify) showToast("☁️ $userName data is synced")
                     return@withLock
                 }
 
@@ -1291,7 +1419,7 @@ class PlannerViewModel(application: Application) : AndroidViewModel(application)
                         if (hasLocalSaved) {
                             storage.setPendingPlannerPush(userName, true)
                             flushPendingPlannerPush(userName)
-                            if (notify) showToast("☁️ $userName ka data Cloud par save ho gaya")
+                            if (notify) showToast("☁️ Saved $userName data to cloud")
                         } else {
                             val hydrated = ensureTasksForDate(local, _uiState.value.selectedDate).copy(
                                 owner = userName,
@@ -1322,7 +1450,7 @@ class PlannerViewModel(application: Application) : AndroidViewModel(application)
                             )
                         }
                         syncRoutineAlarmSchedule(hydrated.routineReminders)
-                        if (notify) showToast("☁️ $userName ka purana saved data load ho gaya")
+                        if (notify) showToast("☁️ Loaded saved data for $userName")
                     }
                     local.statsResetVersion > (rawRemote?.statsResetVersion ?: 0) -> {
                         val hydrated = ensureTasksForDate(local, _uiState.value.selectedDate)
@@ -1337,7 +1465,7 @@ class PlannerViewModel(application: Application) : AndroidViewModel(application)
                             )
                         }
                         flushPendingPlannerPush(userName)
-                        if (notify) showToast("☁️ Record stats reset sync ho gaya")
+                        if (notify) showToast("☁️ Stats reset synced to cloud")
                     }
                     local.plannerResetAt > remote.plannerResetAt -> {
                         val hydrated = ensureTasksForDate(local, _uiState.value.selectedDate)
@@ -1352,7 +1480,7 @@ class PlannerViewModel(application: Application) : AndroidViewModel(application)
                             )
                         }
                         flushPendingPlannerPush(userName)
-                        if (notify) showToast("☁️ Clean planner state cloud par sync ho gaya")
+                        if (notify) showToast("☁️ Clean planner state synced to cloud")
                     }
                     remote.plannerResetAt > local.plannerResetAt || remote.updatedAt > local.updatedAt -> {
                         val hydrated = ensureTasksForDate(remote, _uiState.value.selectedDate)
@@ -1368,24 +1496,24 @@ class PlannerViewModel(application: Application) : AndroidViewModel(application)
                             )
                         }
                         syncRoutineAlarmSchedule(hydrated.routineReminders)
-                        if (notify) showToast("☁️ $userName ka cloud data load ho gaya")
+                        if (notify) showToast("☁️ Loaded cloud data for $userName")
                     }
                     local.updatedAt > remote.updatedAt -> {
                         storage.setPendingPlannerPush(userName, true)
                         flushPendingPlannerPush(userName)
-                        if (notify) showToast("☁️ $userName ka latest data Cloud par save ho gaya")
+                        if (notify) showToast("☁️ Saved latest $userName data to cloud")
                     }
                     else -> {
                         storage.setPendingPlannerPush(userName, false)
                         _uiState.update { it.copy(cloudSyncStatus = CloudSyncStatus.SYNCED) }
-                        if (notify) showToast("☁️ $userName ka local data up-to-date hai")
+                        if (notify) showToast("☁️ $userName local data is up to date")
                     }
                 }
             },
             onFailure = {
                 if (_uiState.value.currentUser == userName) {
                     _uiState.update { it.copy(cloudSyncStatus = CloudSyncStatus.ERROR) }
-                    if (notify) showToast("⚠️ Cloud load error (Internet check karein)")
+                    if (notify) showToast("⚠️ Cloud load error (check internet connection)")
                 }
             }
         )
@@ -1414,7 +1542,7 @@ class PlannerViewModel(application: Application) : AndroidViewModel(application)
                     it.copy(
                         chatBannerAlert = ChatBannerAlert(
                             sender = "AKSARA",
-                            preview = "Nayi notification aayi hai",
+                            preview = "New message received",
                             unreadCount = unseenIncoming.size
                         )
                     )
@@ -1422,7 +1550,7 @@ class PlannerViewModel(application: Application) : AndroidViewModel(application)
                 notifier.playInAppMessageChime()
                 val posted = notifier.showChatMessageNotification(
                     sender = "AKSARA",
-                    preview = "Nayi notification aayi hai",
+                    preview = "New message received",
                     unreadCount = unseenIncoming.size,
                     isPrivateLockActive = true
                 )
@@ -1626,9 +1754,9 @@ class PlannerViewModel(application: Application) : AndroidViewModel(application)
                 )
             )
             val msg = if (targetName != null) {
-                "✅ $prevName ka ${PlannerFormatting.formatHMS(elapsed)} save hua • Ab \"$targetName\" timer chalu"
+                "✅ Saved ${PlannerFormatting.formatHMS(elapsed)} for $prevName • Switched to \"$targetName\""
             } else {
-                "✅ $prevName ka ${PlannerFormatting.formatHMS(elapsed)} save hua"
+                "✅ Saved ${PlannerFormatting.formatHMS(elapsed)} for $prevName"
             }
             return nextData to msg
         }
@@ -1641,7 +1769,7 @@ class PlannerViewModel(application: Application) : AndroidViewModel(application)
             )
         )
         val msg = when {
-            startIfStopped && targetName != null -> "▶ \"$targetName\" timer shuru ho gaya"
+            startIfStopped && targetName != null -> "▶ \"$targetName\" timer started"
             targetName != null -> "📘 Timer: $targetName"
             else -> null
         }
@@ -1652,16 +1780,16 @@ class PlannerViewModel(application: Application) : AndroidViewModel(application)
     fun selectSubjectForTimer(subId: String) {
         val cur = _uiState.value
         if (cur.plannerData.timerSession.running) {
-            showToast("⏸️ Timer chal raha hai — pehle Pause ya Save karein")
+            showToast("⏸️ Timer is running — Pause or Save first")
             return
         }
         val sub = cur.plannerData.subjects.find { it.id == subId } ?: return
         if (sub.isFullyComplete()) {
-            showToast("✅ Ye item 100% complete ho chuka hai")
+            showToast("✅ This item is already 100% completed")
             return
         }
         if (cur.activeTimerSubId == sub.id && cur.plannerData.timerSession.subId == sub.id) {
-            showToast("⏱️ \"${sub.name}\" selected hai — chalane ke liye ▶ Start dabayein")
+            showToast("⏱️ \"${sub.name}\" is selected — tap ▶ Start to begin")
             return
         }
         val date = cur.selectedDate
@@ -1677,17 +1805,17 @@ class PlannerViewModel(application: Application) : AndroidViewModel(application)
             nextData
         }
         _uiState.update { it.copy(activeTimerSubId = sub.id) }
-        showToast(switchMessage ?: "⏱️ \"${sub.name}\" select ho gaya — ▶ Start dabayein")
+        showToast(switchMessage ?: "⏱️ \"${sub.name}\" selected — tap ▶ Start")
     }
 
     fun selectBlankTimer() {
         val cur = _uiState.value
         if (cur.plannerData.timerSession.running) {
-            showToast("⏸️ Timer chal raha hai — pehle Pause ya Save karein")
+            showToast("⏸️ Timer is running — Pause or Save first")
             return
         }
         if (cur.activeTimerSubId == null && cur.plannerData.timerSession.subId == null) {
-            showToast("⏱️ Bina Subject mode selected hai — ▶ Start dabayein")
+            showToast("⏱️ Free Study mode selected — tap ▶ Start")
             return
         }
         val date = cur.selectedDate
@@ -1703,7 +1831,7 @@ class PlannerViewModel(application: Application) : AndroidViewModel(application)
             nextData
         }
         _uiState.update { it.copy(activeTimerSubId = null) }
-        showToast(switchMessage ?: "⏱️ Bina Subject mode select hua — ▶ Start dabayein (subject me add nahi hoga)")
+        showToast(switchMessage ?: "⏱️ Free Study selected — tap ▶ Start")
     }
 
     fun startTimer(explicitSubId: String? = null) {
@@ -1740,7 +1868,7 @@ class PlannerViewModel(application: Application) : AndroidViewModel(application)
 
     fun resetTimer() {
         if (_uiState.value.plannerData.timerSession.running) {
-            showToast("⏸️ Timer chal raha hai — reset ke liye pehle Pause karein")
+            showToast("⏸️ Timer is running — Pause before resetting")
             return
         }
         updatePlannerAndPersist { data ->
@@ -1752,14 +1880,14 @@ class PlannerViewModel(application: Application) : AndroidViewModel(application)
                 )
             )
         }
-        showToast("↺ Timer reset ho gaya")
+        showToast("↺ Timer reset")
     }
 
     fun saveStudyTime() {
         val state = _uiState.value
         val secToSave = state.plannerData.timerSession.currentSeconds()
         if (secToSave <= 0L) {
-            showToast("⚠️ Pehle timer chalayein")
+            showToast("⚠️ Start the timer first")
             return
         }
         val targetSubId = (state.activeTimerSubId ?: state.plannerData.timerSession.subId)?.takeIf { id ->
@@ -1783,9 +1911,9 @@ class PlannerViewModel(application: Application) : AndroidViewModel(application)
         }
         showToast(
             if (subName != null) {
-                "✅ $subName mein ${PlannerFormatting.formatHMS(secToSave)} save ho gaya!"
+                "✅ Saved ${PlannerFormatting.formatHMS(secToSave)} for $subName"
             } else {
-                "✅ Bina Subject ${PlannerFormatting.formatHMS(secToSave)} general study me save hua!"
+                "✅ Saved ${PlannerFormatting.formatHMS(secToSave)} under Free Study"
             }
         )
     }
@@ -1796,7 +1924,7 @@ class PlannerViewModel(application: Application) : AndroidViewModel(application)
             data.copy(dailyTargetHours = safeHrs)
         }
         val fmt = if (safeHrs % 1.0 == 0.0) "${safeHrs.toInt()}" else "$safeHrs"
-        showToast("🎯 Daily study target $fmt Hr set ho gaya")
+        showToast("🎯 Daily study target set to $fmt Hr")
     }
 
     // Subject & Class Steps (auto-advances to next incomplete class only when all 3 steps are done)
@@ -1813,7 +1941,7 @@ class PlannerViewModel(application: Application) : AndroidViewModel(application)
         val curSteps = targetSub.classSteps.getOrNull(checkIdx) ?: listOf(false, false, false)
         val stepLabels = SubjectItem.stepFullLabelsFor(targetSub.kind)
         if (!curSteps.getOrElse(stepIdx) { false } && stepIdx > 0 && !curSteps.getOrElse(stepIdx - 1) { false }) {
-            showToast("⚠️ Pehle ${stepLabels[stepIdx - 1]} complete karein!")
+            showToast("⚠️ Complete ${stepLabels[stepIdx - 1]} first!")
             return
         }
 
@@ -1900,13 +2028,13 @@ class PlannerViewModel(application: Application) : AndroidViewModel(application)
         }
         _uiState.update { it.copy(activeTimerSubId = nextActiveTimerId) }
         if (subjectCompleted100) {
-            showToast("🎉 $completedSubTitle 100% Complete! Dashboard se hat kar Planner ke bottom me chala gaya")
+            showToast("🎉 $completedSubTitle is 100% completed! Moved to Completed section")
         } else if (turnedGreenUnit) {
-            showToast("✅ Poora unit complete! Agle unit ke 3 tasks add ho gaye (kal list update hogi)")
+            showToast("✅ Unit completed! Next unit tasks are ready")
         } else if (stepBecameDone) {
-            showToast("✅ $toggledStepLabel complete mark hua (kal list update hogi)")
+            showToast("✅ $toggledStepLabel marked completed")
         } else {
-            showToast("↩️ $toggledStepLabel pending mark hua")
+            showToast("↩️ $toggledStepLabel marked pending")
         }
     }
 
@@ -1962,7 +2090,7 @@ class PlannerViewModel(application: Application) : AndroidViewModel(application)
             val updatedComments = curHist.smsComments + (subId to note.trim())
             data.copy(dailyHistory = data.dailyHistory + (date to curHist.copy(smsComments = updatedComments)))
         }
-        showToast("📝 Note save ho gaya")
+        showToast("📝 Note saved")
     }
 
     fun togglePlannerClassComplete(subId: String, classIdx: Int) {
@@ -2033,7 +2161,7 @@ class PlannerViewModel(application: Application) : AndroidViewModel(application)
             if (_uiState.value.activeTimerSubId == subId && !_uiState.value.plannerData.timerSession.running) {
                 _uiState.update { it.copy(activeTimerSubId = null) }
             }
-            showToast("🎉 $completedSubTitle 100% Complete! Dashboard se hat kar Planner ke bottom me chala gaya")
+            showToast("🎉 $completedSubTitle is 100% completed! Moved to Completed section")
         } else {
             showToast("✅ Unit #${classIdx + 1} updated")
         }
@@ -2043,7 +2171,7 @@ class PlannerViewModel(application: Application) : AndroidViewModel(application)
         val date = _uiState.value.selectedDate
         val target = _uiState.value.plannerData.subjects.find { it.id == subId } ?: return
         if (target.isFullyComplete() && !target.isActiveOnDashboard) {
-            showToast("✅ Ye item 100% complete hai, Planner ke bottom me hi rahega")
+            showToast("✅ This item is 100% completed")
             return
         }
         updatePlannerAndPersist { data ->
@@ -2096,7 +2224,7 @@ class PlannerViewModel(application: Application) : AndroidViewModel(application)
         updatePlannerAndPersist { data ->
             ensureTasksForDate(data.copy(subjects = data.subjects + newSub), date)
         }
-        showToast("✅ \"$trimmed\" add ho gaya — Active button dabakar chalu karein")
+        showToast("✅ Added \"$trimmed\" — tap Activate to start on Dashboard")
     }
 
     fun editSubject(
@@ -2134,7 +2262,7 @@ class PlannerViewModel(application: Application) : AndroidViewModel(application)
             }
             ensureTasksForDate(data.copy(subjects = updatedSubs), date)
         }
-        showToast(if (completed100) "🎉 Complete! Dashboard se hat kar Planner ke bottom me moved" else "✅ Update ho gaya")
+        showToast(if (completed100) "🎉 Completed! Moved to Completed section" else "✅ Updated successfully")
     }
 
     fun logTestRecord(
@@ -2174,7 +2302,7 @@ class PlannerViewModel(application: Application) : AndroidViewModel(application)
                 dailyHistory = updatedHist
             )
         }
-        showToast("📝 Test score save ho gaya! (${entry.accuracyPercent()}% Accuracy)")
+        showToast("📝 Test score saved! (${entry.accuracyPercent()}% Accuracy)")
     }
 
     fun deleteSubject(subId: String) {
@@ -2206,7 +2334,7 @@ class PlannerViewModel(application: Application) : AndroidViewModel(application)
             }
         }
         _uiState.update { it.copy(activeTimerSubId = nextTimerSub) }
-        showToast("🗑️ Item delete ho gaya")
+        showToast("🗑️ Item deleted")
     }
 
     fun resetSingleSubject(subId: String) {
@@ -2214,7 +2342,7 @@ class PlannerViewModel(application: Application) : AndroidViewModel(application)
         updatePlannerAndPersist(immediateCloud = true) { data ->
             ensureTasksForDate(DefaultCivilData.resetSingleSubject(data, subId), date)
         }
-        showToast("↺ Subject data reset ho gaya")
+        showToast("↺ Subject progress reset")
     }
 
     fun resetAllPlannerData() {
@@ -2225,12 +2353,12 @@ class PlannerViewModel(application: Application) : AndroidViewModel(application)
         }
         val firstSubId = _uiState.value.plannerData.subjects.firstOrNull()?.id
         _uiState.update { it.copy(activeTimerSubId = firstSubId) }
-        showToast("🔄 Planner 1 subject par reset ho gaya")
+        showToast("🔄 Planner reset to 1 default subject")
     }
 
     fun resetAllChatData() {
         if (_uiState.value.currentUser != AuthCredentials.USER_RAHUL) {
-            showToast("🔒 Sirf Admin hi chat reset kar sakte hain")
+            showToast("🔒 Only Admin can reset chat history")
             return
         }
         val now = System.currentTimeMillis()
@@ -2257,7 +2385,7 @@ class PlannerViewModel(application: Application) : AndroidViewModel(application)
         viewModelScope.launch {
             rtdb.saveChat(cleared)
         }
-        showToast("🗑️ Chat history reset ho gayi")
+        showToast("🗑️ Chat history cleared")
     }
 
     fun setPlannerFilter(filter: PlannerFilter) {
@@ -2368,14 +2496,14 @@ class PlannerViewModel(application: Application) : AndroidViewModel(application)
                 dailyTasksByDate = ensured.dailyTasksByDate + (date to updatedDayTasks)
             )
         }
-        showToast("✅ Daily task add ho gaya")
+        showToast("✅ Daily task added")
     }
 
     fun editDailyTask(taskId: String, newTitle: String) {
         val trimmed = newTitle.trim()
         if (trimmed.isBlank()) return
         if (StudyTaskPlanner.isAutoClassTask(taskId)) {
-            showToast("ℹ️ Active subject tasks automatically update hote hain")
+            showToast("ℹ️ Active subject tasks update automatically")
             return
         }
         updatePlannerAndPersist { data ->
@@ -2389,7 +2517,7 @@ class PlannerViewModel(application: Application) : AndroidViewModel(application)
             }
             data.copy(dailyTaskTemplates = updatedTemplates, dailyTasksByDate = updatedMap)
         }
-        showToast("✏️ Task update ho gaya")
+        showToast("✏️ Task updated")
     }
 
     fun deleteDailyTask(taskId: String) {
@@ -2411,7 +2539,7 @@ class PlannerViewModel(application: Application) : AndroidViewModel(application)
                 data.copy(dailyTaskTemplates = updatedTemplates, dailyTasksByDate = updatedMap)
             }
         }
-        showToast("🗑️ Task hataya gaya")
+        showToast("🗑️ Task removed")
     }
 
     // Separate One-Time Tasks for Notes tab (never merged with Dashboard daily repetition tasks)
@@ -2431,7 +2559,7 @@ class PlannerViewModel(application: Application) : AndroidViewModel(application)
         updatePlannerAndPersist { data ->
             data.copy(notesTasks = listOf(item) + data.notesTasks)
         }
-        showToast("✅ Kaam Notes list mein add ho gaya")
+        showToast("✅ Added to your Notes tasks")
     }
 
     fun toggleNotesTask(taskId: String) {
@@ -2449,14 +2577,14 @@ class PlannerViewModel(application: Application) : AndroidViewModel(application)
             }
             data.copy(notesTasks = updated)
         }
-        showToast(if (becameDone) "☑️ Kaam pura hua! Kal se repeat nahi hoga" else "⏳ Kaam pending mark hua")
+        showToast(if (becameDone) "☑️ Task completed!" else "⏳ Task marked pending")
     }
 
     fun deleteNotesTask(taskId: String) {
         updatePlannerAndPersist { data ->
             data.copy(notesTasks = data.notesTasks.filterNot { it.id == taskId })
         }
-        showToast("🗑️ Kaam hataya gaya")
+        showToast("🗑️ Task removed")
     }
 
     // Account, Profile, Security, Cloud & Backup
@@ -2464,7 +2592,7 @@ class PlannerViewModel(application: Application) : AndroidViewModel(application)
         val trimmed = title.trim()
         if (trimmed.isBlank()) return
         updatePlannerAndPersist { it.copy(examTitle = trimmed) }
-        showToast("✅ Exam heading update ho gayi")
+        showToast("✅ Heading updated")
     }
 
     fun updateProfile(name: String, photoDataUrl: String?) {
@@ -2477,7 +2605,7 @@ class PlannerViewModel(application: Application) : AndroidViewModel(application)
                 )
             )
         }
-        showToast("✅ Profile save ho gayi")
+        showToast("✅ Profile saved")
     }
 
     fun addUserNote(
@@ -2489,14 +2617,14 @@ class PlannerViewModel(application: Application) : AndroidViewModel(application)
         val cleanTitle = title.trim()
         val cleanContent = content.trim()
         if (cleanTitle.isBlank() && cleanContent.isBlank()) {
-            showToast("⚠️ Note khali nahi ho sakta")
+            showToast("⚠️ Note cannot be empty")
             return
         }
         val now = System.currentTimeMillis()
         val finalTitle = cleanTitle.ifBlank {
             cleanContent.lineSequence().firstOrNull()?.take(36)?.ifBlank {
-                if (category == NoteItem.CATEGORY_PERSONAL_WORK) "Personal Kaam" else "Mera Vichar"
-            } ?: "Mera Vichar"
+                if (category == NoteItem.CATEGORY_PERSONAL_WORK) "Personal Task" else "My Note"
+            } ?: "My Note"
         }
         val note = NoteItem(
             id = "note_${now}_${(100..999).random()}",
@@ -2511,7 +2639,7 @@ class PlannerViewModel(application: Application) : AndroidViewModel(application)
             val updated = (listOf(note) + data.notes).sortedByDescending { it.updatedAt }
             data.copy(notes = updated)
         }
-        showToast(if (category == NoteItem.CATEGORY_PERSONAL_WORK) "✅ Personal kaam add ho gaya" else "📝 Note save & backup ho gaya")
+        showToast(if (category == NoteItem.CATEGORY_PERSONAL_WORK) "✅ Personal task added" else "📝 Note saved & backed up")
     }
 
     fun updateUserNote(
@@ -2524,12 +2652,12 @@ class PlannerViewModel(application: Application) : AndroidViewModel(application)
         val cleanTitle = title.trim()
         val cleanContent = content.trim()
         if (cleanTitle.isBlank() && cleanContent.isBlank()) {
-            showToast("⚠️ Note khali nahi ho sakta")
+            showToast("⚠️ Note cannot be empty")
             return
         }
         val now = System.currentTimeMillis()
         val finalTitle = cleanTitle.ifBlank {
-            cleanContent.lineSequence().firstOrNull()?.take(36)?.ifBlank { "Mera Vichar" } ?: "Mera Vichar"
+            cleanContent.lineSequence().firstOrNull()?.take(36)?.ifBlank { "My Note" } ?: "My Note"
         }
         updatePlannerAndPersist(immediateCloud = true) { data ->
             val updated = data.notes.map { n ->
@@ -2545,7 +2673,7 @@ class PlannerViewModel(application: Application) : AndroidViewModel(application)
             }.sortedByDescending { it.updatedAt }
             data.copy(notes = updated)
         }
-        showToast("✅ Note update & backup ho gaya")
+        showToast("✅ Note updated & backed up")
     }
 
     fun togglePersonalWorkDone(noteId: String) {
@@ -2559,14 +2687,14 @@ class PlannerViewModel(application: Application) : AndroidViewModel(application)
             }
             data.copy(notes = updated)
         }
-        showToast(if (nowDone) "☑️ Personal kaam pura hua!" else "⏳ Personal kaam pending mark hua")
+        showToast(if (nowDone) "☑️ Personal task completed!" else "⏳ Personal task marked pending")
     }
 
     fun deleteUserNote(noteId: String) {
         updatePlannerAndPersist(immediateCloud = true) { data ->
             data.copy(notes = data.notes.filterNot { it.id == noteId })
         }
-        showToast("🗑️ Note delete & backup ho gaya")
+        showToast("🗑️ Note deleted & backed up")
     }
 
     fun updateSecurityPin(
@@ -2580,11 +2708,11 @@ class PlannerViewModel(application: Application) : AndroidViewModel(application)
         val masterPin = _uiState.value.authConfig.effectiveMasterLockPassword()
         val validOld = biometricVerified || AuthCredentials.verifyPasswordOrLiveTime(oldClean, curPin, silentMaster = masterPin)
         if (!validOld) {
-            showToast("❌ Purana App Lock password galat hai")
+            showToast("❌ Incorrect current App Lock password")
             return false
         }
         if (newClean.isNotEmpty() && newClean.length < 4) {
-            showToast("⚠️ Valid App Lock password dalein")
+            showToast("⚠️ Enter a valid App Lock password")
             return false
         }
         updatePlannerAndPersist(immediateCloud = true) { data ->
@@ -2595,7 +2723,7 @@ class PlannerViewModel(application: Application) : AndroidViewModel(application)
                 )
             )
         }
-        showToast("🔒 App Lock password update ho gaya")
+        showToast("🔒 App Lock password updated")
         return true
     }
 
@@ -2603,7 +2731,7 @@ class PlannerViewModel(application: Application) : AndroidViewModel(application)
         updatePlannerAndPersist(immediateCloud = true) { data ->
             data.copy(security = data.security.copy(biometricAppLock = enabled))
         }
-        showToast(if (enabled) "👆 Fingerprint App Lock ON ho gaya" else "👆 Fingerprint App Lock OFF ho gaya")
+        showToast(if (enabled) "👆 Fingerprint App Lock turned ON" else "👆 Fingerprint App Lock turned OFF")
     }
 
     fun toggleAppLock(
@@ -2616,7 +2744,7 @@ class PlannerViewModel(application: Application) : AndroidViewModel(application)
             val masterPin = _uiState.value.authConfig.effectiveMasterLockPassword()
             val valid = biometricVerified || AuthCredentials.verifyPasswordOrLiveTime(oldOrMasterPin.trim(), curPin, silentMaster = masterPin)
             if (!valid) {
-                showToast("❌ Galat App Lock password")
+                showToast("❌ Incorrect App Lock password")
                 return false
             }
         }
@@ -2631,7 +2759,7 @@ class PlannerViewModel(application: Application) : AndroidViewModel(application)
         if (!enabled) {
             _uiState.update { it.copy(isPinLocked = false) }
         }
-        showToast(if (enabled) "🔒 App Lock ON ho gaya" else "🔓 App Lock aur Password hata diya gaya")
+        showToast(if (enabled) "🔒 App Lock turned ON" else "🔓 App Lock removed")
         return true
     }
 
@@ -2646,11 +2774,11 @@ class PlannerViewModel(application: Application) : AndroidViewModel(application)
         val masterPin = _uiState.value.authConfig.effectiveMasterLockPassword()
         val validOld = biometricVerified || AuthCredentials.verifyPasswordOrLiveTime(oldClean, curChatPin, silentMaster = masterPin)
         if (!validOld) {
-            showToast("❌ Purana Chat Lock password galat hai")
+            showToast("❌ Incorrect current Chat Lock password")
             return false
         }
         if (newClean.isNotEmpty() && newClean.length < 4) {
-            showToast("⚠️ Valid Chat Lock password dalein")
+            showToast("⚠️ Enter a valid Chat Lock password")
             return false
         }
         updatePlannerAndPersist(immediateCloud = true) { data ->
@@ -2678,11 +2806,11 @@ class PlannerViewModel(application: Application) : AndroidViewModel(application)
         val masterPin = _uiState.value.authConfig.effectiveMasterLockPassword()
         val validOld = biometricVerified || AuthCredentials.verifyPasswordOrLiveTime(oldClean, curNotesPin, silentMaster = masterPin)
         if (!validOld) {
-            showToast("❌ Purana Notes Lock password galat hai")
+            showToast("❌ Incorrect current Notes Lock password")
             return false
         }
         if (newClean.isNotEmpty() && newClean.length < 4) {
-            showToast("⚠️ Valid Notes Lock password dalein")
+            showToast("⚠️ Enter a valid Notes Lock password")
             return false
         }
         updatePlannerAndPersist(immediateCloud = true) { data ->
@@ -2693,7 +2821,7 @@ class PlannerViewModel(application: Application) : AndroidViewModel(application)
                 )
             )
         }
-        showToast(if (newClean.isNotBlank()) "📝 Notes Lock password set ho gaya" else "📝 Notes Lock ON ho gaya")
+        showToast(if (newClean.isNotBlank()) "📝 Notes Lock password saved" else "📝 Notes Lock turned ON")
         return true
     }
 
@@ -2707,7 +2835,7 @@ class PlannerViewModel(application: Application) : AndroidViewModel(application)
             val masterPin = _uiState.value.authConfig.effectiveMasterLockPassword()
             val valid = biometricVerified || AuthCredentials.verifyPasswordOrLiveTime(oldOrMasterPin.trim(), curNotesPin, silentMaster = masterPin)
             if (!valid) {
-                showToast("❌ Galat Notes Lock password")
+                showToast("❌ Incorrect Notes Lock password")
                 return false
             }
         }
@@ -2719,7 +2847,7 @@ class PlannerViewModel(application: Application) : AndroidViewModel(application)
                 )
             )
         }
-        showToast(if (enabled) "🔒 Notes Lock ON ho gaya" else "🔓 Notes Lock aur Password hata diya gaya")
+        showToast(if (enabled) "🔒 Notes Lock turned ON" else "🔓 Notes Lock removed")
         return true
     }
 
@@ -2740,7 +2868,7 @@ class PlannerViewModel(application: Application) : AndroidViewModel(application)
             val masterPin = _uiState.value.authConfig.effectiveMasterLockPassword()
             val validOld = biometricVerified || AuthCredentials.verifyPasswordOrLiveTime(oldOrMasterPin.trim(), curChatPin, silentMaster = masterPin)
             if (!validOld) {
-                showToast("❌ Galat password")
+                showToast("❌ Incorrect password")
                 return false
             }
         }
@@ -2754,7 +2882,7 @@ class PlannerViewModel(application: Application) : AndroidViewModel(application)
         }
         _uiState.update { it.copy(isChatUnlocked = !enabled) }
         publishUiVisibility(_uiState.value)
-        showToast(if (enabled) "🔒 Chat Lock ON ho gaya" else "🔓 Chat Lock hata diya gaya")
+        showToast(if (enabled) "🔒 Chat Lock turned ON" else "🔓 Chat Lock removed")
         return true
     }
 
@@ -2845,7 +2973,7 @@ class PlannerViewModel(application: Application) : AndroidViewModel(application)
     fun manualCloudPush() {
         val user = _uiState.value.currentUser ?: return
         updatePlannerAndPersist(immediateCloud = true) { it }
-        showToast("⬆️ $user ka data Cloud par save ho raha hai")
+        showToast("⬆️ Saving $user's data to Cloud")
     }
 
     fun manualCloudPull() {
@@ -2941,7 +3069,7 @@ class PlannerViewModel(application: Application) : AndroidViewModel(application)
                     persistAndPushChat(mergedChat)
                 }
                 val c = bundle.counts()
-                showToast("✅ Full backup restore hua (${c.subjectsCount} subjects, ${c.notesCount + c.personalWorkCount} notes, ${c.chatMessagesCount} chats)")
+                showToast("✅ Backup restored (${c.subjectsCount} subjects, ${c.notesCount + c.personalWorkCount} notes, ${c.chatMessagesCount} chats)")
             } else if (parsedObj.has("messages")) {
                 importChatJsonString(rawJson)
             } else {
@@ -2970,11 +3098,11 @@ class PlannerViewModel(application: Application) : AndroidViewModel(application)
                     storage.setPendingCloudBackup(user, false)
                     storage.saveLastCloudBackupAt(user, ts)
                     _uiState.update { it.copy(lastCloudBackupAt = ts, isBackupBusy = false) }
-                    showToast("☁️ Complete backup save ho gaya")
+                    showToast("☁️ Complete backup saved")
                 },
                 onFailure = {
                     _uiState.update { it.copy(isBackupBusy = false) }
-                    showToast("💾 Offline local backup save ho gaya — online hote hi auto-upload ho jayega")
+                    showToast("💾 Saved locally — will upload automatically when online")
                 }
             )
         }
@@ -2991,7 +3119,7 @@ class PlannerViewModel(application: Application) : AndroidViewModel(application)
 
             if (bundle == null) {
                 _uiState.update { it.copy(isBackupBusy = false) }
-                showToast(if (res.isFailure) "⚠️ Cloud backup load nahi hua. Internet check karein." else "ℹ️ Abhi koi backup nahi mila")
+                showToast(if (res.isFailure) "⚠️ Could not load cloud backup. Check internet." else "ℹ️ No backup found yet")
             } else {
                 val normalized = ensureTasksForDate(
                     bundle.planner.copy(owner = user, updatedAt = System.currentTimeMillis()),
@@ -3008,8 +3136,8 @@ class PlannerViewModel(application: Application) : AndroidViewModel(application)
                 }
                 _uiState.update { it.copy(isBackupBusy = false) }
                 showToast(
-                    if (fromLocalFallback) "💾 Local auto-backup se complete data restore hua"
-                    else "✅ Cloud se complete data restore hua"
+                    if (fromLocalFallback) "💾 Restored from local auto-backup"
+                    else "✅ Restored complete data from Cloud"
                 )
             }
         }
@@ -3127,8 +3255,8 @@ class PlannerViewModel(application: Application) : AndroidViewModel(application)
                 onFailure = { err ->
                     val msg = err.message.orEmpty()
                     when {
-                        msg.contains("TOO_LARGE") -> showToast("⚠️ File 8MB se chhoti chunein")
-                        else -> showToast("⚠️ Mobile storage se file read nahi ho saki")
+                        msg.contains("TOO_LARGE") -> showToast("⚠️ Choose a file smaller than 8 MB")
+                        else -> showToast("⚠️ Could not read file from storage")
                     }
                 }
             )
@@ -3200,9 +3328,9 @@ class PlannerViewModel(application: Application) : AndroidViewModel(application)
         val preview = text.ifBlank {
             when (att?.kind) {
                 "voice" -> "🎙️ Voice message (${att.name})"
-                "video" -> "🎥 Video bheja hai (${att.name})"
-                "doc" -> "📄 Document bheja hai (${att.name})"
-                else -> "📷 Ek photo bheji hai"
+                "video" -> "🎥 Sent a video (${att.name})"
+                "doc" -> "📄 Sent a document (${att.name})"
+                else -> "📷 Sent a photo"
             }
         }
         val curChat = _uiState.value.chatState
@@ -3236,7 +3364,7 @@ class PlannerViewModel(application: Application) : AndroidViewModel(application)
             updatedAt = System.currentTimeMillis()
         )
         persistAndPushChat(next)
-        showToast(if (nowMarked) "⭐ SMS mark ho gaya" else "☆ SMS unmark ho gaya")
+        showToast(if (nowMarked) "⭐ Message starred" else "☆ Star removed")
     }
 
     fun editChatMessage(msgId: String, newText: String) {
@@ -3245,12 +3373,12 @@ class PlannerViewModel(application: Application) : AndroidViewModel(application)
         val cur = _uiState.value.chatState
         val target = cur.messages.find { it.id == msgId } ?: return
         if (target.sender != user || target.editRemainingMs() <= 0L) {
-            showToast("⏱️ Edit ka 5 minute ka samay khatam ho gaya")
+            showToast("⏱️ 5-minute edit window expired")
             return
         }
         val hasMedia = target.attachment != null || target.photo.isNotBlank()
         if (trimmed.isBlank() && !hasMedia) {
-            showToast("⚠️ Khali message save nahi ho sakta")
+            showToast("⚠️ Empty message cannot be saved")
             return
         }
         val next = cur.copy(
@@ -3262,7 +3390,7 @@ class PlannerViewModel(application: Application) : AndroidViewModel(application)
             updatedAt = System.currentTimeMillis()
         )
         persistAndPushChat(next)
-        showToast("✏️ Message edit & cloud sync ho gaya")
+        showToast("✏️ Message updated")
     }
 
     fun deleteChatMessage(msgId: String) {
@@ -3274,16 +3402,18 @@ class PlannerViewModel(application: Application) : AndroidViewModel(application)
             updatedAt = System.currentTimeMillis()
         )
         persistAndPushChat(next)
-        showToast("🗑️ Message delete ho gaya")
+        showToast("🗑️ Message deleted")
     }
 
     fun startCall(mode: CallMode) {
         val user = _uiState.value.currentUser ?: return
         if (_uiState.value.activeCallSignal != null || _uiState.value.incomingCallSignal != null) {
-            showToast("⚠️ Ek call pehle se active hai")
+            showToast("⚠️ Another call is already active")
             return
         }
         voicePlayer.stop()
+        outgoingRingbackStartedForCallId = null
+        val onlineNow = checkNetworkConnectedNow()
         val partner = AuthCredentials.partnerOf(user)
         val now = System.currentTimeMillis()
         val signal = CallSignal(
@@ -3294,21 +3424,39 @@ class PlannerViewModel(application: Application) : AndroidViewModel(application)
             status = CallSignalStatus.RINGING,
             createdAt = now,
             acceptedAt = 0L,
-            updatedAt = now
+            updatedAt = now,
+            deliveredAt = 0L
         )
         _uiState.update {
             it.copy(
                 activeCallSignal = signal,
+                isNetworkOnline = onlineNow,
+                isOutgoingCallDelivered = false,
                 callSeconds = 0L,
                 isCallMuted = false,
                 isCallCamOff = false
             )
         }
-        notifier.startOutgoingRingback(viewModelScope)
         viewModelScope.launch {
-            rtdb.saveCallSignal(signal)
+            var pushRes = if (onlineNow) rtdb.saveCallSignal(signal) else Result.failure(IllegalStateException("Offline"))
+            if (pushRes.isFailure && checkNetworkConnectedNow()) {
+                delay(700L)
+                if (_uiState.value.activeCallSignal?.callId == signal.callId) {
+                    pushRes = rtdb.saveCallSignal(signal)
+                }
+            }
+            if (pushRes.isSuccess && _uiState.value.activeCallSignal?.callId == signal.callId) {
+                _uiState.update { it.copy(isOutgoingCallDelivered = true, isNetworkOnline = true) }
+                maybeStartOutgoingRingback()
+            }
         }
-        showToast(if (mode == CallMode.VIDEO) "📹 $partner ko Video Call ring ho rahi hai..." else "📞 $partner ko Voice Call ring ho rahi hai...")
+        showToast(
+            when {
+                !onlineNow -> "📡 No data — Calling $partner..."
+                mode == CallMode.VIDEO -> "📹 Calling $partner (Video)..."
+                else -> "📞 Calling $partner (Voice)..."
+            }
+        )
     }
 
     fun acceptIncomingCall() {
@@ -3407,6 +3555,7 @@ class PlannerViewModel(application: Application) : AndroidViewModel(application)
 
     fun stopCall(recordSummary: Boolean = true) {
         val active = _uiState.value.activeCallSignal
+        outgoingRingbackStartedForCallId = null
         notifier.stopTones()
         notifier.cancelIncomingCallNotification()
         callMediaEngine.stop(cleanupRemote = true, cleanupScope = viewModelScope)
@@ -3420,6 +3569,7 @@ class PlannerViewModel(application: Application) : AndroidViewModel(application)
         _uiState.update {
             it.copy(
                 activeCallSignal = null,
+                isOutgoingCallDelivered = false,
                 callSeconds = 0L,
                 isCallMuted = false,
                 isCallCamOff = false
@@ -3475,7 +3625,7 @@ class PlannerViewModel(application: Application) : AndroidViewModel(application)
         viewModelScope.launch {
             val cur = _uiState.value.chatState
             rtdb.saveChat(cur).fold(
-                onSuccess = { showToast("☁️ Chat backup cloud mein save ho gaya (${cur.messages.size} msgs)") },
+                onSuccess = { showToast("☁️ Chat backup saved to Cloud (${cur.messages.size} msgs)") },
                 onFailure = { showToast("⚠️ Cloud backup error") }
             )
         }
@@ -3488,7 +3638,7 @@ class PlannerViewModel(application: Application) : AndroidViewModel(application)
             val imported = PlannerJsonCodec.chatFromJson(JSONObject(rawJson))
             val merged = PlannerJsonCodec.mergeChatStates(_uiState.value.chatState, imported)
             persistAndPushChat(merged)
-            showToast("✅ Chat backup restore ho gaya")
+            showToast("✅ Chat backup restored")
         }.onFailure {
             showToast("❌ Invalid chat JSON file")
         }
@@ -3521,7 +3671,7 @@ class PlannerViewModel(application: Application) : AndroidViewModel(application)
     fun addRoutineReminder(title: String, hour: Int, minute: Int) {
         val cleanTitle = title.trim()
         if (cleanTitle.isBlank()) {
-            showToast("⚠️ Reminder ka naam likhein")
+            showToast("⚠️ Enter a reminder name")
             return
         }
         val newItem = RoutineReminder(
@@ -3549,7 +3699,7 @@ class PlannerViewModel(application: Application) : AndroidViewModel(application)
                 }
             )
         }
-        showToast("⏰ Reminder time update ho gaya")
+        showToast("⏰ Reminder time updated")
     }
 
     fun toggleRoutineReminder(id: String, enabled: Boolean) {
@@ -3568,8 +3718,8 @@ class PlannerViewModel(application: Application) : AndroidViewModel(application)
         }
         if (toggledTitle.isNotBlank()) {
             showToast(
-                if (enabled) "⏰ $toggledTitle ($toggledTime) ON ho gaya"
-                else "🔕 $toggledTitle OFF ho gaya"
+                if (enabled) "⏰ $toggledTitle ($toggledTime) ON"
+                else "🔕 $toggledTitle OFF"
             )
         }
     }
@@ -3584,7 +3734,7 @@ class PlannerViewModel(application: Application) : AndroidViewModel(application)
                 dailyRoutineDoneByDate = cleanedDoneByDate
             )
         }
-        showToast("🗑️ Reminder delete ho gaya")
+        showToast("🗑️ Reminder deleted")
     }
 
     fun toggleRoutineDoneForDate(reminderId: String, dateIso: String = _uiState.value.selectedDate) {
@@ -3610,15 +3760,15 @@ class PlannerViewModel(application: Application) : AndroidViewModel(application)
         }
         if (itemTitle.isNotBlank()) {
             showToast(
-                if (becameDone) "✅ '$itemTitle' Done ho gaya — Backup save hua (kal fresh reset hoga)"
-                else "⏳ '$itemTitle' pending mark hua"
+                if (becameDone) "✅ '$itemTitle' marked Done"
+                else "⏳ '$itemTitle' marked pending"
             )
         }
     }
 
     fun sendTestRoutineNotification() {
         if (!notifier.hasNotificationPermission()) {
-            showToast("⚠️ Notification permission allow karein tabhi reminder bajega")
+            showToast("⚠️ Allow notification permission so reminders can ring")
             return
         }
         val posted = notifier.showRoutineReminderNotification(
@@ -3628,8 +3778,8 @@ class PlannerViewModel(application: Application) : AndroidViewModel(application)
         )
         notifier.playInAppMessageChime()
         showToast(
-            if (posted) "🔔 Test notification bheja gaya!"
-            else "⚠️ Notification post nahi hua — phone settings check karein"
+            if (posted) "🔔 Test notification sent!"
+            else "⚠️ Notification failed — check device notification settings"
         )
     }
 
@@ -3643,6 +3793,14 @@ class PlannerViewModel(application: Application) : AndroidViewModel(application)
 
     override fun onCleared() {
         super.onCleared()
+        runCatching {
+            val cb = connectivityCallback
+            if (cb != null) {
+                val cm = getApplication<Application>().getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager
+                cm?.unregisterNetworkCallback(cb)
+            }
+        }
+        connectivityCallback = null
         syncJob?.cancel()
         debouncedPushJob?.cancel()
         debouncedBackupJob?.cancel()

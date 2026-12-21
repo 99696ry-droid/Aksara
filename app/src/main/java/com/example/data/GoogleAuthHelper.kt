@@ -64,7 +64,7 @@ object GoogleAuthHelper {
                 scope.launch {
                     signOutInternal(credentialManager)
                     onRejectedOrUnauthenticated(
-                        "❌ Yeh Gmail account authorized nahi hai. Sirf registered Gmail se sign-in karein."
+                        "❌ This Gmail account is not authorized. Please sign in with a registered Gmail account."
                     )
                 }
             }
@@ -109,7 +109,7 @@ object GoogleAuthHelper {
                     } else {
                         signOutInternal(credentialManager)
                         onRejectedOrUnauthenticated(
-                            "❌ Access Denied! Yeh email (${authResult.user?.email ?: "Unknown"}) authorized nahi hai."
+                            "❌ Access Denied! This email (${authResult.user?.email ?: "Unknown"}) is not authorized."
                         )
                     }
                 } else {
@@ -132,7 +132,7 @@ object GoogleAuthHelper {
         onAuthCancelled: () -> Unit = {}
     ) {
         val activity = context.findActivity() ?: run {
-            onAuthError("Activity context nahi mila. App dubara kholein.")
+            onAuthError("Activity context unavailable. Please reopen the app.")
             return
         }
         val clientId = try {
@@ -161,15 +161,15 @@ object GoogleAuthHelper {
                     } else {
                         val attemptedEmail = fbUser?.email ?: "Selected account"
                         val reason = if (fbUser != null && !fbUser.isEmailVerified) {
-                            "❌ Email verify nahi hai ($attemptedEmail). Verified Gmail account se sign-in karein."
+                            "❌ Email is not verified ($attemptedEmail). Please sign in with a verified Gmail account."
                         } else {
-                            "❌ Access Denied ($attemptedEmail)! Sirf authorized Gmail accounts hi login kar sakte hain."
+                            "❌ Access Denied ($attemptedEmail)! Only authorized Gmail accounts can sign in."
                         }
                         signOutInternal(credentialManager)
                         onAuthError(reason)
                     }
                 } else {
-                    onAuthError("⚠️ Google credential valid nahi hai.")
+                    onAuthError("⚠️ Google credential is invalid.")
                 }
             } catch (e: GetCredentialCancellationException) {
                 Log.w("Auth", "Google Sign-In flow cancelled or dismissed: ${e.message}", e)
@@ -178,7 +178,7 @@ object GoogleAuthHelper {
                 throw e
             } catch (e: Exception) {
                 Log.e("Auth", "Google Sign-In failed", e)
-                onAuthError(e.localizedMessage ?: "Google Sign-In fail ho gaya.")
+                onAuthError(e.localizedMessage ?: "Google Sign-In failed.")
             }
         }
     }

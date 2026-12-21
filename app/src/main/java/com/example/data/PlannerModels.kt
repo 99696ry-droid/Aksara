@@ -346,10 +346,10 @@ data class TestRecordEntry(
     fun accuracyStatus(): String {
         val acc = accuracyPercent()
         return when {
-            acc >= 85 -> "🌟 Bahut Badhiya"
-            acc >= 70 -> "✅ Achhi Accuracy"
-            acc >= 50 -> "📈 Sudhar Jari"
-            else -> "⚠️ Focus Karein"
+            acc >= 85 -> "🌟 Excellent"
+            acc >= 70 -> "✅ Good Accuracy"
+            acc >= 50 -> "📈 Keep Improving"
+            else -> "⚠️ Needs Focus"
         }
     }
 
@@ -705,7 +705,8 @@ data class CallSignal(
     val status: CallSignalStatus = CallSignalStatus.ENDED,
     val createdAt: Long = 0L,
     val acceptedAt: Long = 0L,
-    val updatedAt: Long = 0L
+    val updatedAt: Long = 0L,
+    val deliveredAt: Long = 0L
 ) {
     fun connectedSeconds(nowMillis: Long = System.currentTimeMillis()): Long {
         if (status != CallSignalStatus.ACCEPTED || acceptedAt <= 0L) return 0L
@@ -735,9 +736,9 @@ object DefaultCivilData {
     fun dailyTemplates(): List<DailyTaskTemplate> = emptyList()
 
     fun routineReminders(): List<RoutineReminder> = listOf(
-        RoutineReminder("rr_wake", "🌅 Subah Uthna", 5, 30, enabled = false),
-        RoutineReminder("rr_library", "📚 Library Jana", 8, 0, enabled = false),
-        RoutineReminder("rr_sleep", "🌙 Sone Ka Time", 22, 30, enabled = false)
+        RoutineReminder("rr_wake", "🌅 Wake Up", 5, 30, enabled = false),
+        RoutineReminder("rr_library", "📚 Go to Library", 8, 0, enabled = false),
+        RoutineReminder("rr_sleep", "🌙 Sleep Time", 22, 30, enabled = false)
     )
 
     fun createUserState(userName: String): PlannerAppData {
@@ -905,6 +906,57 @@ object PlannerFormatting {
             bytes < 1024L -> "$bytes B"
             bytes < 1024L * 1024L -> String.format(Locale.US, "%.1f KB", bytes / 1024.0)
             else -> String.format(Locale.US, "%.1f MB", bytes / (1024.0 * 1024.0))
+        }
+    }
+
+    fun outgoingCallStageLabel(
+        isNetworkOnline: Boolean,
+        isDeliveredToCloud: Boolean,
+        isPartnerReachable: Boolean
+    ): String {
+        return if (isNetworkOnline && isDeliveredToCloud && isPartnerReachable) {
+            "● Ringing..."
+        } else {
+            "● Calling..."
+        }
+    }
+
+    private fun yesterdayIsoFor(todayIso: String): String {
+        val parts = todayIso.split("-")
+        if (parts.size != 3) return ""
+        val y = parts[0].toIntOrNull() ?: return ""
+        val m = (parts[1].toIntOrNull() ?: return "") - 1
+        val d = parts[2].toIntOrNull() ?: return ""
+        val cal = istCalendar().apply {
+            set(y, m.coerceIn(0, 11), d.coerceIn(1, 31), 12, 0, 0)
+            add(java.util.Calendar.DAY_OF_MONTH, -1)
+        }
+        return todayIso(cal.timeInMillis)
+    }
+
+    fun formatChatDateSeparator(
+        sentAtMillis: Long,
+        todayIso: String = todayIso()
+    ): String {
+        if (sentAtMillis <= 0L) return "Today"
+        val dateIso = todayIso(sentAtMillis)
+        if (dateIso == todayIso) return "Today"
+        if (dateIso == yesterdayIsoFor(todayIso)) return "Yesterday"
+        return SimpleDateFormat("dd MMMM yyyy", Locale.US).apply {
+            timeZone = IST_TIMEZONE
+        }.format(Date(sentAtMillis))
+    }
+
+    fun formatNoteDateGroupHeader(
+        updatedAtMillis: Long,
+        todayIso: String = todayIso()
+    ): String {
+        if (updatedAtMillis <= 0L) return "Earlier Notes"
+        val dateIso = todayIso(updatedAtMillis)
+        return when (dateIso) {
+            todayIso -> "Today ($dateIso)"
+            yesterdayIsoFor(todayIso) -> "Yesterday ($dateIso)"
+            else -> formatLiveDate(updatedAtMillis)
         }
     }
 }
@@ -1600,6 +1652,7 @@ object PlannerJsonCodec {
             put("createdAt", signal.createdAt)
             put("acceptedAt", signal.acceptedAt)
             put("updatedAt", signal.updatedAt)
+            put("deliveredAt", signal.deliveredAt)
         }
     }
 
@@ -1617,7 +1670,8 @@ object PlannerJsonCodec {
             status = CallSignalStatus.fromWire(raw.optString("status")),
             createdAt = raw.optLong("createdAt", 0L),
             acceptedAt = raw.optLong("acceptedAt", 0L),
-            updatedAt = raw.optLong("updatedAt", 0L)
+            updatedAt = raw.optLong("updatedAt", 0L),
+            deliveredAt = raw.optLong("deliveredAt", 0L)
         )
     }
 
@@ -1779,7 +1833,41 @@ data class DashboardLineGraphData(
     val subjectSeries: List<SubjectStudySeries>
 )
 
+data class OverallSyllabusProgress(
+    val completedPercent: Int,
+    val remainingPercent: Int,
+    val completedUnits: Int,
+    val totalUnits: Int
+)
+
 object StudyAnalytics {
+    fun overallSyllabusProgress(subjects: List<SubjectItem>): OverallSyllabusProgress {
+        if (subjects.isEmpty()) {
+            return OverallSyllabusProgress(
+                completedPercent = 0,
+                remainingPercent = 100,
+                completedUnits = 0,
+                totalUnits = 0
+            )
+        }
+        val totalSteps = subjects.sumOf { (it.totalClasses * 3).coerceAtLeast(0) }
+        val doneSteps = subjects.sumOf { sub ->
+            sub.classSteps.take(sub.totalClasses).sumOf { row ->
+                (0..2).count { idx -> row.getOrElse(idx) { false } }
+            }
+        }
+        val completedUnits = subjects.sumOf { it.completedClassesCount() }
+        val totalUnits = subjects.sumOf { it.totalClasses.coerceAtLeast(0) }
+        val completedPct = if (totalSteps > 0) ((doneSteps * 100.0) / totalSteps).toInt().coerceIn(0, 100) else 0
+        val remainingPct = (100 - completedPct).coerceIn(0, 100)
+        return OverallSyllabusProgress(
+            completedPercent = completedPct,
+            remainingPercent = remainingPct,
+            completedUnits = completedUnits,
+            totalUnits = totalUnits
+        )
+    }
+
     fun completedUnitsForDate(data: PlannerAppData, dateIso: String): Int {
         val logCount = (data.dailyHistory[dateIso]?.completedLog ?: emptyList())
             .count { !it.startsWith("Task Done:") }

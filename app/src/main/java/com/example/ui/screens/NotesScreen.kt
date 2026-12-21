@@ -237,11 +237,17 @@ fun NotesScreen(
         state.plannerData.routineCompletionCountsFor(state.selectedDate)
     }
 
-    // Notes section holds only pure Vichar / Notes
+    // Notes section holds only pure Thoughts / Notes
     val pureNotes = remember(state.plannerData.notes) {
         state.plannerData.notes
             .filter { it.category != NoteItem.CATEGORY_PERSONAL_WORK }
             .sortedByDescending { it.updatedAt }
+    }
+    val todayIso = PlannerFormatting.todayIso(state.liveClockMillis)
+    val groupedNotes = remember(pureNotes, todayIso) {
+        pureNotes.groupBy { note ->
+            PlannerFormatting.formatNoteDateGroupHeader(note.updatedAt, todayIso)
+        }
     }
 
     LazyColumn(
@@ -385,7 +391,7 @@ fun NotesScreen(
                                 .testTag("routine_exact_alarm_perm_btn")
                         ) {
                             Text(
-                                text = "⏰ Exact Alarm Permission Allow Karein",
+                                text = "⏰ Allow Exact Alarm Permission",
                                 fontSize = 11.5.sp,
                                 fontWeight = FontWeight.Bold,
                                 color = MaterialTheme.colorScheme.error
@@ -395,7 +401,7 @@ fun NotesScreen(
 
                     if (routines.isEmpty()) {
                         Text(
-                            text = "Abhi koi daily routine nahi hai. \"+ Add\" dabakar time set karein.",
+                            text = "No daily routines yet. Tap \"+ Add\" to set a reminder.",
                             fontSize = 12.sp,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             modifier = Modifier.padding(vertical = 4.dp)
@@ -439,9 +445,9 @@ fun NotesScreen(
                                                 .clickable {
                                                     val willDone = !isDoneToday
                                                     pendingConfirm = NotesConfirmRequest(
-                                                        title = if (willDone) "✅ Routine Complete Karein?" else "⏳ Pending Mark Karein?",
-                                                        message = "\"${reminder.title}\" (${reminder.formattedTime12h()}) ko aaj ke liye ${if (willDone) "Complete (Done)" else "Pending"} mark karein?",
-                                                        confirmLabel = if (willDone) "Haan, Done" else "Pending Karein"
+                                                        title = if (willDone) "✅ Mark Routine Complete?" else "⏳ Mark Routine Pending?",
+                                                        message = "Mark \"${reminder.title}\" (${reminder.formattedTime12h()}) as ${if (willDone) "Complete" else "Pending"} for today?",
+                                                        confirmLabel = if (willDone) "Yes, Done" else "Mark Pending"
                                                     ) {
                                                         onToggleRoutineDone(reminder.id)
                                                     }
@@ -528,9 +534,9 @@ fun NotesScreen(
                                         IconButton(
                                             onClick = {
                                                 pendingConfirm = NotesConfirmRequest(
-                                                    title = "🗑️ Reminder Delete Karein?",
-                                                    message = "\"${reminder.title}\" (${reminder.formattedTime12h()}) ko delete karein?",
-                                                    confirmLabel = "Haan, Delete",
+                                                    title = "🗑️ Delete Reminder?",
+                                                    message = "Delete \"${reminder.title}\" (${reminder.formattedTime12h()})?",
+                                                    confirmLabel = "Yes, Delete",
                                                     isDestructive = true
                                                 ) { onDeleteRoutineReminder(reminder.id) }
                                             },
@@ -568,10 +574,10 @@ fun NotesScreen(
             }
         }
 
-        // 2) BOTTOM: Mere Vichar & Notes (slim header + inline composer + list)
+        // 2) BOTTOM: My Thoughts & Notes (slim header + popup composer trigger + date-wise slim cards)
         item {
             Card(
-                shape = RoundedCornerShape(16.dp),
+                shape = RoundedCornerShape(14.dp),
                 colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
                 border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
                 elevation = CardDefaults.cardElevation(defaultElevation = 1.dp),
@@ -582,8 +588,8 @@ fun NotesScreen(
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = 10.dp, vertical = 8.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                        .padding(horizontal = 10.dp, vertical = 6.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp)
                 ) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
@@ -596,9 +602,9 @@ fun NotesScreen(
                             modifier = Modifier.weight(1f)
                         ) {
                             Text(
-                                text = "💭 Mere Vichar & Notes",
+                                text = "💭 My Thoughts & Notes",
                                 fontWeight = FontWeight.ExtraBold,
-                                fontSize = 14.sp,
+                                fontSize = 13.5.sp,
                                 color = MaterialTheme.colorScheme.onPrimaryContainer
                             )
                             Surface(
@@ -615,69 +621,30 @@ fun NotesScreen(
                             }
                         }
                         Button(
-                            onClick = { showComposer = !showComposer },
-                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 0.dp),
+                            onClick = { showComposer = true },
+                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 0.dp),
                             shape = RoundedCornerShape(9.dp),
                             modifier = Modifier
                                 .minimumInteractiveComponentSize()
-                                .heightIn(min = 36.dp)
+                                .heightIn(min = 48.dp)
                                 .testTag("notes_tab_add_button")
                         ) {
                             Icon(
-                                imageVector = if (showComposer) Icons.Filled.Close else Icons.Filled.Add,
-                                contentDescription = if (showComposer) "Band Karein" else "Naya Vichar",
-                                modifier = Modifier.size(14.dp)
+                                imageVector = Icons.Filled.Add,
+                                contentDescription = "Add Thought or Note",
+                                modifier = Modifier.size(15.dp)
                             )
-                            Spacer(Modifier.size(3.dp))
-                            Text(if (showComposer) "Close" else "Add", fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                            Spacer(Modifier.size(4.dp))
+                            Text("Add", fontSize = 11.5.sp, fontWeight = FontWeight.Bold)
                         }
                     }
 
-                    if (showComposer) {
-                        val theme = resolvePalette(draftColorKey)
-                        val cardBg = if (isDark) theme.darkBg else theme.lightBg
-                        Surface(
-                            color = cardBg,
-                            shape = RoundedCornerShape(14.dp),
-                            border = BorderStroke(1.2.dp, theme.border),
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .testTag("notes_tab_composer")
-                        ) {
-                            NotesScreenComposer(
-                                title = draftTitle,
-                                onTitleChange = { draftTitle = it },
-                                content = draftContent,
-                                onContentChange = { draftContent = it },
-                                colorKey = draftColorKey,
-                                onColorChange = { draftColorKey = it },
-                                actionLabel = "💭 Save Vichar",
-                                onSave = {
-                                    val titleSnap = draftTitle
-                                    val contentSnap = draftContent
-                                    val colorSnap = draftColorKey
-                                    pendingConfirm = NotesConfirmRequest(
-                                        title = "💭 Vichar Save Karein?",
-                                        message = "Kya aap ye naya Vichar save karna chahte hain?",
-                                        confirmLabel = "Haan, Save Karein"
-                                    ) {
-                                        onAddNote(titleSnap, contentSnap, colorSnap, NoteItem.CATEGORY_NOTE)
-                                        draftTitle = ""
-                                        draftContent = ""
-                                        draftColorKey = "cream"
-                                        showComposer = false
-                                    }
-                                }
-                            )
-                        }
-                    }
-
-                    if (pureNotes.isEmpty() && !showComposer) {
+                    if (pureNotes.isEmpty()) {
                         Text(
-                            text = "Abhi koi Vichar / Note nahi hai. Upar \"Add\" dabakar likhein.",
+                            text = "No thoughts or notes yet. Tap \"+ Add\" to write one.",
                             fontSize = 11.5.sp,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.padding(vertical = 4.dp)
+                            modifier = Modifier.padding(bottom = 4.dp)
                         )
                     }
                 }
@@ -685,152 +652,254 @@ fun NotesScreen(
         }
 
         if (pureNotes.isNotEmpty()) {
-            items(pureNotes, key = { it.id }) { note ->
-                val theme = resolvePalette(note.colorKey)
-                val cardBg = if (isDark) theme.darkBg else theme.lightBg
-                Surface(
-                    color = cardBg,
-                    shape = RoundedCornerShape(15.dp),
-                    border = BorderStroke(1.3.dp, theme.border),
-                    tonalElevation = 1.dp,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clickable {
-                            pendingConfirm = NotesConfirmRequest(
-                                title = "✏️ Note Edit Karein?",
-                                message = "\"${note.title}\" ko edit karne ke liye aage badhein?",
-                                confirmLabel = "Haan, Edit"
-                            ) {
-                                if (state.plannerData.security.lockNotes) {
-                                    authTargetNote = note to PendingNoteAuthAction.EDIT
-                                } else {
-                                    editingNote = note
+            groupedNotes.forEach { (dateHeader, dayNotes) ->
+                item(key = "note_date_group_$dateHeader") {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(top = 2.dp, start = 2.dp, end = 2.dp)
+                            .testTag("note_date_header_$dateHeader"),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Surface(
+                            color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.72f),
+                            shape = CircleShape
+                        ) {
+                            Text(
+                                text = "📅 $dateHeader",
+                                fontSize = 10.sp,
+                                fontWeight = FontWeight.ExtraBold,
+                                color = MaterialTheme.colorScheme.onPrimaryContainer,
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
+                            )
+                        }
+                        Text(
+                            text = "${dayNotes.size} ${if (dayNotes.size == 1) "note" else "notes"}",
+                            fontSize = 9.5.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                }
+
+                items(dayNotes, key = { it.id }) { note ->
+                    val theme = resolvePalette(note.colorKey)
+                    val cardBg = if (isDark) theme.darkBg else theme.lightBg
+                    Surface(
+                        color = cardBg,
+                        shape = RoundedCornerShape(12.dp),
+                        border = BorderStroke(1.dp, theme.border),
+                        tonalElevation = 1.dp,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable {
+                                pendingConfirm = NotesConfirmRequest(
+                                    title = "✏️ Edit Note?",
+                                    message = "Open \"${note.title}\" for editing?",
+                                    confirmLabel = "Yes, Edit"
+                                ) {
+                                    if (state.plannerData.security.lockNotes) {
+                                        authTargetNote = note to PendingNoteAuthAction.EDIT
+                                    } else {
+                                        editingNote = note
+                                    }
                                 }
                             }
-                        }
-                        .testTag("note_item_${note.id}")
-                ) {
-                    Row(modifier = Modifier.fillMaxWidth()) {
-                        Box(
-                            modifier = Modifier
-                                .widthIn(min = 5.dp)
-                                .background(theme.border)
-                        )
-                        Column(
-                            modifier = Modifier
-                                .weight(1f)
-                                .padding(horizontal = 12.dp, vertical = 10.dp),
-                            verticalArrangement = Arrangement.spacedBy(6.dp)
-                        ) {
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.SpaceBetween
+                            .testTag("note_item_${note.id}")
+                    ) {
+                        Row(modifier = Modifier.fillMaxWidth()) {
+                            Box(
+                                modifier = Modifier
+                                    .widthIn(min = 4.dp)
+                                    .background(theme.border)
+                            )
+                            Column(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .padding(horizontal = 10.dp, vertical = 7.dp),
+                                verticalArrangement = Arrangement.spacedBy(3.dp)
                             ) {
                                 Row(
+                                    modifier = Modifier.fillMaxWidth(),
                                     verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                    modifier = Modifier.weight(1f)
+                                    horizontalArrangement = Arrangement.SpaceBetween
                                 ) {
-                                    Surface(
-                                        shape = CircleShape,
-                                        color = theme.border.copy(alpha = 0.25f)
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(5.dp),
+                                        modifier = Modifier.weight(1f)
                                     ) {
+                                        Surface(
+                                            shape = CircleShape,
+                                            color = theme.border.copy(alpha = 0.25f)
+                                        ) {
+                                            Text(
+                                                text = theme.label,
+                                                fontSize = 8.5.sp,
+                                                fontWeight = FontWeight.ExtraBold,
+                                                color = MaterialTheme.colorScheme.onPrimaryContainer,
+                                                modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.5.dp)
+                                            )
+                                        }
                                         Text(
-                                            text = theme.label,
-                                            fontSize = 9.sp,
+                                            text = note.title,
                                             fontWeight = FontWeight.ExtraBold,
+                                            fontSize = 13.sp,
                                             color = MaterialTheme.colorScheme.onPrimaryContainer,
-                                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                            modifier = Modifier.weight(1f)
                                         )
                                     }
+                                    Row(verticalAlignment = Alignment.CenterVertically) {
+                                        IconButton(
+                                            onClick = {
+                                                pendingConfirm = NotesConfirmRequest(
+                                                    title = "✏️ Edit Note?",
+                                                    message = if (state.plannerData.security.lockNotes) {
+                                                        "Verify Notes Lock to edit \"${note.title}\"."
+                                                    } else {
+                                                        "Open \"${note.title}\" for editing?"
+                                                    },
+                                                    confirmLabel = "Yes, Edit"
+                                                ) {
+                                                    if (state.plannerData.security.lockNotes) {
+                                                        authTargetNote = note to PendingNoteAuthAction.EDIT
+                                                    } else {
+                                                        editingNote = note
+                                                    }
+                                                }
+                                            },
+                                            modifier = Modifier
+                                                .minimumInteractiveComponentSize()
+                                                .testTag("edit_note_${note.id}")
+                                        ) {
+                                            Icon(
+                                                imageVector = Icons.Filled.Edit,
+                                                contentDescription = "Edit Note",
+                                                tint = MaterialTheme.colorScheme.primary,
+                                                modifier = Modifier.size(16.dp)
+                                            )
+                                        }
+                                        IconButton(
+                                            onClick = {
+                                                pendingConfirm = NotesConfirmRequest(
+                                                    title = "🗑️ Delete Note?",
+                                                    message = "Are you sure you want to delete \"${note.title}\"?",
+                                                    confirmLabel = "Yes, Delete",
+                                                    isDestructive = true
+                                                ) {
+                                                    if (state.plannerData.security.lockNotes) {
+                                                        authTargetNote = note to PendingNoteAuthAction.DELETE
+                                                    } else {
+                                                        onDeleteNote(note.id)
+                                                    }
+                                                }
+                                            },
+                                            modifier = Modifier
+                                                .minimumInteractiveComponentSize()
+                                                .testTag("delete_note_${note.id}")
+                                        ) {
+                                            Icon(
+                                                imageVector = Icons.Filled.Delete,
+                                                contentDescription = "Delete Note",
+                                                tint = StatusDanger,
+                                                modifier = Modifier.size(16.dp)
+                                            )
+                                        }
+                                    }
+                                }
+
+                                if (note.content.isNotBlank()) {
                                     Text(
-                                        text = note.title,
-                                        fontWeight = FontWeight.ExtraBold,
-                                        fontSize = 14.sp,
-                                        color = MaterialTheme.colorScheme.onPrimaryContainer,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis,
-                                        modifier = Modifier.weight(1f)
+                                        text = note.content,
+                                        fontSize = 12.5.sp,
+                                        lineHeight = 17.sp,
+                                        color = MaterialTheme.colorScheme.onSurface
                                     )
                                 }
-                                Row(verticalAlignment = Alignment.CenterVertically) {
-                                    IconButton(
-                                        onClick = {
-                                            pendingConfirm = NotesConfirmRequest(
-                                                title = "✏️ Note Edit Karein?",
-                                                message = if (state.plannerData.security.lockNotes) {
-                                                    "\"${note.title}\" ko edit karne ke liye Notes Lock verify karein."
-                                                } else {
-                                                    "\"${note.title}\" ko edit karein?"
-                                                },
-                                                confirmLabel = "Haan, Edit"
-                                            ) {
-                                                if (state.plannerData.security.lockNotes) {
-                                                    authTargetNote = note to PendingNoteAuthAction.EDIT
-                                                } else {
-                                                    editingNote = note
-                                                }
-                                            }
-                                        },
-                                        modifier = Modifier
-                                            .minimumInteractiveComponentSize()
-                                            .testTag("edit_note_${note.id}")
-                                    ) {
-                                        Icon(
-                                            imageVector = Icons.Filled.Edit,
-                                            contentDescription = "Edit Note",
-                                            tint = MaterialTheme.colorScheme.primary,
-                                            modifier = Modifier.size(18.dp)
-                                        )
-                                    }
-                                    IconButton(
-                                        onClick = {
-                                            pendingConfirm = NotesConfirmRequest(
-                                                title = "🗑️ Note Delete Karein?",
-                                                message = "Kya aap waqai \"${note.title}\" ko delete karna chahte hain?",
-                                                confirmLabel = "Haan, Delete",
-                                                isDestructive = true
-                                            ) {
-                                                if (state.plannerData.security.lockNotes) {
-                                                    authTargetNote = note to PendingNoteAuthAction.DELETE
-                                                } else {
-                                                    onDeleteNote(note.id)
-                                                }
-                                            }
-                                        },
-                                        modifier = Modifier
-                                            .minimumInteractiveComponentSize()
-                                            .testTag("delete_note_${note.id}")
-                                    ) {
-                                        Icon(
-                                            imageVector = Icons.Filled.Delete,
-                                            contentDescription = "Delete Note",
-                                            tint = StatusDanger,
-                                            modifier = Modifier.size(18.dp)
-                                        )
-                                    }
+
+                                val stamp = PlannerFormatting.formatNoteTimestamp(note.updatedAt)
+                                if (stamp.isNotBlank()) {
+                                    Text(
+                                        text = "🕒 $stamp IST",
+                                        fontSize = 9.5.sp,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
                                 }
                             }
-
-                            if (note.content.isNotBlank()) {
-                                Text(
-                                    text = note.content,
-                                    fontSize = 13.sp,
-                                    lineHeight = 19.sp,
-                                    color = MaterialTheme.colorScheme.onSurface
-                                )
-                            }
-
-                            val stamp = PlannerFormatting.formatNoteTimestamp(note.updatedAt)
-                            if (stamp.isNotBlank()) {
-                                Text(
-                                    text = "🕒 $stamp IST",
-                                    fontSize = 10.sp,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-                            }
                         }
+                    }
+                }
+            }
+        }
+    }
+
+    if (showComposer) {
+        val theme = resolvePalette(draftColorKey)
+        val cardBg = if (isDark) theme.darkBg else theme.lightBg
+        Dialog(onDismissRequest = { showComposer = false }) {
+            Surface(
+                color = cardBg,
+                shape = RoundedCornerShape(18.dp),
+                border = BorderStroke(1.2.dp, theme.border),
+                tonalElevation = 6.dp,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("notes_composer_dialog")
+            ) {
+                Column(modifier = Modifier.fillMaxWidth()) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(start = 14.dp, end = 6.dp, top = 8.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = "💭 New Thought / Note",
+                            fontWeight = FontWeight.ExtraBold,
+                            fontSize = 15.sp,
+                            color = MaterialTheme.colorScheme.onPrimaryContainer
+                        )
+                        IconButton(
+                            onClick = { showComposer = false },
+                            modifier = Modifier.minimumInteractiveComponentSize()
+                        ) {
+                            Icon(
+                                imageVector = Icons.Filled.Close,
+                                contentDescription = "Close Note Composer",
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                    }
+                    Box(modifier = Modifier.testTag("notes_tab_composer")) {
+                        NotesScreenComposer(
+                            title = draftTitle,
+                            onTitleChange = { draftTitle = it },
+                            content = draftContent,
+                            onContentChange = { draftContent = it },
+                            colorKey = draftColorKey,
+                            onColorChange = { draftColorKey = it },
+                            actionLabel = "💭 Save Thought",
+                            onSave = {
+                                val titleSnap = draftTitle
+                                val contentSnap = draftContent
+                                val colorSnap = draftColorKey
+                                pendingConfirm = NotesConfirmRequest(
+                                    title = "💭 Save Thought?",
+                                    message = "Do you want to save this thought to your notes?",
+                                    confirmLabel = "Yes, Save"
+                                ) {
+                                    onAddNote(titleSnap, contentSnap, colorSnap, NoteItem.CATEGORY_NOTE)
+                                    draftTitle = ""
+                                    draftContent = ""
+                                    draftColorKey = "cream"
+                                    showComposer = false
+                                }
+                            }
+                        )
                     }
                 }
             }
@@ -903,9 +972,9 @@ fun NotesScreen(
             onConfirm = { t, c, colorKey ->
                 editingNote = null
                 pendingConfirm = NotesConfirmRequest(
-                    title = "💾 Changes Save Karein?",
-                    message = "\"$t\" ke changes save karein?",
-                    confirmLabel = "Save Karein"
+                    title = "💾 Save Changes?",
+                    message = "Save changes to \"$t\"?",
+                    confirmLabel = "Save"
                 ) {
                     onUpdateNote(note.id, t, c, colorKey, NoteItem.CATEGORY_NOTE)
                 }
@@ -954,11 +1023,11 @@ private fun RoutineReminderEditorDialog(
 
     val quickPresets = remember {
         listOf(
-            Triple("🌅 Subah Uthna", 5, 30),
-            Triple("📚 Library Jana", 8, 0),
-            Triple("💧 Break / Pani", 14, 0),
+            Triple("🌅 Wake Up", 5, 30),
+            Triple("📚 Library Time", 8, 0),
+            Triple("💧 Water / Break", 14, 0),
             Triple("📖 Evening Revision", 18, 0),
-            Triple("🌙 Sone Ka Time", 22, 30)
+            Triple("🌙 Sleep Time", 22, 30)
         )
     }
 
@@ -978,7 +1047,7 @@ private fun RoutineReminderEditorDialog(
                 verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
                 Text(
-                    text = if (existing == null) "⏰ Naya Routine Reminder" else "✏️ Reminder Edit Karein",
+                    text = if (existing == null) "⏰ New Routine Reminder" else "✏️ Edit Reminder",
                     fontWeight = FontWeight.ExtraBold,
                     fontSize = 15.sp,
                     color = MaterialTheme.colorScheme.onPrimaryContainer
@@ -1020,7 +1089,7 @@ private fun RoutineReminderEditorDialog(
                 OutlinedTextField(
                     value = title,
                     onValueChange = { title = it },
-                    label = { Text("Kaam / Routine Naam") },
+                    label = { Text("Routine Title") },
                     singleLine = true,
                     modifier = Modifier
                         .fillMaxWidth()
@@ -1117,7 +1186,7 @@ private fun RoutineReminderEditorDialog(
                             .testTag("routine_quick_plus_1m")
                     ) {
                         Text(
-                            text = "⚡ +1 Min Abhi",
+                            text = "⚡ +1 Min Now",
                             fontSize = 10.sp,
                             fontWeight = FontWeight.ExtraBold,
                             color = MaterialTheme.colorScheme.onPrimaryContainer,
@@ -1226,7 +1295,7 @@ private fun NotesScreenComposer(
         OutlinedTextField(
             value = title,
             onValueChange = onTitleChange,
-            label = { Text("Title (Jaise: Aaj ka Vichar)") },
+            label = { Text("Title") },
             singleLine = true,
             colors = OutlinedTextFieldDefaults.colors(
                 focusedContainerColor = MaterialTheme.colorScheme.surface.copy(alpha = 0.85f),
@@ -1240,7 +1309,7 @@ private fun NotesScreenComposer(
         OutlinedTextField(
             value = content,
             onValueChange = onContentChange,
-            label = { Text("Apna Vichar / Note likhein...") },
+            label = { Text("Write your thought or note...") },
             minLines = 3,
             maxLines = 6,
             colors = OutlinedTextFieldDefaults.colors(
@@ -1319,7 +1388,7 @@ private fun NotesTabEditorDialog(
     AlertDialog(
         onDismissRequest = onDismiss,
         containerColor = if (isDark) theme.darkBg else theme.lightBg,
-        title = { Text("✏️ Edit Vichar", fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onPrimaryContainer) },
+        title = { Text("✏️ Edit Note", fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onPrimaryContainer) },
         text = {
             NotesScreenComposer(
                 title = title,

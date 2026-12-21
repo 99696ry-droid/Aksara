@@ -40,7 +40,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -243,8 +243,8 @@ fun ChatScreen(
                     context.contentResolver.openOutputStream(uri)?.use {
                         it.write(exportChatJson().toByteArray(Charsets.UTF_8))
                     }
-                }.onSuccess { onShowMessage("✅ Chat JSON backup download ho gaya") }
-                    .onFailure { onShowMessage("⚠️ Chat export fail ho gaya") }
+                }.onSuccess { onShowMessage("✅ Chat JSON backup downloaded") }
+                    .onFailure { onShowMessage("⚠️ Chat export failed") }
             }
         }
     }
@@ -260,12 +260,12 @@ fun ChatScreen(
                 if (raw != null) {
                     launch(Dispatchers.Main) {
                         pendingChatBackupAction = Triple(
-                            "📂 Chat Import Karein?",
-                            "Kya aap selected JSON file se chat backup import karna chahte hain?"
+                            "📂 Import Chat?",
+                            "Import chat backup from the selected JSON file?"
                         ) { importChatJson(raw) }
                     }
                 } else {
-                    onShowMessage("❌ Chat backup file read nahi hui")
+                    onShowMessage("❌ Failed to read chat backup file")
                 }
             }
         }
@@ -298,7 +298,7 @@ fun ChatScreen(
 
     fun startVoiceRecordingNow() {
         if (state.activeCallSignal != null) {
-            onShowMessage("⚠️ Active call ke dauran voice message record nahi ho sakta")
+            onShowMessage("⚠️ Cannot record voice message during an active call")
             return
         }
         voiceRecorder.start(context).onSuccess {
@@ -306,7 +306,7 @@ fun ChatScreen(
             showEmojiPicker = false
         }.onFailure { err ->
             isRecordingVoice = false
-            onShowMessage("⚠️ Voice recorder shuru nahi ho saka: ${err.localizedMessage ?: "error"}")
+            onShowMessage("⚠️ Could not start voice recorder: ${err.localizedMessage ?: "error"}")
         }
     }
 
@@ -316,7 +316,7 @@ fun ChatScreen(
         if (granted) {
             startVoiceRecordingNow()
         } else {
-            onShowMessage("⚠️ Voice record karne ke liye Microphone permission zaroori hai")
+            onShowMessage("⚠️ Microphone permission is required to record voice messages")
         }
     }
 
@@ -331,7 +331,7 @@ fun ChatScreen(
             if (micGranted) {
                 onStartCall(requestedMode)
             } else {
-                onShowMessage("⚠️ Call karne ke liye Microphone permission zaroori hai")
+                onShowMessage("⚠️ Microphone permission is required to place a call")
             }
         } else if (micGranted) {
             onCallPermissionsGranted()
@@ -392,7 +392,7 @@ fun ChatScreen(
             takePictureLauncher.launch(uri)
         }.onFailure { err ->
             pendingCameraUri = null
-            onShowMessage("⚠️ Camera open nahi ho saka: ${err.localizedMessage ?: "error"}")
+            onShowMessage("⚠️ Could not open camera: ${err.localizedMessage ?: "error"}")
         }
     }
 
@@ -402,7 +402,7 @@ fun ChatScreen(
         if (granted) {
             launchSystemCameraNow()
         } else {
-            onShowMessage("⚠️ Camera se photo lene ke liye Camera permission zaroori hai")
+            onShowMessage("⚠️ Camera permission is required to take a photo")
         }
     }
 
@@ -453,7 +453,7 @@ fun ChatScreen(
                 }.onSuccess {
                     onShowMessage("✅ File saved")
                 }.onFailure {
-                    onShowMessage("⚠️ File save nahi ho saki")
+                    onShowMessage("⚠️ Could not save file")
                 }
             }
         }
@@ -725,7 +725,7 @@ fun ChatScreen(
                         )
                     } else {
                         Text(
-                            text = "⭐ Sirf Marked Messages (${displayedMessages.size})",
+                            text = "⭐ Marked Messages Only (${displayedMessages.size})",
                             fontSize = 12.sp,
                             fontWeight = FontWeight.Bold,
                             color = MaterialTheme.colorScheme.onPrimaryContainer,
@@ -762,10 +762,22 @@ fun ChatScreen(
             }
         }
 
-        // Active Call Stage (Live Audio + CameraX Video when ringing or accepted)
+        // Active Call Stage (Live Audio + CameraX Video when calling, ringing, or connected)
         state.activeCallSignal?.let { callSig ->
             val mode = callSig.mode
             val isRinging = callSig.status == CallSignalStatus.RINGING
+            val isOutgoing = callSig.caller == currentUser
+            val outgoingStageLabel = PlannerFormatting.outgoingCallStageLabel(
+                isNetworkOnline = state.isNetworkOnline,
+                isDeliveredToCloud = state.isOutgoingCallDelivered,
+                isPartnerReachable = state.isPartnerOnline || callSig.deliveredAt > 0L
+            )
+            val isCalleeReachable = state.isOutgoingCallDelivered && (state.isPartnerOnline || callSig.deliveredAt > 0L)
+            val stageBadgeText = if (isRinging) {
+                if (isOutgoing) outgoingStageLabel else "● Ringing..."
+            } else {
+                "● ${PlannerFormatting.formatCallDuration(state.callSeconds)}"
+            }
             val hasCameraPerm = ContextCompat.checkSelfPermission(context, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED
             val hasMicPerm = ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
 
@@ -820,7 +832,7 @@ fun ChatScreen(
                             shape = CircleShape
                         ) {
                             Text(
-                                text = if (isRinging) "● Ringing..." else "● ${PlannerFormatting.formatCallDuration(state.callSeconds)}",
+                                text = stageBadgeText,
                                 color = if (isRinging) Color(0xFFFACC15) else Color(0xFF4ADE80),
                                 fontWeight = FontWeight.ExtraBold,
                                 fontSize = 12.sp,
@@ -866,8 +878,15 @@ fun ChatScreen(
                                         textColor = Color.White,
                                         borderColor = if (isRinging) Color(0xFFFACC15) else StatusSuccess
                                     )
+                                    val videoStageSubtitle = when {
+                                        !isRinging -> "Waiting for partner's video..."
+                                        !isOutgoing -> "🔔 Incoming video call..."
+                                        !state.isNetworkOnline -> "📡 Network off — Calling..."
+                                        !isCalleeReachable -> "📞 Calling $partnerName..."
+                                        else -> "🔔 Ringing $partnerName..."
+                                    }
                                     Text(
-                                        text = if (isRinging) "🔔 $partnerName ko video call ja rahi hai..." else "Partner video ka intezaar...",
+                                        text = videoStageSubtitle,
                                         color = Color.White.copy(alpha = 0.86f),
                                         fontSize = 12.sp,
                                         fontWeight = FontWeight.SemiBold
@@ -940,8 +959,11 @@ fun ChatScreen(
                                 )
                                 Text(
                                     text = when {
+                                        isRinging && !isOutgoing -> "🔔 Incoming voice call..."
+                                        isRinging && !state.isNetworkOnline -> "📡 Network off — Calling..."
+                                        isRinging && !isCalleeReachable -> "📞 Calling $partnerName..."
                                         isRinging -> "🔔 Ringing $partnerName..."
-                                        !hasMicPerm -> "⚠️ Mic permission dein"
+                                        !hasMicPerm -> "⚠️ Allow microphone permission"
                                         state.isCallMuted -> "🔇 Mic Muted"
                                         else -> "🎙️ Live Voice Connected"
                                     },
@@ -1062,6 +1084,7 @@ fun ChatScreen(
         val showScrollToBottom by remember {
             derivedStateOf { listState.firstVisibleItemIndex > 2 }
         }
+        val todayIso = PlannerFormatting.todayIso(state.liveClockMillis)
         Box(
             modifier = Modifier
                 .weight(1f)
@@ -1089,9 +1112,9 @@ fun ChatScreen(
                             ) {
                                 Text(
                                     text = if (messages.isEmpty()) {
-                                        "💬 Abhi koi message nahi hai.\nNiche se pyara message bhejein!"
+                                        "💬 No messages yet.\nSay hi below to start chatting!"
                                     } else {
-                                        "🔍 Koi matching message nahi mila."
+                                        "🔍 No matching messages found."
                                     },
                                     fontSize = 13.sp,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -1101,28 +1124,58 @@ fun ChatScreen(
                         }
                     }
                 } else {
-                    items(reversedMessages, key = { it.id }) { msg ->
-                        RoundedChatBubble(
-                            msg = msg,
-                            isMine = msg.sender == currentUser,
-                            isDark = isDark,
-                            voicePlaybackState = voicePlaybackState,
-                            onToggleVoicePlay = {
-                                val url = msg.attachment?.dataUrl.orEmpty()
-                                if (url.isNotBlank()) {
-                                    onToggleVoicePlayback(msg.id, url)
+                    itemsIndexed(reversedMessages, key = { _, msg -> msg.id }) { idx, msg ->
+                        val msgDateIso = PlannerFormatting.todayIso(msg.sentAt)
+                        val olderMsg = reversedMessages.getOrNull(idx + 1)
+                        val showDateHeader = olderMsg == null ||
+                            PlannerFormatting.todayIso(olderMsg.sentAt) != msgDateIso
+
+                        Column(modifier = Modifier.fillMaxWidth()) {
+                            if (showDateHeader) {
+                                Box(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(top = 4.dp, bottom = 6.dp),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Surface(
+                                        color = if (isDark) Color(0xFF1E2B33) else Color(0xFFE7DFD3),
+                                        shape = RoundedCornerShape(10.dp),
+                                        shadowElevation = 0.5.dp,
+                                        modifier = Modifier.testTag("chat_date_pill_$idx")
+                                    ) {
+                                        Text(
+                                            text = PlannerFormatting.formatChatDateSeparator(msg.sentAt, todayIso),
+                                            fontSize = 11.sp,
+                                            fontWeight = FontWeight.SemiBold,
+                                            color = if (isDark) Color(0xFFCBD5E1) else Color(0xFF475569),
+                                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp)
+                                        )
+                                    }
                                 }
-                            },
-                            onReply = { onReplyMessage(msg) },
-                            onToggleMark = { onToggleMark(msg.id) },
-                            onEdit = { editingMessage = msg },
-                            onDelete = { deletingMessage = msg },
-                            onOpenPhoto = { url -> previewPhotoUrl = url },
-                            onSaveAttachment = { att ->
-                                pendingSaveAttachment = att
-                                saveAttachmentLauncher.launch(att.name.ifBlank { "attachment" })
                             }
-                        )
+                            RoundedChatBubble(
+                                msg = msg,
+                                isMine = msg.sender == currentUser,
+                                isDark = isDark,
+                                voicePlaybackState = voicePlaybackState,
+                                onToggleVoicePlay = {
+                                    val url = msg.attachment?.dataUrl.orEmpty()
+                                    if (url.isNotBlank()) {
+                                        onToggleVoicePlayback(msg.id, url)
+                                    }
+                                },
+                                onReply = { onReplyMessage(msg) },
+                                onToggleMark = { onToggleMark(msg.id) },
+                                onEdit = { editingMessage = msg },
+                                onDelete = { deletingMessage = msg },
+                                onOpenPhoto = { url -> previewPhotoUrl = url },
+                                onSaveAttachment = { att ->
+                                    pendingSaveAttachment = att
+                                    saveAttachmentLauncher.launch(att.name.ifBlank { "attachment" })
+                                }
+                            )
+                        }
                     }
                 }
             }
@@ -1348,7 +1401,7 @@ fun ChatScreen(
                                 res.onSuccess { attachment ->
                                     onSendVoiceAttachment(attachment)
                                 }.onFailure { err ->
-                                    onShowMessage("⚠️ ${err.message ?: "Voice send nahi ho saki"}")
+                                    onShowMessage("⚠️ ${err.message ?: "Could not send voice message"}")
                                 }
                             },
                             modifier = Modifier
@@ -1427,7 +1480,7 @@ fun ChatScreen(
                                     ) {
                                         if (inputText.isEmpty()) {
                                             Text(
-                                                text = "Message likhein...",
+                                                text = "Message",
                                                 color = WaSubtleText,
                                                 fontSize = 14.sp,
                                                 maxLines = 1,
@@ -1461,7 +1514,7 @@ fun ChatScreen(
                                     onDismissRequest = { showPhotoSourceMenu = false }
                                 ) {
                                     DropdownMenuItem(
-                                        text = { Text("📷 Camera se Photo") },
+                                        text = { Text("📷 Camera Photo") },
                                         onClick = {
                                             showPhotoSourceMenu = false
                                             requestAndLaunchCamera()
@@ -1474,7 +1527,7 @@ fun ChatScreen(
                                             runCatching { docPicker.launch(arrayOf("*/*")) }
                                                 .onFailure {
                                                     runCatching { fallbackDocPicker.launch("*/*") }
-                                                        .onFailure { onShowMessage("⚠️ Storage picker open nahi ho saka") }
+                                                        .onFailure { onShowMessage("⚠️ Could not open file picker") }
                                                 }
                                         }
                                     )
@@ -1491,26 +1544,26 @@ fun ChatScreen(
                                         }
                                     )
                                     DropdownMenuItem(
-                                        text = { Text("📁 Storage se Photo") },
+                                        text = { Text("📁 Browse Storage Photos") },
                                         onClick = {
                                             showPhotoSourceMenu = false
                                             runCatching {
                                                 storagePhotoPicker.launch(arrayOf("image/*"))
                                             }.onFailure {
                                                 runCatching { fallbackPhotoPicker.launch("image/*") }
-                                                    .onFailure { onShowMessage("⚠️ Photo picker open nahi ho saka") }
+                                                    .onFailure { onShowMessage("⚠️ Could not open photo picker") }
                                             }
                                         }
                                     )
                                     DropdownMenuItem(
-                                        text = { Text("🎬 Video bhejein") },
+                                        text = { Text("🎬 Send Video") },
                                         onClick = {
                                             showPhotoSourceMenu = false
                                             runCatching {
                                                 videoPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.VideoOnly))
                                             }.onFailure {
                                                 runCatching { storageVideoPicker.launch(arrayOf("video/*")) }
-                                                    .onFailure { onShowMessage("⚠️ Video picker open nahi ho saka") }
+                                                    .onFailure { onShowMessage("⚠️ Could not open video picker") }
                                             }
                                         }
                                     )
@@ -1526,7 +1579,7 @@ fun ChatScreen(
                                 ) {
                                     Icon(
                                         imageVector = Icons.Filled.PhotoCamera,
-                                        contentDescription = "Camera se photo bhejein",
+                                        contentDescription = "Take Photo with Camera",
                                         tint = WaTealHeader,
                                         modifier = Modifier.size(21.dp)
                                     )
@@ -1605,9 +1658,9 @@ fun ChatScreen(
 
     deletingMessage?.let { target ->
         ConfirmActionDialog(
-            title = "🗑️ Message Delete Karein?",
-            message = "Kya aap waqai is message ko delete karna chahte hain?",
-            confirmLabel = "Haan, Delete",
+            title = "🗑️ Delete Message?",
+            message = "Are you sure you want to delete this message?",
+            confirmLabel = "Yes, Delete",
             isDestructive = true,
             onConfirm = {
                 onDeleteMessage(target.id)
@@ -1637,18 +1690,72 @@ fun ChatScreen(
                     horizontalAlignment = Alignment.CenterHorizontally,
                     verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
-                    UserAvatar(
-                        photoDataUrl = state.partnerPhoto,
-                        size = 76.dp,
-                        fallbackText = partnerName.take(1).uppercase(),
-                        borderColor = MaterialTheme.colorScheme.primary
-                    )
-                    Text(
-                        text = if (state.isPartnerOnline) "🟢 Online" else "⚪ Offline",
-                        fontSize = 12.sp,
-                        fontWeight = FontWeight.Bold,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceEvenly,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                            Box(
+                                modifier = Modifier
+                                    .clip(CircleShape)
+                                    .clickable(enabled = state.partnerPhoto.isNotBlank()) {
+                                        showPartnerProfileDialog = false
+                                        previewPhotoUrl = state.partnerPhoto
+                                    }
+                            ) {
+                                UserAvatar(
+                                    photoDataUrl = state.partnerPhoto,
+                                    size = 66.dp,
+                                    fallbackText = partnerName.take(1).uppercase(),
+                                    borderColor = if (state.isPartnerOnline) Color(0xFF22C55E) else MaterialTheme.colorScheme.primary
+                                )
+                            }
+                            Text(
+                                text = partnerName,
+                                fontSize = 11.5.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = MaterialTheme.colorScheme.onPrimaryContainer,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            Text(
+                                text = if (state.isPartnerOnline) "🟢 Online" else "⚪ Offline",
+                                fontSize = 10.5.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                        Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                            Box(
+                                modifier = Modifier
+                                    .clip(CircleShape)
+                                    .clickable(enabled = state.plannerData.profile.photo.isNotBlank()) {
+                                        showPartnerProfileDialog = false
+                                        previewPhotoUrl = state.plannerData.profile.photo
+                                    }
+                            ) {
+                                UserAvatar(
+                                    photoDataUrl = state.plannerData.profile.photo,
+                                    size = 66.dp,
+                                    fallbackText = currentUser.take(1).uppercase(),
+                                    borderColor = WaTealHeader
+                                )
+                            }
+                            Text(
+                                text = "You",
+                                fontSize = 11.5.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = MaterialTheme.colorScheme.onPrimaryContainer
+                            )
+                            Text(
+                                text = "🟢 Active",
+                                fontSize = 10.5.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                    }
                     if (state.partnerPhoto.isNotBlank()) {
                         OutlinedButton(
                             onClick = {
@@ -1659,7 +1766,7 @@ fun ChatScreen(
                                 .fillMaxWidth()
                                 .heightIn(min = 48.dp)
                         ) {
-                            Text("🖼️ Full DP Dekhein", fontWeight = FontWeight.Bold)
+                            Text("🖼️ View Full DP", fontWeight = FontWeight.Bold)
                         }
                     }
 
@@ -1748,7 +1855,7 @@ fun ChatScreen(
                                         color = MaterialTheme.colorScheme.onPrimaryContainer
                                     )
                                     Text(
-                                        text = "ON karne par User ko notification nahi aayegi, par SMS daal sakega",
+                                        text = "When ON, User won't receive chat notifications, but can still send messages",
                                         fontSize = 10.sp,
                                         lineHeight = 13.sp,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant
@@ -1776,7 +1883,7 @@ fun ChatScreen(
                             verticalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
                             Text(
-                                text = "💬 Chat Backup (Sirf Yahan)",
+                                text = "💬 Chat Backup (Local & Cloud)",
                                 fontWeight = FontWeight.Bold,
                                 fontSize = 12.sp,
                                 color = MaterialTheme.colorScheme.onPrimaryContainer
@@ -1789,8 +1896,8 @@ fun ChatScreen(
                                     onClick = {
                                         showPartnerProfileDialog = false
                                         pendingChatBackupAction = Triple(
-                                            "☁️ Chat Cloud Sync?",
-                                            "Chat backup abhi cloud par upload karein?"
+                                            "☁️ Sync Chat to Cloud?",
+                                            "Upload your chat backup to the cloud now?"
                                         ) { onPushChatCloud() }
                                     },
                                     contentPadding = PaddingValues(horizontal = 4.dp, vertical = 0.dp),
@@ -1843,7 +1950,7 @@ fun ChatScreen(
                                 .heightIn(min = 48.dp)
                                 .testTag("chat_reset_history_button")
                         ) {
-                            Text("🗑️ Chat Reset Karein", color = Color.White, fontWeight = FontWeight.Bold)
+                            Text("🗑️ Reset Chat History", color = Color.White, fontWeight = FontWeight.Bold)
                         }
                     }
                 }
@@ -1853,7 +1960,7 @@ fun ChatScreen(
                     onClick = { showPartnerProfileDialog = false },
                     modifier = Modifier.heightIn(min = 48.dp)
                 ) {
-                    Text("Band Karein")
+                    Text("Close")
                 }
             }
         )
@@ -1872,7 +1979,7 @@ fun ChatScreen(
         ConfirmActionDialog(
             title = title,
             message = message,
-            confirmLabel = "Haan, Confirm",
+            confirmLabel = "Confirm",
             onConfirm = {
                 pendingChatBackupAction = null
                 action()
@@ -1883,9 +1990,9 @@ fun ChatScreen(
 
     if (showResetChatConfirm) {
         ConfirmActionDialog(
-            title = "⚠️ Chat Reset Karein?",
-            message = "Kya aap waqai saari chat history aur messages delete karna chahte hain? Dono side se chat clear ho jayegi.",
-            confirmLabel = "Haan, Chat Reset Karein",
+            title = "⚠️ Reset Chat History?",
+            message = "Are you sure you want to delete all chat history and messages? This will clear chat on both sides.",
+            confirmLabel = "Yes, Reset Chat",
             isDestructive = true,
             onConfirm = {
                 showResetChatConfirm = false

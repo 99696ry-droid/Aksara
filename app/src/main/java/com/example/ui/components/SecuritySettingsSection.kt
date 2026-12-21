@@ -200,9 +200,9 @@ fun CompactSecurityCard(
             subtitle = "",
             isLockActive = appLockActive,
             showLockNow = true,
-            lockNowLabel = "🔒 App Abhi Lock Karein",
-            enableNowLabel = "🔒 App Lock Lagayein (ON)",
-            removeLockLabel = "🔓 App Lock & Password Hatayein (OFF)",
+            lockNowLabel = "🔒 Lock App Now",
+            enableNowLabel = "🔒 Enable App Lock (ON)",
+            removeLockLabel = "🔓 Remove App Lock & Password (OFF)",
             showBiometricOption = biometricSupported,
             biometricEnabled = security.biometricAppLock,
             onToggleBiometric = onToggleAppBiometric,
@@ -273,8 +273,8 @@ fun ChatPinSetupDialog(
         subtitle = "",
         isLockActive = security.lockChat,
         showLockNow = false,
-        enableNowLabel = "🔒 Chat Lock Lagayein (ON)",
-        removeLockLabel = "🔓 Chat Lock & Password Hatayein (OFF)",
+        enableNowLabel = "🔒 Enable Chat Lock (ON)",
+        removeLockLabel = "🔓 Remove Chat Lock & Password (OFF)",
         showBiometricOption = false,
         biometricEnabled = biometricSupported && security.biometricAppLock,
         onToggleBiometric = null,
@@ -302,8 +302,8 @@ fun NotesPinSetupDialog(
         subtitle = "",
         isLockActive = security.lockNotes,
         showLockNow = false,
-        enableNowLabel = "🔒 Notes Lock Lagayein (ON)",
-        removeLockLabel = "🔓 Notes Lock & Password Hatayein (OFF)",
+        enableNowLabel = "🔒 Enable Notes Lock (ON)",
+        removeLockLabel = "🔓 Remove Notes Lock & Password (OFF)",
         showBiometricOption = false,
         biometricEnabled = security.biometricAppLock,
         onToggleBiometric = null,
@@ -323,9 +323,9 @@ private fun PasswordPinChangeDialog(
     subtitle: String,
     isLockActive: Boolean,
     showLockNow: Boolean,
-    lockNowLabel: String = "🔒 App Abhi Lock Karein",
-    enableNowLabel: String = "🔒 Lock Lagayein (ON)",
-    removeLockLabel: String = "🔓 Lock & Password Hatayein (OFF)",
+    lockNowLabel: String = "🔒 Lock App Now",
+    enableNowLabel: String = "🔒 Enable Lock (ON)",
+    removeLockLabel: String = "🔓 Remove Lock & Password (OFF)",
     showBiometricOption: Boolean = false,
     biometricEnabled: Boolean = false,
     onToggleBiometric: ((Boolean) -> Unit)? = null,
@@ -439,7 +439,7 @@ private fun PasswordPinChangeDialog(
                         oldPin = raw
                         errorMsg = null
                     },
-                    label = { Text("Purana Password") },
+                    label = { Text("Old Password") },
                     singleLine = true,
                     visualTransformation = PasswordVisualTransformation(),
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
@@ -454,7 +454,7 @@ private fun PasswordPinChangeDialog(
                         newPin = raw
                         errorMsg = null
                     },
-                    label = { Text("Naya Password") },
+                    label = { Text("New Password") },
                     singleLine = true,
                     visualTransformation = PasswordVisualTransformation(),
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
@@ -471,13 +471,13 @@ private fun PasswordPinChangeDialog(
                                     if (onToggleOff(oldPin, false)) {
                                         onDismiss()
                                     } else {
-                                        errorMsg = "Purana password galat hai."
+                                        errorMsg = "Old password is incorrect."
                                     }
                                 }
                                 canBiometric -> {
                                     BiometricHelper.authenticate(
                                         context = context,
-                                        title = "Lock Hatayein",
+                                        title = "Remove Lock",
                                         subtitle = "",
                                         negativeButtonText = "Cancel",
                                         onSuccess = {
@@ -489,7 +489,7 @@ private fun PasswordPinChangeDialog(
                                     )
                                 }
                                 else -> {
-                                    errorMsg = "Purana password dalein."
+                                    errorMsg = "Enter old password."
                                 }
                             }
                         },
@@ -516,18 +516,18 @@ private fun PasswordPinChangeDialog(
             Button(
                 onClick = {
                     when {
-                        !newValid -> errorMsg = "Valid naya password dalein."
+                        !newValid -> errorMsg = "Enter a valid new password."
                         oldValid -> {
                             if (onSave(oldPin, newClean, false)) {
                                 onDismiss()
                             } else {
-                                errorMsg = "Purana password galat hai."
+                                errorMsg = "Old password is incorrect."
                             }
                         }
                         canBiometric -> {
                             BiometricHelper.authenticate(
                                 context = context,
-                                title = "Password Update Karein",
+                                title = "Update Password",
                                 subtitle = "",
                                 negativeButtonText = "Cancel",
                                 onSuccess = {
@@ -538,7 +538,7 @@ private fun PasswordPinChangeDialog(
                                 onError = { msg -> errorMsg = msg }
                             )
                         }
-                        else -> errorMsg = "Purana password dalein."
+                        else -> errorMsg = "Enter old password."
                     }
                 },
                 enabled = newValid && (oldValid || canBiometric),

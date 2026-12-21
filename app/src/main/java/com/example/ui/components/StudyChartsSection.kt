@@ -4,15 +4,18 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -22,8 +25,10 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -42,6 +47,7 @@ import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -449,14 +455,12 @@ fun DashboardSubjectLineGraphCard(
     }
 }
 
-/**
- * Dual-Series Weekly Graph merging Study Time (Left Y-axis Hours) and Completed Items (Right Y-axis Count)
- * side-by-side in one cohesive visualization.
- */
 @Composable
 fun WeeklyStudyGraphCard(
     data: PlannerAppData,
-    referenceDateIso: String
+    referenceDateIso: String,
+    onSelectDateFromGraph: ((String) -> Unit)? = null,
+    onOpenDateReport: ((String) -> Unit)? = null
 ) {
     val isDark = LocalIsDarkTheme.current
     val timeColor = if (isDark) TIME_GRAPH_COLOR_DARK else TIME_GRAPH_COLOR_LIGHT
@@ -465,10 +469,17 @@ fun WeeklyStudyGraphCard(
     val borderColor = MaterialTheme.colorScheme.outlineVariant
     val titleColor = MaterialTheme.colorScheme.onPrimaryContainer
     val mutedColor = MaterialTheme.colorScheme.onSurfaceVariant
+    val highlightLineColor = MaterialTheme.colorScheme.primary
 
     val points = remember(data.dailyStudySec, data.dailyHistory, data.dailyTestRecords, referenceDateIso) {
         StudyAnalytics.weeklyPoints(data, referenceDateIso)
     }
+    var tappedDateIso by remember(referenceDateIso) { mutableStateOf<String?>(null) }
+    val activeIso = tappedDateIso ?: referenceDateIso
+    val inspectedPoint = remember(points, activeIso) {
+        points.find { it.dateIso == activeIso } ?: points.lastOrNull()
+    }
+
     val totalSec = points.sumOf { it.seconds }
     val totalCompleted = points.sumOf { it.completedCount }
     val activeDays = points.count { it.seconds > 0L || it.completedCount > 0 }
@@ -505,13 +516,13 @@ fun WeeklyStudyGraphCard(
             ) {
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
-                        text = "📊 Hafte Ka Dual Graph (7 Days)",
+                        text = "📊 Weekly Dual Graph (7 Days)",
                         fontWeight = FontWeight.ExtraBold,
                         fontSize = 14.sp,
                         color = titleColor
                     )
                     Text(
-                        text = "Ending $referenceDateIso • Active: $activeDays/7 days",
+                        text = "Ending $referenceDateIso • Active: $activeDays/7 days • Tap chart to inspect",
                         fontSize = 11.sp,
                         color = mutedColor
                     )
@@ -546,16 +557,25 @@ fun WeeklyStudyGraphCard(
                 )
             }
 
-            // Per-day dual value header
+            // Per-day dual value header (tappable)
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(start = 28.dp, end = 24.dp)
             ) {
                 points.forEach { pt ->
+                    val isInspected = pt.dateIso == activeIso
                     Column(
                         horizontalAlignment = Alignment.CenterHorizontally,
-                        modifier = Modifier.weight(1f)
+                        modifier = Modifier
+                            .weight(1f)
+                            .clip(RoundedCornerShape(6.dp))
+                            .background(if (isInspected) highlightLineColor.copy(alpha = 0.12f) else Color.Transparent)
+                            .clickable {
+                                tappedDateIso = pt.dateIso
+                                onSelectDateFromGraph?.invoke(pt.dateIso)
+                            }
+                            .padding(vertical = 2.dp)
                     ) {
                         Text(
                             text = if (pt.seconds > 0L) formatCompactDuration(pt.seconds) else "-",
@@ -579,7 +599,7 @@ fun WeeklyStudyGraphCard(
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(124.dp)
+                    .height(132.dp)
                     .testTag("weekly_graph_dual_axes_row"),
                 verticalAlignment = Alignment.CenterVertically
             ) {
@@ -596,10 +616,24 @@ fun WeeklyStudyGraphCard(
                     modifier = Modifier
                         .weight(1f)
                         .fillMaxHeight()
+                        .pointerInput(points) {
+                            detectTapGestures { offset ->
+                                if (points.isEmpty()) return@detectTapGestures
+                                val padX = 12.dp.toPx()
+                                val usableW = (size.width - padX * 2f).coerceAtLeast(1f)
+                                val count = points.size.coerceAtLeast(2)
+                                val stepX = usableW / (count - 1).toFloat()
+                                val rawIdx = ((offset.x - padX) / stepX).let { kotlin.math.round(it).toInt() }
+                                val idx = rawIdx.coerceIn(0, points.lastIndex)
+                                val picked = points[idx]
+                                tappedDateIso = picked.dateIso
+                                onSelectDateFromGraph?.invoke(picked.dateIso)
+                            }
+                        }
                 ) {
                     val count = points.size.coerceAtLeast(2)
-                    val padTop = 8.dp.toPx()
-                    val padBottom = 8.dp.toPx()
+                    val padTop = 10.dp.toPx()
+                    val padBottom = 10.dp.toPx()
                     val padX = 12.dp.toPx()
                     val usableW = (size.width - padX * 2f).coerceAtLeast(1f)
                     val usableH = (size.height - padTop - padBottom).coerceAtLeast(1f)
@@ -617,16 +651,30 @@ fun WeeklyStudyGraphCard(
                         )
                     }
 
+                    // Active inspected vertical guide line
+                    val inspectedIdx = points.indexOfFirst { it.dateIso == activeIso }
+                    if (inspectedIdx >= 0) {
+                        val hx = padX + inspectedIdx * stepX
+                        drawLine(
+                            color = highlightLineColor.copy(alpha = 0.42f),
+                            start = Offset(hx, padTop),
+                            end = Offset(hx, padTop + usableH),
+                            strokeWidth = 1.6.dp.toPx(),
+                            pathEffect = PathEffect.dashPathEffect(floatArrayOf(6f, 5f), 0f)
+                        )
+                    }
+
                     // Series 1: Study Time Bars + Line (Amber)
-                    val barWidth = 10.dp.toPx()
+                    val barWidth = 13.dp.toPx()
                     val timeCoords = points.mapIndexed { idx, pt ->
                         val x = padX + idx * stepX
                         val ratio = (pt.seconds.toFloat() / maxSec.toFloat()).coerceIn(0f, 1f)
                         val y = padTop + usableH * (1f - ratio)
+                        val isInspected = pt.dateIso == activeIso
                         if (pt.seconds > 0L) {
-                            val barH = (usableH * ratio).coerceAtLeast(4.dp.toPx())
+                            val barH = (usableH * ratio).coerceAtLeast(5.dp.toPx())
                             drawRoundRect(
-                                color = timeColor.copy(alpha = 0.24f),
+                                color = timeColor.copy(alpha = if (isInspected) 0.46f else 0.24f),
                                 topLeft = Offset(x - barWidth / 2f, padTop + usableH - barH),
                                 size = Size(barWidth, barH),
                                 cornerRadius = CornerRadius(4.dp.toPx(), 4.dp.toPx())
@@ -650,7 +698,7 @@ fun WeeklyStudyGraphCard(
                         drawPath(
                             path = timePath,
                             color = timeColor,
-                            style = Stroke(width = 2.6.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round)
+                            style = Stroke(width = 2.8.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round)
                         )
                     }
 
@@ -664,7 +712,7 @@ fun WeeklyStudyGraphCard(
                         drawPath(
                             path = fillPath,
                             brush = Brush.verticalGradient(
-                                colors = listOf(completeColor.copy(alpha = 0.20f), completeColor.copy(alpha = 0.02f)),
+                                colors = listOf(completeColor.copy(alpha = 0.22f), completeColor.copy(alpha = 0.02f)),
                                 startY = padTop,
                                 endY = padTop + usableH
                             )
@@ -676,19 +724,25 @@ fun WeeklyStudyGraphCard(
                         drawPath(
                             path = compPath,
                             color = completeColor,
-                            style = Stroke(width = 2.6.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round)
+                            style = Stroke(width = 2.8.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round)
                         )
                     }
 
                     timeCoords.forEachIndexed { idx, p ->
-                        val isRef = points[idx].dateIso == referenceDateIso
-                        drawCircle(color = cardBg, radius = if (isRef) 5.dp.toPx() else 4.dp.toPx(), center = p)
-                        drawCircle(color = timeColor, radius = if (isRef) 3.5.dp.toPx() else 2.8.dp.toPx(), center = p)
+                        val isRef = points[idx].dateIso == activeIso
+                        if (isRef) {
+                            drawCircle(color = timeColor.copy(alpha = 0.24f), radius = 8.dp.toPx(), center = p)
+                        }
+                        drawCircle(color = cardBg, radius = if (isRef) 5.5.dp.toPx() else 4.dp.toPx(), center = p)
+                        drawCircle(color = timeColor, radius = if (isRef) 3.8.dp.toPx() else 2.8.dp.toPx(), center = p)
                     }
                     compCoords.forEachIndexed { idx, p ->
-                        val isRef = points[idx].dateIso == referenceDateIso
-                        drawCircle(color = cardBg, radius = if (isRef) 5.dp.toPx() else 4.dp.toPx(), center = p)
-                        drawCircle(color = completeColor, radius = if (isRef) 3.5.dp.toPx() else 2.8.dp.toPx(), center = p)
+                        val isRef = points[idx].dateIso == activeIso
+                        if (isRef) {
+                            drawCircle(color = completeColor.copy(alpha = 0.24f), radius = 8.dp.toPx(), center = p)
+                        }
+                        drawCircle(color = cardBg, radius = if (isRef) 5.5.dp.toPx() else 4.dp.toPx(), center = p)
+                        drawCircle(color = completeColor, radius = if (isRef) 3.8.dp.toPx() else 2.8.dp.toPx(), center = p)
                     }
                 }
                 Spacer(Modifier.width(2.dp))
@@ -708,16 +762,32 @@ fun WeeklyStudyGraphCard(
                     .padding(start = 28.dp, end = 24.dp)
             ) {
                 points.forEach { pt ->
-                    val isSelected = pt.dateIso == referenceDateIso
+                    val isSelected = pt.dateIso == activeIso
                     Text(
                         text = pt.label,
                         fontSize = 11.sp,
                         fontWeight = if (isSelected) FontWeight.ExtraBold else FontWeight.SemiBold,
                         color = if (isSelected) titleColor else mutedColor,
                         textAlign = TextAlign.Center,
-                        modifier = Modifier.weight(1f)
+                        modifier = Modifier
+                            .weight(1f)
+                            .clip(RoundedCornerShape(4.dp))
+                            .clickable {
+                                tappedDateIso = pt.dateIso
+                                onSelectDateFromGraph?.invoke(pt.dateIso)
+                            }
                     )
                 }
+            }
+
+            if (inspectedPoint != null) {
+                GraphInspectedDayStrip(
+                    point = inspectedPoint,
+                    timeColor = timeColor,
+                    completeColor = completeColor,
+                    onOpenReport = onOpenDateReport?.let { cb -> { cb(inspectedPoint.dateIso) } },
+                    testTag = "weekly_graph_inspected_card"
+                )
             }
         }
     }
@@ -725,7 +795,7 @@ fun WeeklyStudyGraphCard(
 
 /**
  * Dual-Series Monthly Graph merging Study Time (Left Y-axis Hours) and Completed Items (Right Y-axis Count)
- * across every day of the selected month.
+ * across every day of the selected month, with touch/tap day inspection.
  */
 @Composable
 fun MonthlyStudyGraphCard(
@@ -733,7 +803,9 @@ fun MonthlyStudyGraphCard(
     year: Int,
     monthZeroBased: Int,
     monthTitle: String,
-    highlightedDateIso: String
+    highlightedDateIso: String,
+    onSelectDateFromGraph: ((String) -> Unit)? = null,
+    onOpenDateReport: ((String) -> Unit)? = null
 ) {
     val isDark = LocalIsDarkTheme.current
     val timeColor = if (isDark) TIME_GRAPH_COLOR_DARK else TIME_GRAPH_COLOR_LIGHT
@@ -742,10 +814,19 @@ fun MonthlyStudyGraphCard(
     val borderColor = MaterialTheme.colorScheme.outlineVariant
     val titleColor = MaterialTheme.colorScheme.onPrimaryContainer
     val mutedColor = MaterialTheme.colorScheme.onSurfaceVariant
+    val highlightLineColor = MaterialTheme.colorScheme.primary
 
     val points: List<StudyChartPoint> = remember(data.dailyStudySec, data.dailyHistory, data.dailyTestRecords, year, monthZeroBased) {
         StudyAnalytics.monthlyPoints(data, year, monthZeroBased)
     }
+    var tappedDateIso by remember(year, monthZeroBased) { mutableStateOf<String?>(null) }
+    val activeIso = tappedDateIso ?: highlightedDateIso
+    val inspectedPoint = remember(points, activeIso) {
+        points.find { it.dateIso == activeIso }
+            ?: points.maxByOrNull { it.seconds }
+            ?: points.firstOrNull()
+    }
+
     val totalSec = points.sumOf { it.seconds }
     val totalCompleted = points.sumOf { it.completedCount }
     val activeDays = points.count { it.seconds > 0L || it.completedCount > 0 }
@@ -783,13 +864,13 @@ fun MonthlyStudyGraphCard(
             ) {
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
-                        text = "📈 Mahine Ka Dual Graph ($monthTitle $year)",
+                        text = "📈 Monthly Dual Graph ($monthTitle $year)",
                         fontWeight = FontWeight.ExtraBold,
                         fontSize = 14.sp,
                         color = titleColor
                     )
                     Text(
-                        text = "Active Days: $activeDays/${points.size} • Avg: ${formatCompactDuration(avgSecPerActiveDay)}/day",
+                        text = "Active Days: $activeDays/${points.size} • Avg: ${formatCompactDuration(avgSecPerActiveDay)}/day • Tap chart",
                         fontSize = 11.sp,
                         color = mutedColor
                     )
@@ -827,7 +908,7 @@ fun MonthlyStudyGraphCard(
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(124.dp)
+                    .height(132.dp)
                     .testTag("monthly_graph_dual_axes_row"),
                 verticalAlignment = Alignment.CenterVertically
             ) {
@@ -844,10 +925,24 @@ fun MonthlyStudyGraphCard(
                     modifier = Modifier
                         .weight(1f)
                         .fillMaxHeight()
+                        .pointerInput(points) {
+                            detectTapGestures { offset ->
+                                if (points.isEmpty()) return@detectTapGestures
+                                val padX = 6.dp.toPx()
+                                val usableW = (size.width - padX * 2f).coerceAtLeast(1f)
+                                val count = points.size.coerceAtLeast(2)
+                                val stepX = usableW / (count - 1).toFloat()
+                                val rawIdx = ((offset.x - padX) / stepX).let { kotlin.math.round(it).toInt() }
+                                val idx = rawIdx.coerceIn(0, points.lastIndex)
+                                val picked = points[idx]
+                                tappedDateIso = picked.dateIso
+                                onSelectDateFromGraph?.invoke(picked.dateIso)
+                            }
+                        }
                 ) {
                     val count = points.size.coerceAtLeast(2)
-                    val padTop = 8.dp.toPx()
-                    val padBottom = 8.dp.toPx()
+                    val padTop = 10.dp.toPx()
+                    val padBottom = 10.dp.toPx()
                     val padX = 6.dp.toPx()
                     val usableW = (size.width - padX * 2f).coerceAtLeast(1f)
                     val usableH = (size.height - padTop - padBottom).coerceAtLeast(1f)
@@ -865,14 +960,27 @@ fun MonthlyStudyGraphCard(
                         )
                     }
 
-                    val barW = (stepX * 0.45f).coerceIn(2.5.dp.toPx(), 6.dp.toPx())
+                    val inspectedIdx = points.indexOfFirst { it.dateIso == activeIso }
+                    if (inspectedIdx >= 0) {
+                        val hx = padX + inspectedIdx * stepX
+                        drawLine(
+                            color = highlightLineColor.copy(alpha = 0.48f),
+                            start = Offset(hx, padTop),
+                            end = Offset(hx, padTop + usableH),
+                            strokeWidth = 1.6.dp.toPx(),
+                            pathEffect = PathEffect.dashPathEffect(floatArrayOf(6f, 5f), 0f)
+                        )
+                    }
+
+                    val barW = (stepX * 0.52f).coerceIn(3.dp.toPx(), 7.dp.toPx())
                     val timeCoords = points.mapIndexed { idx, pt ->
                         val x = padX + idx * stepX
                         val ratio = (pt.seconds.toFloat() / maxSec.toFloat()).coerceIn(0f, 1f)
+                        val isInspected = pt.dateIso == activeIso
                         if (pt.seconds > 0L) {
                             val barH = (usableH * ratio).coerceAtLeast(3.dp.toPx())
                             drawRoundRect(
-                                color = timeColor.copy(alpha = 0.24f),
+                                color = timeColor.copy(alpha = if (isInspected) 0.52f else 0.26f),
                                 topLeft = Offset(x - barW / 2f, padTop + usableH - barH),
                                 size = Size(barW, barH),
                                 cornerRadius = CornerRadius(2.dp.toPx(), 2.dp.toPx())
@@ -895,7 +1003,7 @@ fun MonthlyStudyGraphCard(
                         drawPath(
                             path = timePath,
                             color = timeColor,
-                            style = Stroke(width = 2.2.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round)
+                            style = Stroke(width = 2.4.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round)
                         )
                     }
 
@@ -909,7 +1017,7 @@ fun MonthlyStudyGraphCard(
                         drawPath(
                             path = fillPath,
                             brush = Brush.verticalGradient(
-                                colors = listOf(completeColor.copy(alpha = 0.20f), completeColor.copy(alpha = 0.02f)),
+                                colors = listOf(completeColor.copy(alpha = 0.22f), completeColor.copy(alpha = 0.02f)),
                                 startY = padTop,
                                 endY = padTop + usableH
                             )
@@ -926,15 +1034,22 @@ fun MonthlyStudyGraphCard(
                     }
 
                     points.forEachIndexed { idx, pt ->
-                        if (pt.seconds > 0L || pt.dateIso == highlightedDateIso) {
+                        val isRef = pt.dateIso == activeIso
+                        if (pt.seconds > 0L || isRef) {
                             val p = timeCoords[idx]
-                            drawCircle(color = cardBg, radius = 3.5.dp.toPx(), center = p)
-                            drawCircle(color = timeColor, radius = 2.4.dp.toPx(), center = p)
+                            if (isRef) {
+                                drawCircle(color = timeColor.copy(alpha = 0.24f), radius = 6.5.dp.toPx(), center = p)
+                            }
+                            drawCircle(color = cardBg, radius = if (isRef) 4.5.dp.toPx() else 3.5.dp.toPx(), center = p)
+                            drawCircle(color = timeColor, radius = if (isRef) 3.2.dp.toPx() else 2.4.dp.toPx(), center = p)
                         }
-                        if (pt.completedCount > 0 || pt.dateIso == highlightedDateIso) {
+                        if (pt.completedCount > 0 || isRef) {
                             val p = compCoords[idx]
-                            drawCircle(color = cardBg, radius = 3.5.dp.toPx(), center = p)
-                            drawCircle(color = completeColor, radius = 2.4.dp.toPx(), center = p)
+                            if (isRef) {
+                                drawCircle(color = completeColor.copy(alpha = 0.24f), radius = 6.5.dp.toPx(), center = p)
+                            }
+                            drawCircle(color = cardBg, radius = if (isRef) 4.5.dp.toPx() else 3.5.dp.toPx(), center = p)
+                            drawCircle(color = completeColor, radius = if (isRef) 3.2.dp.toPx() else 2.4.dp.toPx(), center = p)
                         }
                     }
                 }
@@ -965,6 +1080,16 @@ fun MonthlyStudyGraphCard(
                         color = mutedColor
                     )
                 }
+            }
+
+            if (inspectedPoint != null) {
+                GraphInspectedDayStrip(
+                    point = inspectedPoint,
+                    timeColor = timeColor,
+                    completeColor = completeColor,
+                    onOpenReport = onOpenDateReport?.let { cb -> { cb(inspectedPoint.dateIso) } },
+                    testTag = "monthly_graph_inspected_card"
+                )
             }
 
             Row(
@@ -1008,6 +1133,71 @@ fun MonthlyStudyGraphCard(
                             color = completeColor
                         )
                     }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun GraphInspectedDayStrip(
+    point: StudyChartPoint,
+    timeColor: Color,
+    completeColor: Color,
+    onOpenReport: (() -> Unit)?,
+    testTag: String
+) {
+    Surface(
+        color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.42f),
+        shape = RoundedCornerShape(12.dp),
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.35f)),
+        modifier = Modifier
+            .fillMaxWidth()
+            .testTag(testTag)
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 10.dp, vertical = 7.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween
+        ) {
+            Column(
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(2.dp)
+            ) {
+                Text(
+                    text = "📅 ${point.dateIso}",
+                    fontSize = 11.5.sp,
+                    fontWeight = FontWeight.ExtraBold,
+                    color = MaterialTheme.colorScheme.onPrimaryContainer
+                )
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text(
+                        text = "⏱️ ${PlannerFormatting.formatHMS(point.seconds)}",
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = timeColor
+                    )
+                    Text(
+                        text = "✅ ${point.completedCount} completed",
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = completeColor
+                    )
+                }
+            }
+            if (onOpenReport != null) {
+                OutlinedButton(
+                    onClick = onOpenReport,
+                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 0.dp),
+                    shape = RoundedCornerShape(9.dp),
+                    modifier = Modifier
+                        .minimumInteractiveComponentSize()
+                        .heightIn(min = 40.dp)
+                        .testTag("${testTag}_view_btn")
+                ) {
+                    Text("View Report →", fontSize = 11.sp, fontWeight = FontWeight.Bold)
                 }
             }
         }
