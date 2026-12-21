@@ -30,9 +30,9 @@ import kotlinx.coroutines.launch
 class PlannerNotifier(private val context: Context) {
 
     companion object {
-        const val CHANNEL_CALLS = "aksara_priority_alerts_v2"
-        const val CHANNEL_CHAT = "aksara_notifications_v3"
-        const val CHANNEL_REMINDERS = "aksara_daily_reminders_v2"
+        const val CHANNEL_CALLS = "aksara_priority_alerts_v3"
+        const val CHANNEL_CHAT = "aksara_notifications_v4"
+        const val CHANNEL_REMINDERS = "aksara_daily_reminders_v3"
         const val NOTIF_ID_CALL = 9101
         const val NOTIF_ID_CHAT = 9102
         const val NOTIF_ID_REMINDER_BASE = 9200
@@ -58,14 +58,23 @@ class PlannerNotifier(private val context: Context) {
             .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
             .build()
 
+        val ringtoneSoundUri = RingtoneManager.getDefaultUri(RingtoneManager.TYPE_RINGTONE) ?: alertSoundUri
+        val ringtoneAudioAttr = AudioAttributes.Builder()
+            .setUsage(AudioAttributes.USAGE_NOTIFICATION_RINGTONE)
+            .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
+            .build()
         val callChannel = NotificationChannel(
             CHANNEL_CALLS,
             "AKSARA Priority Alerts",
             NotificationManager.IMPORTANCE_HIGH
         ).apply {
-            description = "Priority app alerts"
+            description = "Priority call and urgent alerts"
             enableVibration(true)
-            setSound(alertSoundUri, alertAudioAttr)
+            enableLights(true)
+            setBypassDnd(true)
+            lockscreenVisibility = android.app.Notification.VISIBILITY_PRIVATE
+            vibrationPattern = longArrayOf(0L, 500L, 250L, 500L, 250L, 500L)
+            setSound(ringtoneSoundUri, ringtoneAudioAttr)
         }
 
         val chatChannel = NotificationChannel(
@@ -73,10 +82,11 @@ class PlannerNotifier(private val context: Context) {
             "AKSARA Notifications",
             NotificationManager.IMPORTANCE_HIGH
         ).apply {
-            description = "General app notifications"
+            description = "Private chat notifications"
             enableVibration(true)
             enableLights(true)
-            vibrationPattern = longArrayOf(0L, 180L, 90L, 180L)
+            lockscreenVisibility = android.app.Notification.VISIBILITY_PRIVATE
+            vibrationPattern = longArrayOf(0L, 220L, 110L, 220L)
             setSound(alertSoundUri, alertAudioAttr)
         }
 
@@ -87,14 +97,15 @@ class PlannerNotifier(private val context: Context) {
             .build()
         val reminderChannel = NotificationChannel(
             CHANNEL_REMINDERS,
-            "Daily Routine Reminders",
+            "Daily Routine Alarms",
             NotificationManager.IMPORTANCE_HIGH
         ).apply {
-            description = "Daily study, wake-up, library, and sleep reminders"
+            description = "Daily study, wake-up, library, and sleep alarms"
             enableVibration(true)
             enableLights(true)
+            setBypassDnd(true)
             lockscreenVisibility = android.app.Notification.VISIBILITY_PUBLIC
-            vibrationPattern = longArrayOf(0L, 350L, 140L, 350L)
+            vibrationPattern = longArrayOf(0L, 450L, 200L, 450L, 200L, 450L)
             setSound(reminderSoundUri, reminderAudioAttr)
         }
 
@@ -131,6 +142,8 @@ class PlannerNotifier(private val context: Context) {
     fun showIncomingCallNotification(@Suppress("UNUSED_PARAMETER") signal: CallSignal) {
         if (!hasNotificationPermission()) return
         ensureChannels()
+        val ringtoneUri = RingtoneManager.getDefaultUri(RingtoneManager.TYPE_RINGTONE)
+            ?: RingtoneManager.getDefaultUri(RingtoneManager.TYPE_NOTIFICATION)
         val publicVersion = NotificationCompat.Builder(context, CHANNEL_CALLS)
             .setSmallIcon(R.drawable.ic_stat_aksara)
             .setContentTitle("AKSARA")
@@ -142,10 +155,13 @@ class PlannerNotifier(private val context: Context) {
             .setContentTitle("AKSARA")
             .setContentText("Nayi notification aayi hai")
             .setPriority(NotificationCompat.PRIORITY_MAX)
-            .setCategory(NotificationCompat.CATEGORY_MESSAGE)
-            .setDefaults(NotificationCompat.DEFAULT_ALL)
+            .setCategory(NotificationCompat.CATEGORY_CALL)
+            .setSound(ringtoneUri)
+            .setVibrate(longArrayOf(0L, 500L, 250L, 500L, 250L, 500L))
+            .setDefaults(NotificationCompat.DEFAULT_LIGHTS)
             .setPublicVersion(publicVersion)
             .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
+            .setTimeoutAfter(45_000L)
             .setOnlyAlertOnce(false)
             .setAutoCancel(true)
             .setContentIntent(openChatPendingIntent(101))

@@ -309,6 +309,7 @@ fun PlannerApp(
                                     onPushChatCloud = viewModel::pushChatToCloudManual,
                                     exportChatJson = viewModel::exportChatJsonString,
                                     importChatJson = viewModel::importChatJsonString,
+                                    onTypingChanged = viewModel::setChatTyping,
                                     onShowMessage = viewModel::showToast
                                 )
                             }

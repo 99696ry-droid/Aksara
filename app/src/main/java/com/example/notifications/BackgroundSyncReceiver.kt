@@ -2,6 +2,7 @@ package com.example.notifications
 
 import android.app.ActivityManager
 import android.app.AlarmManager
+import android.app.KeyguardManager
 import android.app.PendingIntent
 import android.content.BroadcastReceiver
 import android.content.Context
@@ -47,8 +48,8 @@ class BackgroundSyncReceiver : BroadcastReceiver() {
         // Reschedule first so polling survives even if the network call times out
         scheduleNext(appContext, delayMs = POLL_INTERVAL_MS)
 
-        // When the app process is actively in the foreground, PlannerViewModel's SSE loop handles alerts
-        if (isProcessInForeground()) return
+        // Always poll when screen is off, locked, or app is not actively in foreground
+        if (isActivelyVisibleToUser(appContext)) return
 
         val pendingResult = goAsync()
         val pm = appContext.getSystemService(Context.POWER_SERVICE) as? PowerManager
@@ -137,7 +138,15 @@ class BackgroundSyncReceiver : BroadcastReceiver() {
         }
     }
 
-    private fun isProcessInForeground(): Boolean {
+    private fun isActivelyVisibleToUser(context: Context): Boolean {
+        val pm = context.getSystemService(Context.POWER_SERVICE) as? PowerManager
+        val screenOn = pm?.isInteractive ?: true
+        if (!screenOn) return false
+
+        val km = context.getSystemService(Context.KEYGUARD_SERVICE) as? KeyguardManager
+        val locked = km?.isKeyguardLocked ?: false
+        if (locked) return false
+
         val info = ActivityManager.RunningAppProcessInfo()
         ActivityManager.getMyMemoryState(info)
         return info.importance == ActivityManager.RunningAppProcessInfo.IMPORTANCE_FOREGROUND
@@ -146,7 +155,7 @@ class BackgroundSyncReceiver : BroadcastReceiver() {
     companion object {
         const val ACTION_POLL_NOTIFICATIONS = "com.example.aksara.ACTION_POLL_NOTIFICATIONS"
         private const val REQUEST_CODE = 87421
-        private const val POLL_INTERVAL_MS = 60_000L
+        private const val POLL_INTERVAL_MS = 25_000L
 
         fun scheduleNext(context: Context, delayMs: Long = POLL_INTERVAL_MS) {
             val appContext = context.applicationContext
@@ -154,10 +163,27 @@ class BackgroundSyncReceiver : BroadcastReceiver() {
             val pi = buildPendingIntent(appContext, create = true) ?: return
             val triggerAt = System.currentTimeMillis() + delayMs.coerceAtLeast(15_000L)
             runCatching {
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
-                    alarmManager.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, triggerAt, pi)
-                } else {
-                    alarmManager.set(AlarmManager.RTC_WAKEUP, triggerAt, pi)
+                when {
+                    Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && alarmManager.canScheduleExactAlarms() -> {
+                        alarmManager.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, triggerAt, pi)
+                    }
+                    Build.VERSION.SDK_INT in Build.VERSION_CODES.M..Build.VERSION_CODES.R -> {
+                        alarmManager.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, triggerAt, pi)
+                    }
+                    Build.VERSION.SDK_INT >= Build.VERSION_CODES.M -> {
+                        alarmManager.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, triggerAt, pi)
+                    }
+                    else -> {
+                        alarmManager.set(AlarmManager.RTC_WAKEUP, triggerAt, pi)
+                    }
+                }
+            }.onFailure {
+                runCatching {
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+                        alarmManager.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, triggerAt, pi)
+                    } else {
+                        alarmManager.set(AlarmManager.RTC_WAKEUP, triggerAt, pi)
+                    }
                 }
             }
         }

@@ -1,7 +1,16 @@
 package com.example.ui.screens
 
+import android.content.Context
 import android.content.Intent
 import android.net.Uri
+import android.os.Build
+import android.os.PowerManager
+import android.provider.Settings
+import androidx.core.app.NotificationManagerCompat
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import com.example.BuildConfig
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
@@ -50,6 +59,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -245,18 +255,18 @@ fun AccountScreen(
                 listOf(Color(0xFFFDF6EF), Color(0xFFF5E7D9))
             }
             Card(
-                shape = RoundedCornerShape(18.dp),
+                shape = RoundedCornerShape(14.dp),
                 colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
                 border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-                elevation = CardDefaults.cardElevation(defaultElevation = 2.dp),
+                elevation = CardDefaults.cardElevation(defaultElevation = 1.dp),
                 modifier = Modifier.fillMaxWidth()
             ) {
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
                         .background(Brush.linearGradient(profileGrad))
-                        .padding(14.dp),
-                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                        .padding(horizontal = 10.dp, vertical = 8.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
@@ -281,7 +291,7 @@ fun AccountScreen(
                             ) {
                                 UserAvatar(
                                     photoDataUrl = data.profile.photo,
-                                    size = 62.dp,
+                                    size = 48.dp,
                                     fallbackText = state.currentUser.orEmpty().take(1).uppercase(),
                                     borderColor = MaterialTheme.colorScheme.primary
                                 )
@@ -415,171 +425,189 @@ fun AccountScreen(
             }
         }
 
-        // 2. Compact Backup & Restore Card (Auto-backup runs silently in background)
+        // 2. Slim Backup & Restore Popup Trigger Row
         item {
-            Card(
-                shape = RoundedCornerShape(16.dp),
-                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+            var showBackupPopup by remember { mutableStateOf(false) }
+            Surface(
+                shape = RoundedCornerShape(14.dp),
+                color = MaterialTheme.colorScheme.surface,
                 border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-                elevation = CardDefaults.cardElevation(defaultElevation = 1.dp),
                 modifier = Modifier
                     .fillMaxWidth()
+                    .clickable { showBackupPopup = true }
                     .testTag("account_full_backup_card")
             ) {
-                Column(
+                Row(
                     modifier = Modifier
                         .fillMaxWidth()
                         .padding(horizontal = 12.dp, vertical = 10.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
                     Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
-                            Icon(
-                                imageVector = Icons.Filled.Backup,
-                                contentDescription = "Backup & Restore",
-                                tint = WaTealHeader,
-                                modifier = Modifier.size(18.dp)
-                            )
-                            Text(
-                                text = "Backup & Restore",
-                                fontWeight = FontWeight.ExtraBold,
-                                fontSize = 14.sp,
-                                color = MaterialTheme.colorScheme.onPrimaryContainer
-                            )
-                        }
+                        Icon(
+                            imageVector = Icons.Filled.Backup,
+                            contentDescription = "Backup & Restore",
+                            tint = WaTealHeader,
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Text(
+                            text = "Backup & Restore",
+                            fontWeight = FontWeight.ExtraBold,
+                            fontSize = 13.sp,
+                            color = MaterialTheme.colorScheme.onPrimaryContainer
+                        )
+                    }
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
                         if (state.isBackupBusy) {
-                            CircularProgressIndicator(
-                                strokeWidth = 2.dp,
-                                modifier = Modifier.size(16.dp)
+                            CircularProgressIndicator(strokeWidth = 2.dp, modifier = Modifier.size(15.dp))
+                        }
+                        Surface(
+                            shape = CircleShape,
+                            color = MaterialTheme.colorScheme.primaryContainer
+                        ) {
+                            Text(
+                                text = "Open ▾",
+                                fontSize = 10.5.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = MaterialTheme.colorScheme.onPrimaryContainer,
+                                modifier = Modifier.padding(horizontal = 9.dp, vertical = 3.dp)
                             )
-                        }
-                    }
-
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        Button(
-                            onClick = {
-                                pendingConfirm = AccountConfirmRequest(
-                                    title = "☁️ Cloud Backup Karein?",
-                                    message = "Aapke saare data ka backup abhi cloud par save kiya jayega.",
-                                    confirmLabel = "Haan, Backup"
-                                ) { onCloudBackupNow() }
-                            },
-                            enabled = !state.isBackupBusy,
-                            colors = ButtonDefaults.buttonColors(containerColor = WaTealHeader),
-                            shape = RoundedCornerShape(10.dp),
-                            contentPadding = PaddingValues(horizontal = 8.dp),
-                            modifier = Modifier
-                                .weight(1f)
-                                .height(48.dp)
-                                .testTag("account_cloud_backup_btn")
-                        ) {
-                            Icon(Icons.Filled.CloudUpload, contentDescription = null, modifier = Modifier.size(15.dp), tint = Color.White)
-                            Spacer(Modifier.width(5.dp))
-                            Text("Cloud Backup", fontSize = 11.5.sp, fontWeight = FontWeight.Bold, color = Color.White, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        }
-
-                        OutlinedButton(
-                            onClick = {
-                                pendingConfirm = AccountConfirmRequest(
-                                    title = "⬇️ Cloud Restore Karein?",
-                                    message = "Aakhri backup se saara data restore karein?",
-                                    confirmLabel = "Haan, Restore"
-                                ) { onCloudRestoreNow() }
-                            },
-                            enabled = !state.isBackupBusy,
-                            shape = RoundedCornerShape(10.dp),
-                            contentPadding = PaddingValues(horizontal = 8.dp),
-                            modifier = Modifier
-                                .weight(1f)
-                                .height(48.dp)
-                                .testTag("account_cloud_restore_btn")
-                        ) {
-                            Icon(Icons.Filled.CloudDownload, contentDescription = null, modifier = Modifier.size(15.dp))
-                            Spacer(Modifier.width(5.dp))
-                            Text("Cloud Restore", fontSize = 11.5.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        }
-                    }
-
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        OutlinedButton(
-                            onClick = {
-                                exportFullBackupLauncher.launch("AKSARA_Full_Backup_${PlannerFormatting.todayIso()}.json")
-                            },
-                            enabled = !state.isBackupBusy,
-                            shape = RoundedCornerShape(10.dp),
-                            contentPadding = PaddingValues(horizontal = 8.dp),
-                            modifier = Modifier
-                                .weight(1f)
-                                .height(48.dp)
-                                .testTag("account_export_full_btn")
-                        ) {
-                            Icon(Icons.Filled.SaveAlt, contentDescription = null, modifier = Modifier.size(15.dp))
-                            Spacer(Modifier.width(5.dp))
-                            Text("Export File", fontSize = 11.5.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        }
-
-                        OutlinedButton(
-                            onClick = {
-                                importFullBackupLauncher.launch(arrayOf("application/json", "*/*"))
-                            },
-                            enabled = !state.isBackupBusy,
-                            shape = RoundedCornerShape(10.dp),
-                            contentPadding = PaddingValues(horizontal = 8.dp),
-                            modifier = Modifier
-                                .weight(1f)
-                                .height(48.dp)
-                                .testTag("account_import_full_btn")
-                        ) {
-                            Icon(Icons.Filled.FileOpen, contentDescription = null, modifier = Modifier.size(15.dp))
-                            Spacer(Modifier.width(5.dp))
-                            Text("Restore File", fontSize = 11.5.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        }
-                    }
-
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        OutlinedButton(
-                            onClick = { showFirebaseDialog = true },
-                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp),
-                            shape = RoundedCornerShape(10.dp),
-                            modifier = Modifier
-                                .weight(1f)
-                                .minimumInteractiveComponentSize()
-                                .heightIn(min = 48.dp)
-                                .testTag("compact_firebase_btn")
-                        ) {
-                            Text("☁️ Firebase", fontSize = 11.5.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        }
-
-                        OutlinedButton(
-                            onClick = { showWhatsAppDialog = true },
-                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp),
-                            shape = RoundedCornerShape(10.dp),
-                            modifier = Modifier
-                                .weight(1f)
-                                .minimumInteractiveComponentSize()
-                                .heightIn(min = 48.dp)
-                                .testTag("compact_whatsapp_btn")
-                        ) {
-                            Text("📤 WhatsApp", fontSize = 11.5.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
                         }
                     }
                 }
+            }
+
+            if (showBackupPopup) {
+                AlertDialog(
+                    onDismissRequest = { showBackupPopup = false },
+                    title = { Text("☁️ Backup & Restore", fontWeight = FontWeight.ExtraBold, fontSize = 16.sp) },
+                    text = {
+                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                Button(
+                                    onClick = {
+                                        showBackupPopup = false
+                                        pendingConfirm = AccountConfirmRequest(
+                                            title = "☁️ Cloud Backup Karein?",
+                                            message = "Aapke saare data ka backup abhi cloud par save kiya jayega.",
+                                            confirmLabel = "Haan, Backup"
+                                        ) { onCloudBackupNow() }
+                                    },
+                                    enabled = !state.isBackupBusy,
+                                    colors = ButtonDefaults.buttonColors(containerColor = WaTealHeader),
+                                    shape = RoundedCornerShape(10.dp),
+                                    contentPadding = PaddingValues(horizontal = 6.dp),
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .height(48.dp)
+                                        .testTag("account_cloud_backup_btn")
+                                ) {
+                                    Text("☁️ Backup", fontSize = 11.5.sp, fontWeight = FontWeight.Bold, color = Color.White, maxLines = 1)
+                                }
+                                OutlinedButton(
+                                    onClick = {
+                                        showBackupPopup = false
+                                        pendingConfirm = AccountConfirmRequest(
+                                            title = "⬇️ Cloud Restore Karein?",
+                                            message = "Aakhri backup se saara data restore karein?",
+                                            confirmLabel = "Haan, Restore"
+                                        ) { onCloudRestoreNow() }
+                                    },
+                                    enabled = !state.isBackupBusy,
+                                    shape = RoundedCornerShape(10.dp),
+                                    contentPadding = PaddingValues(horizontal = 6.dp),
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .height(48.dp)
+                                        .testTag("account_cloud_restore_btn")
+                                ) {
+                                    Text("⬇️ Restore", fontSize = 11.5.sp, fontWeight = FontWeight.Bold, maxLines = 1)
+                                }
+                            }
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                OutlinedButton(
+                                    onClick = {
+                                        showBackupPopup = false
+                                        exportFullBackupLauncher.launch("AKSARA_Full_Backup_${PlannerFormatting.todayIso()}.json")
+                                    },
+                                    enabled = !state.isBackupBusy,
+                                    shape = RoundedCornerShape(10.dp),
+                                    contentPadding = PaddingValues(horizontal = 6.dp),
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .height(48.dp)
+                                        .testTag("account_export_full_btn")
+                                ) {
+                                    Text("💾 Export", fontSize = 11.5.sp, fontWeight = FontWeight.Bold, maxLines = 1)
+                                }
+                                OutlinedButton(
+                                    onClick = {
+                                        showBackupPopup = false
+                                        importFullBackupLauncher.launch(arrayOf("application/json", "*/*"))
+                                    },
+                                    enabled = !state.isBackupBusy,
+                                    shape = RoundedCornerShape(10.dp),
+                                    contentPadding = PaddingValues(horizontal = 6.dp),
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .height(48.dp)
+                                        .testTag("account_import_full_btn")
+                                ) {
+                                    Text("📂 File", fontSize = 11.5.sp, fontWeight = FontWeight.Bold, maxLines = 1)
+                                }
+                            }
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                OutlinedButton(
+                                    onClick = {
+                                        showBackupPopup = false
+                                        showFirebaseDialog = true
+                                    },
+                                    contentPadding = PaddingValues(horizontal = 6.dp, vertical = 0.dp),
+                                    shape = RoundedCornerShape(10.dp),
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .height(48.dp)
+                                        .testTag("compact_firebase_btn")
+                                ) {
+                                    Text("☁️ Firebase", fontSize = 11.5.sp, fontWeight = FontWeight.Bold, maxLines = 1)
+                                }
+                                OutlinedButton(
+                                    onClick = {
+                                        showBackupPopup = false
+                                        showWhatsAppDialog = true
+                                    },
+                                    contentPadding = PaddingValues(horizontal = 6.dp, vertical = 0.dp),
+                                    shape = RoundedCornerShape(10.dp),
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .height(48.dp)
+                                        .testTag("compact_whatsapp_btn")
+                                ) {
+                                    Text("📤 WhatsApp", fontSize = 11.5.sp, fontWeight = FontWeight.Bold, maxLines = 1)
+                                }
+                            }
+                        }
+                    },
+                    confirmButton = {
+                        TextButton(onClick = { showBackupPopup = false }) { Text("Close") }
+                    }
+                )
             }
         }
 
@@ -616,54 +644,130 @@ fun AccountScreen(
             )
         }
 
-        // 6. Theme Mode (Dark / Light) Toggle Card
+        // 4. Ultra-Compact Single-Row Quick Controls: Theme + Alerts + Battery + Version
         item {
-            Surface(
-                shape = RoundedCornerShape(16.dp),
-                color = MaterialTheme.colorScheme.surface,
-                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clickable {
-                        val nextDark = !state.isDarkMode
-                        pendingConfirm = AccountConfirmRequest(
-                            title = if (nextDark) "🌙 Dark Mode ON?" else "☀️ Light Mode ON?",
-                            message = "App ki theme ko ${if (nextDark) "Dark Mode" else "Light Mode"} par badlein?"
-                        ) { onToggleDarkMode(nextDark) }
+            val lifecycleOwner = LocalLifecycleOwner.current
+            var notifsEnabled by remember {
+                mutableStateOf(NotificationManagerCompat.from(context).areNotificationsEnabled())
+            }
+            var batteryUnrestricted by remember {
+                mutableStateOf(
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+                        val pm = context.getSystemService(Context.POWER_SERVICE) as? PowerManager
+                        pm?.isIgnoringBatteryOptimizations(context.packageName) == true
+                    } else true
+                )
+            }
+            DisposableEffect(lifecycleOwner, context) {
+                val observer = LifecycleEventObserver { _, event ->
+                    if (event == Lifecycle.Event.ON_RESUME) {
+                        notifsEnabled = NotificationManagerCompat.from(context).areNotificationsEnabled()
+                        batteryUnrestricted = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+                            val pm = context.getSystemService(Context.POWER_SERVICE) as? PowerManager
+                            pm?.isIgnoringBatteryOptimizations(context.packageName) == true
+                        } else true
                     }
-                    .testTag("account_theme_toggle_card")
+                }
+                lifecycleOwner.lifecycle.addObserver(observer)
+                onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+            }
+
+            Column(
+                modifier = Modifier.fillMaxWidth(),
+                verticalArrangement = Arrangement.spacedBy(4.dp)
             ) {
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = 14.dp, vertical = 12.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween
+                        .testTag("account_alerts_health_card"),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            text = if (state.isDarkMode) "🌙 Dark Mode ON" else "☀️ Light Mode ON",
-                            fontWeight = FontWeight.ExtraBold,
-                            fontSize = 14.sp,
-                            color = MaterialTheme.colorScheme.onPrimaryContainer
-                        )
-                        Text(
-                            text = "App ki theme Light aur Dark ke beech badlein",
-                            fontSize = 11.sp,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
-                    Switch(
-                        checked = state.isDarkMode,
-                        onCheckedChange = { nextDark ->
+                    OutlinedButton(
+                        onClick = {
+                            val nextDark = !state.isDarkMode
                             pendingConfirm = AccountConfirmRequest(
                                 title = if (nextDark) "🌙 Dark Mode ON?" else "☀️ Light Mode ON?",
                                 message = "App ki theme ko ${if (nextDark) "Dark Mode" else "Light Mode"} par badlein?"
                             ) { onToggleDarkMode(nextDark) }
                         },
-                        modifier = Modifier.testTag("theme_mode_switch")
-                    )
+                        shape = RoundedCornerShape(10.dp),
+                        contentPadding = PaddingValues(horizontal = 6.dp, vertical = 0.dp),
+                        modifier = Modifier
+                            .weight(1f)
+                            .minimumInteractiveComponentSize()
+                            .heightIn(min = 40.dp)
+                            .testTag("theme_mode_switch")
+                    ) {
+                        Text(
+                            text = if (state.isDarkMode) "🌙 Dark" else "☀️ Light",
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.Bold,
+                            maxLines = 1
+                        )
+                    }
+
+                    OutlinedButton(
+                        onClick = {
+                            runCatching {
+                                val intent = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                                    Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).apply {
+                                        putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName)
+                                    }
+                                } else {
+                                    Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS).apply {
+                                        setData(Uri.parse("package:${context.packageName}"))
+                                    }
+                                }
+                                context.startActivity(intent)
+                            }
+                        },
+                        shape = RoundedCornerShape(10.dp),
+                        contentPadding = PaddingValues(horizontal = 6.dp, vertical = 0.dp),
+                        modifier = Modifier
+                            .weight(1f)
+                            .minimumInteractiveComponentSize()
+                            .heightIn(min = 40.dp)
+                            .testTag("account_notif_settings_btn")
+                    ) {
+                        Text(
+                            text = if (notifsEnabled) "🔔 ON" else "⚠️ Alert",
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.Bold,
+                            maxLines = 1
+                        )
+                    }
+
+                    OutlinedButton(
+                        onClick = {
+                            runCatching {
+                                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+                                    context.startActivity(Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS))
+                                }
+                            }
+                        },
+                        shape = RoundedCornerShape(10.dp),
+                        contentPadding = PaddingValues(horizontal = 6.dp, vertical = 0.dp),
+                        modifier = Modifier
+                            .weight(1f)
+                            .minimumInteractiveComponentSize()
+                            .heightIn(min = 40.dp)
+                            .testTag("account_battery_settings_btn")
+                    ) {
+                        Text(
+                            text = if (batteryUnrestricted) "🔋 Free" else "⚡ Fix",
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.Bold,
+                            maxLines = 1
+                        )
+                    }
                 }
+                Text(
+                    text = "AKSARA v${BuildConfig.VERSION_NAME}",
+                    fontSize = 9.5.sp,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(start = 4.dp)
+                )
             }
         }
     }

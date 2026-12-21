@@ -256,39 +256,64 @@ class FirebaseRtdbClient(
         return putJson("chats/shared_dual_chat", PlannerJsonCodec.chatToJson(state))
     }
 
-    suspend fun setChatPresence(userName: String, deviceId: String, open: Boolean): Result<Unit> {
+    data class PartnerPresence(
+        val online: Boolean = false,
+        val typing: Boolean = false
+    )
+
+    suspend fun setChatPresence(
+        userName: String,
+        deviceId: String,
+        open: Boolean,
+        typing: Boolean = false
+    ): Result<Unit> {
         val slug = AuthCredentials.slugOf(userName)
         val now = System.currentTimeMillis()
         val payload = JSONObject().apply {
             put("open", open)
+            put("typing", typing)
+            put("typingAt", if (typing) now else 0L)
             put("updatedAt", now)
         }
         return putJson("chats/chat_open_presence/$slug/devices/$deviceId", payload)
     }
 
-    suspend fun fetchPartnerPresence(partnerName: String): Result<Boolean> {
+    suspend fun fetchPartnerPresenceState(partnerName: String): Result<PartnerPresence> {
         val slug = AuthCredentials.slugOf(partnerName)
         val now = System.currentTimeMillis()
         return getJson("chats/chat_open_presence/$slug").map { json ->
-            if (json == null) return@map false
+            if (json == null) return@map PartnerPresence()
+            var anyOnline = false
+            var anyTyping = false
             val devicesObj = json.optJSONObject("devices")
             if (devicesObj != null) {
-                var anyOnline = false
                 val keys = devicesObj.keys()
                 while (keys.hasNext()) {
-                    val devObj = devicesObj.optJSONObject(keys.next())
-                    if (devObj != null &&
-                        devObj.optBoolean("open", false) &&
-                        (now - devObj.optLong("updatedAt", 0L)) <= 60_000L
-                    ) {
+                    val devObj = devicesObj.optJSONObject(keys.next()) ?: continue
+                    val updated = devObj.optLong("updatedAt", 0L)
+                    if (devObj.optBoolean("open", false) && (now - updated) <= 75_000L) {
                         anyOnline = true
-                        break
+                        if (devObj.optBoolean("typing", false) &&
+                            (now - devObj.optLong("typingAt", 0L)) <= 7_000L
+                        ) {
+                            anyTyping = true
+                        }
                     }
                 }
-                if (anyOnline) return@map true
+            } else if (json.optBoolean("open", false) && (now - json.optLong("updatedAt", 0L)) <= 75_000L) {
+                anyOnline = true
+                if (json.optBoolean("typing", false) &&
+                    (now - json.optLong("typingAt", 0L)) <= 7_000L
+                ) {
+                    anyTyping = true
+                }
             }
-            json.optBoolean("open", false) && (now - json.optLong("updatedAt", 0L)) <= 60_000L
+            PartnerPresence(online = anyOnline, typing = anyTyping)
         }
+    }
+
+    suspend fun fetchPartnerPresence(partnerName: String): Result<Boolean> {
+        return fetchPartnerPresenceState(partnerName).map { it.online }
     }
 
     suspend fun deletePath(path: String): Result<Unit> = withContext(Dispatchers.IO) {

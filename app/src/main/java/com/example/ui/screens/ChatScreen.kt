@@ -57,6 +57,7 @@ import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.EmojiEmotions
 import androidx.compose.material.icons.filled.Hearing
+import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.Mic
 import androidx.compose.material.icons.filled.MicOff
 import androidx.compose.material.icons.filled.MoreVert
@@ -86,6 +87,7 @@ import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableLongStateOf
@@ -188,6 +190,7 @@ fun ChatScreen(
     onPushChatCloud: () -> Unit = {},
     exportChatJson: () -> String = { "{}" },
     importChatJson: (String) -> Unit = {},
+    onTypingChanged: (Boolean) -> Unit = {},
     onShowMessage: (String) -> Unit
 ) {
     val context = LocalContext.current
@@ -419,6 +422,20 @@ fun ChatScreen(
         }
     }
 
+    LaunchedEffect(inputText) {
+        if (inputText.isNotBlank()) {
+            onTypingChanged(true)
+            kotlinx.coroutines.delay(3_200L)
+            onTypingChanged(false)
+        } else {
+            onTypingChanged(false)
+        }
+    }
+
+    DisposableEffect(Unit) {
+        onDispose { onTypingChanged(false) }
+    }
+
     val wallpaperBrush = remember(isDark) {
         if (isDark) {
             Brush.verticalGradient(listOf(Color(0xFF0A1014), DarkWaWallpaper, Color(0xFF10191F)))
@@ -455,32 +472,48 @@ fun ChatScreen(
                     Row(
                         modifier = Modifier
                             .weight(1f)
-                            .clip(RoundedCornerShape(14.dp))
-                            .clickable { showPartnerProfileDialog = true }
-                            .padding(vertical = 2.dp, horizontal = 2.dp)
-                            .testTag("chat_partner_profile_trigger"),
+                            .padding(vertical = 2.dp, horizontal = 2.dp),
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        horizontalArrangement = Arrangement.spacedBy(9.dp)
                     ) {
-                        UserAvatar(
-                            photoDataUrl = state.partnerPhoto,
-                            size = 44.dp,
-                            fallbackText = partnerName.take(1).uppercase(),
-                            backgroundColor = Color.White.copy(alpha = 0.22f),
-                            textColor = Color.White,
-                            borderColor = if (state.isPartnerOnline) Color(0xFF4ADE80) else Color.White.copy(alpha = 0.72f),
-                            modifier = Modifier.testTag("chat_partner_dp")
-                        )
-                        Column(verticalArrangement = Arrangement.spacedBy(1.dp)) {
+                        Box(
+                            modifier = Modifier
+                                .clip(CircleShape)
+                                .clickable {
+                                    if (state.partnerPhoto.isNotBlank()) {
+                                        previewPhotoUrl = state.partnerPhoto
+                                    } else {
+                                        showPartnerProfileDialog = true
+                                    }
+                                }
+                                .testTag("chat_partner_dp")
+                        ) {
+                            UserAvatar(
+                                photoDataUrl = state.partnerPhoto,
+                                size = 42.dp,
+                                fallbackText = partnerName.take(1).uppercase(),
+                                backgroundColor = Color.White.copy(alpha = 0.22f),
+                                textColor = Color.White,
+                                borderColor = if (state.isPartnerOnline || state.isPartnerTyping) Color(0xFF4ADE80) else Color.White.copy(alpha = 0.72f)
+                            )
+                        }
+                        Column(
+                            verticalArrangement = Arrangement.spacedBy(1.dp),
+                            modifier = Modifier
+                                .weight(1f)
+                                .clip(RoundedCornerShape(10.dp))
+                                .clickable { showPartnerProfileDialog = true }
+                                .testTag("chat_partner_profile_trigger")
+                        ) {
                             Row(
                                 verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                horizontalArrangement = Arrangement.spacedBy(5.dp)
                             ) {
                                 Text(
                                     text = partnerName,
                                     color = Color.White,
                                     fontWeight = FontWeight.ExtraBold,
-                                    fontSize = 16.sp,
+                                    fontSize = 15.5.sp,
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis,
                                     modifier = Modifier.testTag("chat_partner_name")
@@ -500,11 +533,19 @@ fun ChatScreen(
                                     modifier = Modifier
                                         .size(7.dp)
                                         .clip(CircleShape)
-                                        .background(if (state.isPartnerOnline) Color(0xFF4ADE80) else Color.White.copy(alpha = 0.45f))
+                                        .background(
+                                            if (state.isPartnerTyping || state.isPartnerOnline) Color(0xFF4ADE80)
+                                            else Color.White.copy(alpha = 0.45f)
+                                        )
                                 )
                                 Text(
-                                    text = if (state.isPartnerOnline) "online" else "offline",
-                                    color = Color.White.copy(alpha = 0.9f),
+                                    text = when {
+                                        state.isPartnerTyping -> "typing..."
+                                        state.isPartnerOnline -> "online"
+                                        else -> "offline"
+                                    },
+                                    color = if (state.isPartnerTyping) Color(0xFF86EFAC) else Color.White.copy(alpha = 0.9f),
+                                    fontWeight = if (state.isPartnerTyping) FontWeight.Bold else FontWeight.Normal,
                                     fontSize = 11.5.sp,
                                     modifier = Modifier.testTag("chat_partner_status")
                                 )
@@ -514,11 +555,11 @@ fun ChatScreen(
                                         shape = CircleShape
                                     ) {
                                         Text(
-                                            text = "🔕 User Muted",
+                                            text = "🔕",
                                             color = Color(0xFFFDE68A),
                                             fontSize = 9.5.sp,
                                             fontWeight = FontWeight.Bold,
-                                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 1.dp)
+                                            modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.dp)
                                         )
                                     }
                                 }
@@ -526,27 +567,19 @@ fun ChatScreen(
                         }
                     }
 
-                    Row(horizontalArrangement = Arrangement.spacedBy(2.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(0.dp), verticalAlignment = Alignment.CenterVertically) {
                         IconButton(
-                            onClick = { requestAndStartCall(CallMode.VOICE) },
+                            onClick = { showSearchBar = !showSearchBar },
                             modifier = Modifier
                                 .size(48.dp)
-                                .testTag("chat_voice_call_button")
+                                .testTag("chat_header_search_btn")
                         ) {
-                            Surface(
-                                color = Color.White.copy(alpha = 0.16f),
-                                shape = CircleShape,
-                                modifier = Modifier.size(38.dp)
-                            ) {
-                                Box(contentAlignment = Alignment.Center) {
-                                    Icon(
-                                        imageVector = Icons.Filled.Call,
-                                        contentDescription = "Voice Call",
-                                        tint = Color.White,
-                                        modifier = Modifier.size(19.dp)
-                                    )
-                                }
-                            }
+                            Icon(
+                                imageVector = Icons.Filled.Search,
+                                contentDescription = "Search messages",
+                                tint = Color.White,
+                                modifier = Modifier.size(20.dp)
+                            )
                         }
                         IconButton(
                             onClick = { requestAndStartCall(CallMode.VIDEO) },
@@ -554,20 +587,25 @@ fun ChatScreen(
                                 .size(48.dp)
                                 .testTag("chat_video_call_button")
                         ) {
-                            Surface(
-                                color = Color.White.copy(alpha = 0.16f),
-                                shape = CircleShape,
-                                modifier = Modifier.size(38.dp)
-                            ) {
-                                Box(contentAlignment = Alignment.Center) {
-                                    Icon(
-                                        imageVector = Icons.Filled.Videocam,
-                                        contentDescription = "Video Call",
-                                        tint = Color.White,
-                                        modifier = Modifier.size(19.dp)
-                                    )
-                                }
-                            }
+                            Icon(
+                                imageVector = Icons.Filled.Videocam,
+                                contentDescription = "Video Call",
+                                tint = Color.White,
+                                modifier = Modifier.size(21.dp)
+                            )
+                        }
+                        IconButton(
+                            onClick = { requestAndStartCall(CallMode.VOICE) },
+                            modifier = Modifier
+                                .size(48.dp)
+                                .testTag("chat_voice_call_button")
+                        ) {
+                            Icon(
+                                imageVector = Icons.Filled.Call,
+                                contentDescription = "Voice Call",
+                                tint = Color.White,
+                                modifier = Modifier.size(20.dp)
+                            )
                         }
                         IconButton(
                             onClick = { showPartnerProfileDialog = true },
@@ -953,64 +991,98 @@ fun ChatScreen(
         }
 
         // Chat Stream (anchored to bottom right above the typing box even while keyboard opens)
-        LazyColumn(
-            state = listState,
-            reverseLayout = true,
+        val showScrollToBottom by remember {
+            derivedStateOf { listState.firstVisibleItemIndex > 2 }
+        }
+        Box(
             modifier = Modifier
                 .weight(1f)
-                .fillMaxWidth(),
-            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp)
+                .fillMaxWidth()
         ) {
-            if (reversedMessages.isEmpty()) {
-                item {
-                    Box(
-                        modifier = Modifier
-                            .fillParentMaxWidth()
-                            .padding(vertical = 44.dp),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Surface(
-                            color = MaterialTheme.colorScheme.surface.copy(alpha = 0.92f),
-                            shape = RoundedCornerShape(18.dp),
-                            shadowElevation = 2.dp
+            LazyColumn(
+                state = listState,
+                reverseLayout = true,
+                modifier = Modifier.fillMaxSize(),
+                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                if (reversedMessages.isEmpty()) {
+                    item {
+                        Box(
+                            modifier = Modifier
+                                .fillParentMaxWidth()
+                                .padding(vertical = 44.dp),
+                            contentAlignment = Alignment.Center
                         ) {
-                            Text(
-                                text = if (messages.isEmpty()) {
-                                    "💬 Abhi koi message nahi hai.\nNiche se pyara message bhejein!"
-                                } else {
-                                    "🔍 Koi matching message nahi mila."
-                                },
-                                fontSize = 13.sp,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                modifier = Modifier.padding(horizontal = 18.dp, vertical = 14.dp)
-                            )
+                            Surface(
+                                color = MaterialTheme.colorScheme.surface.copy(alpha = 0.92f),
+                                shape = RoundedCornerShape(18.dp),
+                                shadowElevation = 2.dp
+                            ) {
+                                Text(
+                                    text = if (messages.isEmpty()) {
+                                        "💬 Abhi koi message nahi hai.\nNiche se pyara message bhejein!"
+                                    } else {
+                                        "🔍 Koi matching message nahi mila."
+                                    },
+                                    fontSize = 13.sp,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.padding(horizontal = 18.dp, vertical = 14.dp)
+                                )
+                            }
                         }
                     }
-                }
-            } else {
-                items(reversedMessages, key = { it.id }) { msg ->
-                    RoundedChatBubble(
-                        msg = msg,
-                        isMine = msg.sender == currentUser,
-                        isDark = isDark,
-                        voicePlaybackState = voicePlaybackState,
-                        onToggleVoicePlay = {
-                            val url = msg.attachment?.dataUrl.orEmpty()
-                            if (url.isNotBlank()) {
-                                onToggleVoicePlayback(msg.id, url)
+                } else {
+                    items(reversedMessages, key = { it.id }) { msg ->
+                        RoundedChatBubble(
+                            msg = msg,
+                            isMine = msg.sender == currentUser,
+                            isDark = isDark,
+                            voicePlaybackState = voicePlaybackState,
+                            onToggleVoicePlay = {
+                                val url = msg.attachment?.dataUrl.orEmpty()
+                                if (url.isNotBlank()) {
+                                    onToggleVoicePlayback(msg.id, url)
+                                }
+                            },
+                            onReply = { onReplyMessage(msg) },
+                            onToggleMark = { onToggleMark(msg.id) },
+                            onEdit = { editingMessage = msg },
+                            onDelete = { deletingMessage = msg },
+                            onOpenPhoto = { url -> previewPhotoUrl = url },
+                            onSaveAttachment = { att ->
+                                pendingSaveAttachment = att
+                                saveAttachmentLauncher.launch(att.name.ifBlank { "attachment" })
                             }
-                        },
-                        onReply = { onReplyMessage(msg) },
-                        onToggleMark = { onToggleMark(msg.id) },
-                        onEdit = { editingMessage = msg },
-                        onDelete = { deletingMessage = msg },
-                        onOpenPhoto = { url -> previewPhotoUrl = url },
-                        onSaveAttachment = { att ->
-                            pendingSaveAttachment = att
-                            saveAttachmentLauncher.launch(att.name.ifBlank { "attachment" })
+                        )
+                    }
+                }
+            }
+
+            if (showScrollToBottom) {
+                Surface(
+                    shape = CircleShape,
+                    color = MaterialTheme.colorScheme.surface,
+                    shadowElevation = 4.dp,
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                    modifier = Modifier
+                        .align(Alignment.BottomEnd)
+                        .padding(end = 12.dp, bottom = 10.dp)
+                        .minimumInteractiveComponentSize()
+                        .size(48.dp)
+                        .clickable {
+                            scope.launch { listState.animateScrollToItem(0) }
                         }
-                    )
+                        .testTag("chat_scroll_to_bottom_btn")
+                ) {
+                    Box(contentAlignment = Alignment.Center) {
+                        Icon(
+                            imageVector = Icons.Filled.KeyboardArrowDown,
+                            contentDescription = "Scroll to latest message",
+                            tint = WaTealHeader,
+                            modifier = Modifier.size(26.dp)
+                        )
+                    }
                 }
             }
         }

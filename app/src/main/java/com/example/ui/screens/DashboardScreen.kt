@@ -295,8 +295,8 @@ fun DashboardScreen(
 
         LazyColumn(
             modifier = Modifier.fillMaxSize(),
-            contentPadding = PaddingValues(10.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp)
+            contentPadding = PaddingValues(8.dp),
+            verticalArrangement = Arrangement.spacedBy(7.dp)
         ) {
             // Study Timer + Daily Schedule Tracker Card
             item {
@@ -326,16 +326,16 @@ fun DashboardScreen(
                         modifier = Modifier
                             .fillMaxWidth()
                             .background(Brush.linearGradient(timerGrad))
-                            .padding(horizontal = 12.dp, vertical = 10.dp),
+                            .padding(horizontal = 10.dp, vertical = 7.dp),
                         horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
                         // Two-Column Side-by-Side: Stopwatch (Left) + Daily Target & Today Studied (Right)
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .height(IntrinsicSize.Min),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            horizontalArrangement = Arrangement.spacedBy(7.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             // Left: Equal-Sized Centered Stopwatch Display
@@ -346,7 +346,7 @@ fun DashboardScreen(
                                 modifier = Modifier
                                     .weight(1f)
                                     .fillMaxHeight()
-                                    .heightIn(min = 96.dp)
+                                    .heightIn(min = 82.dp)
                                     .testTag("stopwatch_card_box")
                             ) {
                                 Column(
@@ -397,7 +397,7 @@ fun DashboardScreen(
                                 modifier = Modifier
                                     .weight(1f)
                                     .fillMaxHeight()
-                                    .heightIn(min = 96.dp)
+                                    .heightIn(min = 82.dp)
                                     .clickable { showTargetDialog = true }
                                     .testTag("daily_schedule_progress_box")
                             ) {
@@ -465,16 +465,40 @@ fun DashboardScreen(
                             }
                         }
 
-                        // 3) Daily Schedule Progress Bar
-                        LinearProgressIndicator(
-                            progress = { scheduleFraction },
-                            color = if (targetAchieved) StatusSuccess else MaterialTheme.colorScheme.primary,
-                            trackColor = MaterialTheme.colorScheme.surface.copy(alpha = 0.7f),
+                        // 3) Dynamic Daily Schedule Progress Bar (Yellow → Yellow/Red → Green as it completes)
+                        val progressBrush = remember(scheduleFraction, targetAchieved) {
+                            when {
+                                targetAchieved || scheduleFraction >= 0.99f -> Brush.horizontalGradient(
+                                    listOf(Color(0xFF16A34A), Color(0xFF22C55E), Color(0xFF4ADE80))
+                                )
+                                scheduleFraction < 0.30f -> Brush.horizontalGradient(
+                                    listOf(Color(0xFFFDE047), Color(0xFFFACC15))
+                                )
+                                scheduleFraction < 0.65f -> Brush.horizontalGradient(
+                                    listOf(Color(0xFFFACC15), Color(0xFFF97316), Color(0xFFEF4444))
+                                )
+                                else -> Brush.horizontalGradient(
+                                    listOf(Color(0xFFFACC15), Color(0xFFEF4444), Color(0xFF22C55E))
+                                )
+                            }
+                        }
+                        Box(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .height(7.dp)
+                                .height(6.dp)
                                 .clip(CircleShape)
-                        )
+                                .background(MaterialTheme.colorScheme.surface.copy(alpha = 0.72f))
+                        ) {
+                            if (scheduleFraction > 0f) {
+                                Box(
+                                    modifier = Modifier
+                                        .fillMaxHeight()
+                                        .fillMaxWidth(scheduleFraction.coerceIn(0.02f, 1f))
+                                        .clip(CircleShape)
+                                        .background(progressBrush)
+                                )
+                            }
+                        }
 
                         if (isRunning) {
                             Surface(
@@ -696,7 +720,10 @@ fun DashboardScreen(
                         .fillMaxWidth()
                         .testTag("dashboard_daily_tasks_card")
                 ) {
-                    Column(modifier = Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Column(
+                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.SpaceBetween,
@@ -710,21 +737,21 @@ fun DashboardScreen(
                                 Text(
                                     "☑️ $doneCount/${dailyTasks.size} Marked",
                                     fontWeight = FontWeight.ExtraBold,
-                                    fontSize = 11.sp,
+                                    fontSize = 10.5.sp,
                                     color = if (allMarked) MaterialTheme.colorScheme.onSecondaryContainer else MaterialTheme.colorScheme.onPrimaryContainer,
-                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
+                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
                                 )
                             }
                             Button(
                                 onClick = { showAddTaskDialog = true },
-                                contentPadding = PaddingValues(horizontal = 14.dp, vertical = 0.dp),
-                                shape = RoundedCornerShape(10.dp),
+                                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 0.dp),
+                                shape = RoundedCornerShape(9.dp),
                                 modifier = Modifier
                                     .minimumInteractiveComponentSize()
-                                    .heightIn(min = 48.dp)
+                                    .heightIn(min = 34.dp)
                                     .testTag("dashboard_add_task_btn")
                             ) {
-                                Text("+ Task", fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                                Text("+ Task", fontSize = 11.sp, fontWeight = FontWeight.Bold)
                             }
                         }
 
@@ -789,16 +816,16 @@ fun DashboardScreen(
                                         }
                                 ) {
                                     Row(
-                                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
                                         verticalAlignment = Alignment.CenterVertically,
                                         horizontalArrangement = Arrangement.SpaceBetween
                                     ) {
                                         Row(
                                             modifier = Modifier
                                                 .weight(1f)
-                                                .padding(vertical = 4.dp),
+                                                .padding(vertical = 2.dp),
                                             verticalAlignment = Alignment.CenterVertically,
-                                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                            horizontalArrangement = Arrangement.spacedBy(6.dp)
                                         ) {
                                             Box(
                                                 modifier = Modifier
@@ -888,7 +915,7 @@ fun DashboardScreen(
                     border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
                     modifier = Modifier.fillMaxWidth()
                 ) {
-                    Column(modifier = Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Column(modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
                         val overallPct = if (activeSubs.isNotEmpty()) {
                             activeSubs.sumOf { it.completionPercent() } / activeSubs.size
                         } else 0
@@ -900,7 +927,7 @@ fun DashboardScreen(
                             Text(
                                 "🔥 Current Active Items",
                                 fontWeight = FontWeight.Bold,
-                                fontSize = 14.sp,
+                                fontSize = 13.sp,
                                 color = MaterialTheme.colorScheme.onPrimaryContainer
                             )
                             if (activeSubs.isNotEmpty()) {

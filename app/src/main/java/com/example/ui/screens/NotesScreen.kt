@@ -217,196 +217,10 @@ fun NotesScreen(
             .fillMaxSize()
             .background(MaterialTheme.colorScheme.background)
             .testTag("notes_screen"),
-        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp),
-        verticalArrangement = Arrangement.spacedBy(10.dp)
+        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 8.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
-        // 1) Compact Header Banner with Auto-Backup chip, Lock & Naya Vichar button
-        item {
-            Card(
-                shape = RoundedCornerShape(18.dp),
-                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-                elevation = CardDefaults.cardElevation(defaultElevation = 2.dp),
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                val headerGrad = if (isDark) {
-                    listOf(Color(0xFF282019), Color(0xFF1B1714))
-                } else {
-                    listOf(Color(0xFFFDF5EC), Color(0xFFF5E5D5))
-                }
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .background(Brush.linearGradient(headerGrad))
-                        .padding(horizontal = 12.dp, vertical = 10.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            modifier = Modifier.weight(1f)
-                        ) {
-                            Surface(
-                                shape = CircleShape,
-                                color = MaterialTheme.colorScheme.primaryContainer,
-                                modifier = Modifier.size(38.dp)
-                            ) {
-                                Box(contentAlignment = Alignment.Center) {
-                                    Icon(
-                                        imageVector = Icons.AutoMirrored.Filled.NoteAdd,
-                                        contentDescription = "Daily Routine aur Mere Vichar",
-                                        tint = MaterialTheme.colorScheme.onPrimaryContainer,
-                                        modifier = Modifier.size(20.dp)
-                                    )
-                                }
-                            }
-                            Column {
-                                Text(
-                                    text = "Routine & Mere Vichar",
-                                    fontWeight = FontWeight.ExtraBold,
-                                    fontSize = 15.sp,
-                                    color = MaterialTheme.colorScheme.onPrimaryContainer
-                                )
-                                Text(
-                                    text = "Routine: $routineDoneCount/$routineTotalCount • Vichar: ${pureNotes.size}",
-                                    fontSize = 11.sp,
-                                    fontWeight = FontWeight.SemiBold,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-                            }
-                        }
-
-                        Surface(
-                            shape = CircleShape,
-                            color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.75f),
-                            border = BorderStroke(1.dp, StatusSuccessBorder)
-                        ) {
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(4.dp),
-                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Filled.CloudDone,
-                                    contentDescription = "Auto Backup Active",
-                                    tint = StatusSuccess,
-                                    modifier = Modifier.size(13.dp)
-                                )
-                                Text(
-                                    text = "Auto-Backup",
-                                    fontSize = 9.5.sp,
-                                    fontWeight = FontWeight.ExtraBold,
-                                    color = MaterialTheme.colorScheme.onSecondaryContainer
-                                )
-                            }
-                        }
-                    }
-
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        OutlinedButton(
-                            onClick = {
-                                pendingConfirm = NotesConfirmRequest(
-                                    title = "🔒 Notes Lock Password",
-                                    message = "Kya aap Notes edit/delete lock password set ya change karna chahte hain?",
-                                    confirmLabel = "Aage Badhein"
-                                ) {
-                                    showNotesPinSetupDialog = true
-                                }
-                            },
-                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 0.dp),
-                            shape = RoundedCornerShape(10.dp),
-                            modifier = Modifier
-                                .weight(1f)
-                                .minimumInteractiveComponentSize()
-                                .heightIn(min = 48.dp)
-                                .testTag("notes_lock_settings_btn")
-                        ) {
-                            Icon(
-                                imageVector = Icons.Filled.Lock,
-                                contentDescription = "Notes Lock",
-                                modifier = Modifier.size(14.dp)
-                            )
-                            Spacer(Modifier.size(4.dp))
-                            Text(
-                                text = if (state.plannerData.security.lockNotes) "Lock (ON)" else "Lock (OFF)",
-                                fontSize = 11.5.sp,
-                                fontWeight = FontWeight.Bold
-                            )
-                        }
-
-                        Button(
-                            onClick = { showComposer = !showComposer },
-                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 0.dp),
-                            shape = RoundedCornerShape(10.dp),
-                            modifier = Modifier
-                                .weight(1f)
-                                .minimumInteractiveComponentSize()
-                                .heightIn(min = 48.dp)
-                                .testTag("notes_tab_add_button")
-                        ) {
-                            Icon(
-                                imageVector = if (showComposer) Icons.Filled.Close else Icons.Filled.Add,
-                                contentDescription = if (showComposer) "Band Karein" else "Naya Vichar",
-                                modifier = Modifier.size(15.dp)
-                            )
-                            Spacer(Modifier.size(4.dp))
-                            Text(if (showComposer) "Band Karein" else "+ Naya Vichar", fontSize = 11.5.sp, fontWeight = FontWeight.Bold)
-                        }
-                    }
-                }
-            }
-        }
-
-        // Composer for writing a new Vichar / Note
-        if (showComposer) {
-            item {
-                val theme = resolvePalette(draftColorKey)
-                val cardBg = if (isDark) theme.darkBg else theme.lightBg
-                Surface(
-                    color = cardBg,
-                    shape = RoundedCornerShape(16.dp),
-                    border = BorderStroke(1.5.dp, theme.border),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .testTag("notes_tab_composer")
-                ) {
-                    NotesScreenComposer(
-                        title = draftTitle,
-                        onTitleChange = { draftTitle = it },
-                        content = draftContent,
-                        onContentChange = { draftContent = it },
-                        colorKey = draftColorKey,
-                        onColorChange = { draftColorKey = it },
-                        actionLabel = "💭 Vichar Save Karein",
-                        onSave = {
-                            val titleSnap = draftTitle
-                            val contentSnap = draftContent
-                            val colorSnap = draftColorKey
-                            pendingConfirm = NotesConfirmRequest(
-                                title = "💭 Vichar Save Karein?",
-                                message = "Kya aap ye naya Vichar / Note save karna chahte hain?",
-                                confirmLabel = "Haan, Save Karein"
-                            ) {
-                                onAddNote(titleSnap, contentSnap, colorSnap, NoteItem.CATEGORY_NOTE)
-                                draftTitle = ""
-                                draftContent = ""
-                                draftColorKey = "cream"
-                                showComposer = false
-                            }
-                        }
-                    )
-                }
-            }
-        }
-
-        // 2) TOP CARD: Daily Routine (Confirmation to complete, turns green today, resets tomorrow & logged in Daily Report)
+        // 1) TOP: Daily Routine Alarms (clean, slim, confirmation on done, resets daily)
         item {
             Card(
                 shape = RoundedCornerShape(18.dp),
@@ -451,13 +265,8 @@ fun NotesScreen(
                                 Text(
                                     text = "⏰ Daily Routine ($routineDoneCount/$routineTotalCount)",
                                     fontWeight = FontWeight.ExtraBold,
-                                    fontSize = 14.5.sp,
+                                    fontSize = 14.sp,
                                     color = MaterialTheme.colorScheme.onPrimaryContainer
-                                )
-                                Text(
-                                    text = "Complete karne par aaj Green • Notes me safe & Auto-Backup ON",
-                                    fontSize = 10.sp,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
                             }
                         }
@@ -667,10 +476,10 @@ fun NotesScreen(
             }
         }
 
-        // 3) MERE VICHAR / NOTES SECTION
+        // 2) BOTTOM: Mere Vichar & Notes (slim header + inline composer + list)
         item {
             Card(
-                shape = RoundedCornerShape(18.dp),
+                shape = RoundedCornerShape(16.dp),
                 colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
                 border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
                 elevation = CardDefaults.cardElevation(defaultElevation = 1.dp),
@@ -681,76 +490,103 @@ fun NotesScreen(
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(12.dp),
-                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                        .padding(horizontal = 10.dp, vertical = 8.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Column(modifier = Modifier.weight(1f)) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            modifier = Modifier.weight(1f)
+                        ) {
                             Text(
                                 text = "💭 Mere Vichar & Notes",
                                 fontWeight = FontWeight.ExtraBold,
-                                fontSize = 14.5.sp,
+                                fontSize = 14.sp,
                                 color = MaterialTheme.colorScheme.onPrimaryContainer
                             )
-                            Text(
-                                text = "Add/Edit par auto-backup chalu • Edit/Delete par lock suraksha",
-                                fontSize = 10.sp,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
+                            Surface(
+                                color = MaterialTheme.colorScheme.primaryContainer,
+                                shape = CircleShape
+                            ) {
+                                Text(
+                                    text = "${pureNotes.size}",
+                                    fontSize = 10.sp,
+                                    fontWeight = FontWeight.ExtraBold,
+                                    color = MaterialTheme.colorScheme.onPrimaryContainer,
+                                    modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp)
+                                )
+                            }
                         }
-                        Surface(
-                            color = MaterialTheme.colorScheme.primaryContainer,
-                            shape = CircleShape
+                        Button(
+                            onClick = { showComposer = !showComposer },
+                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 0.dp),
+                            shape = RoundedCornerShape(9.dp),
+                            modifier = Modifier
+                                .minimumInteractiveComponentSize()
+                                .heightIn(min = 36.dp)
+                                .testTag("notes_tab_add_button")
                         ) {
-                            Text(
-                                text = "${pureNotes.size} Notes",
-                                fontSize = 10.5.sp,
-                                fontWeight = FontWeight.ExtraBold,
-                                color = MaterialTheme.colorScheme.onPrimaryContainer,
-                                modifier = Modifier.padding(horizontal = 9.dp, vertical = 3.dp)
+                            Icon(
+                                imageVector = if (showComposer) Icons.Filled.Close else Icons.Filled.Add,
+                                contentDescription = if (showComposer) "Band Karein" else "Naya Vichar",
+                                modifier = Modifier.size(14.dp)
+                            )
+                            Spacer(Modifier.size(3.dp))
+                            Text(if (showComposer) "Close" else "Add", fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                        }
+                    }
+
+                    if (showComposer) {
+                        val theme = resolvePalette(draftColorKey)
+                        val cardBg = if (isDark) theme.darkBg else theme.lightBg
+                        Surface(
+                            color = cardBg,
+                            shape = RoundedCornerShape(14.dp),
+                            border = BorderStroke(1.2.dp, theme.border),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("notes_tab_composer")
+                        ) {
+                            NotesScreenComposer(
+                                title = draftTitle,
+                                onTitleChange = { draftTitle = it },
+                                content = draftContent,
+                                onContentChange = { draftContent = it },
+                                colorKey = draftColorKey,
+                                onColorChange = { draftColorKey = it },
+                                actionLabel = "💭 Save Vichar",
+                                onSave = {
+                                    val titleSnap = draftTitle
+                                    val contentSnap = draftContent
+                                    val colorSnap = draftColorKey
+                                    pendingConfirm = NotesConfirmRequest(
+                                        title = "💭 Vichar Save Karein?",
+                                        message = "Kya aap ye naya Vichar save karna chahte hain?",
+                                        confirmLabel = "Haan, Save Karein"
+                                    ) {
+                                        onAddNote(titleSnap, contentSnap, colorSnap, NoteItem.CATEGORY_NOTE)
+                                        draftTitle = ""
+                                        draftContent = ""
+                                        draftColorKey = "cream"
+                                        showComposer = false
+                                    }
+                                }
                             )
                         }
                     }
 
-                    if (pureNotes.isEmpty()) {
-                        Surface(
-                            color = MaterialTheme.colorScheme.background,
-                            shape = RoundedCornerShape(14.dp),
-                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-                            modifier = Modifier.fillMaxWidth()
-                        ) {
-                            Column(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(vertical = 18.dp, horizontal = 12.dp),
-                                horizontalAlignment = Alignment.CenterHorizontally,
-                                verticalArrangement = Arrangement.spacedBy(8.dp)
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Outlined.Description,
-                                    contentDescription = "No Notes",
-                                    tint = MaterialTheme.colorScheme.primary,
-                                    modifier = Modifier.size(32.dp)
-                                )
-                                Text(
-                                    text = "Abhi koi Vichar / Note save nahi hai",
-                                    fontWeight = FontWeight.Bold,
-                                    fontSize = 13.sp,
-                                    color = MaterialTheme.colorScheme.onPrimaryContainer
-                                )
-                                Button(
-                                    onClick = { showComposer = true },
-                                    shape = RoundedCornerShape(10.dp),
-                                    modifier = Modifier.minimumInteractiveComponentSize()
-                                ) {
-                                    Text("➕ Naya Vichar Likhein", fontSize = 12.sp, fontWeight = FontWeight.Bold)
-                                }
-                            }
-                        }
+                    if (pureNotes.isEmpty() && !showComposer) {
+                        Text(
+                            text = "Abhi koi Vichar / Note nahi hai. Upar \"Add\" dabakar likhein.",
+                            fontSize = 11.5.sp,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.padding(vertical = 4.dp)
+                        )
                     }
                 }
             }

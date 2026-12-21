@@ -116,6 +116,7 @@ data class PlannerUiState(
     val authConfig: AuthConfig = AuthConfig(),
     val chatState: ChatState = ChatState(),
     val isPartnerOnline: Boolean = false,
+    val isPartnerTyping: Boolean = false,
     val partnerPhoto: String = "",
     val replyTarget: ChatReplyTarget? = null,
     val pendingAttachment: ChatAttachment? = null,
@@ -207,6 +208,8 @@ class PlannerViewModel(application: Application) : AndroidViewModel(application)
     private var dismissedCallId: String? = null
     private var loggedCallSummaryId: String? = null
     private var isAppForeground: Boolean = false
+    private var isLocalTyping: Boolean = false
+    private var lastTypingPushMs: Long = 0L
     private var lastActivityMillis: Long = System.currentTimeMillis()
     private var lastPersistedActivityMillis: Long = 0L
 
@@ -297,8 +300,10 @@ class PlannerViewModel(application: Application) : AndroidViewModel(application)
         } else {
             val user = state.currentUser
             if (user != null) {
-                BackgroundSyncReceiver.scheduleNext(getApplication(), delayMs = 30_000L)
+                isLocalTyping = false
+                BackgroundSyncReceiver.scheduleNext(getApplication(), delayMs = 20_000L)
                 viewModelScope.launch {
+                    runCatching { rtdb.setChatPresence(user, deviceId, open = false, typing = false) }
                     runCatching { flushPendingPlannerPush(user) }
                     runCatching { flushPendingAuthConfig() }
                     runCatching { flushPendingAutoBackup(user) }
@@ -805,6 +810,25 @@ class PlannerViewModel(application: Application) : AndroidViewModel(application)
         _uiState.update { it.copy(chatBannerAlert = null) }
     }
 
+    fun setChatTyping(typing: Boolean) {
+        val state = _uiState.value
+        val user = state.currentUser ?: return
+        val now = System.currentTimeMillis()
+        if (typing == isLocalTyping && (!typing || now - lastTypingPushMs < 1_800L)) return
+        isLocalTyping = typing
+        lastTypingPushMs = now
+        viewModelScope.launch {
+            runCatching {
+                rtdb.setChatPresence(
+                    userName = user,
+                    deviceId = deviceId,
+                    open = isAppForeground,
+                    typing = typing
+                )
+            }
+        }
+    }
+
     fun refreshUnreadChatNotifications() {
         val state = _uiState.value
         val user = state.currentUser ?: return
@@ -895,6 +919,25 @@ class PlannerViewModel(application: Application) : AndroidViewModel(application)
                 }
             }
 
+            // Real-time SSE listener for partner online / typing status
+            launch {
+                val partnerSlug = AuthCredentials.slugOf(partner)
+                rtdb.observePathSse("chats/chat_open_presence/$partnerSlug") {
+                    if (_uiState.value.currentUser != null) {
+                        runCatching {
+                            rtdb.fetchPartnerPresenceState(partner).onSuccess { presence ->
+                                _uiState.update {
+                                    it.copy(
+                                        isPartnerOnline = presence.online,
+                                        isPartnerTyping = presence.typing
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
             // Periodic fallback reconciliation & presence/backup heartbeat (every 4s)
             var tick = 0
             while (true) {
@@ -906,17 +949,32 @@ class PlannerViewModel(application: Application) : AndroidViewModel(application)
                 val curPartner = AuthCredentials.partnerOf(curUser)
                 val canReadChat = !curState.isPinLocked && curState.activeTab == AppTab.CHAT &&
                     (!curState.plannerData.security.lockChat || curState.isChatUnlocked)
+                val appOnline = isAppForeground && !curState.isPinLocked
 
                 coroutineScope {
                     launch { runCatching { pollCallSignaling() } }
                     launch { runCatching { pullPlannerFromCloud(curSyncId, curUser, notify = false) } }
                     launch { runCatching { refreshAuthConfigFromCloud() } }
                     launch { runCatching { syncChatOnce(markSeenIfInChat = canReadChat) } }
-                    launch { runCatching { rtdb.setChatPresence(curUser, deviceId, open = canReadChat) } }
                     launch {
                         runCatching {
-                            rtdb.fetchPartnerPresence(curPartner).onSuccess { online ->
-                                _uiState.update { it.copy(isPartnerOnline = online) }
+                            rtdb.setChatPresence(
+                                curUser,
+                                deviceId,
+                                open = appOnline,
+                                typing = isLocalTyping && canReadChat
+                            )
+                        }
+                    }
+                    launch {
+                        runCatching {
+                            rtdb.fetchPartnerPresenceState(curPartner).onSuccess { presence ->
+                                _uiState.update {
+                                    it.copy(
+                                        isPartnerOnline = presence.online,
+                                        isPartnerTyping = presence.typing
+                                    )
+                                }
                             }
                         }
                     }
@@ -1938,7 +1996,7 @@ class PlannerViewModel(application: Application) : AndroidViewModel(application)
             id = "sub_${System.currentTimeMillis()}",
             name = trimmed,
             priority = priority.ifBlank { "HIGH" },
-            isActiveOnDashboard = true,
+            isActiveOnDashboard = false,
             totalClasses = safeTotal,
             currentClassIdx = 0,
             targetHours = 2.0,
@@ -1949,8 +2007,7 @@ class PlannerViewModel(application: Application) : AndroidViewModel(application)
         updatePlannerAndPersist { data ->
             ensureTasksForDate(data.copy(subjects = data.subjects + newSub), date)
         }
-        _uiState.update { it.copy(activeTimerSubId = newSub.id) }
-        showToast("✅ \"$trimmed\" add ho gaya")
+        showToast("✅ \"$trimmed\" add ho gaya — Active button dabakar chalu karein")
     }
 
     fun editSubject(
