@@ -274,12 +274,6 @@ fun SubjectEditorDialog(
     }
 
     val unitCountLabel = "Total ${SubjectItem.unitLabelFor(kind)}"
-    val namePlaceholder = when (kind) {
-        SubjectItem.KIND_PRACTICE -> "e.g. SOM PYQ 500 Qs"
-        SubjectItem.KIND_BOOK -> "e.g. Gupta & Gupta Civil"
-        SubjectItem.KIND_TESTBOOK -> "e.g. Testbook Full Mock"
-        else -> "e.g. Concrete Technology"
-    }
 
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -326,7 +320,6 @@ fun SubjectEditorDialog(
                     value = name,
                     onValueChange = { name = it },
                     label = { Text("Naam") },
-                    placeholder = { Text(namePlaceholder) },
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth().testTag("subject_name_input")
                 )
@@ -430,11 +423,6 @@ fun TestScoreRecordDialog(
                 modifier = Modifier.verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                Text(
-                    "Kitne sahi, galat, chhode gaye aur kitne number aaye likhein:",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     OutlinedTextField(
                         value = correctText,
@@ -468,7 +456,6 @@ fun TestScoreRecordDialog(
                             marksText = raw.filter { it.isDigit() || it == '.' || it == '-' }.take(7)
                         },
                         label = { Text("🏆 Number Aaye") },
-                        placeholder = { Text("e.g. 142.5") },
                         singleLine = true,
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                         modifier = Modifier.weight(1f).testTag("test_score_marks_input")
@@ -479,7 +466,6 @@ fun TestScoreRecordDialog(
                             totalMarksText = raw.filter { it.isDigit() || it == '.' }.take(6)
                         },
                         label = { Text("Total Marks") },
-                        placeholder = { Text("e.g. 200") },
                         singleLine = true,
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                         modifier = Modifier.weight(1f).testTag("test_score_total_marks_input")
@@ -527,7 +513,7 @@ fun TestScoreRecordDialog(
 @Composable
 fun SecurityLockDialog(
     title: String = "🔒 App Security Lock",
-    subtitle: String = "Unlock karne ke liye password dalein.",
+    subtitle: String = "",
     allowBiometric: Boolean = true,
     onBiometricUnlocked: (() -> Unit)? = null,
     onVerify: (String) -> Boolean,
@@ -546,8 +532,8 @@ fun SecurityLockDialog(
             BiometricHelper.authenticate(
                 context = context,
                 title = title,
-                subtitle = "Unlock karne ke liye apna fingerprint lagayein",
-                negativeButtonText = "Password Use Karein",
+                subtitle = "",
+                negativeButtonText = "Password",
                 onSuccess = onBiometricUnlocked,
                 onError = { msg -> biometricError = msg }
             )
@@ -568,12 +554,14 @@ fun SecurityLockDialog(
                     fontSize = 18.sp,
                     color = MaterialTheme.colorScheme.onPrimaryContainer
                 )
-                Spacer(Modifier.height(6.dp))
-                Text(
-                    subtitle,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
+                if (subtitle.isNotBlank()) {
+                    Spacer(Modifier.height(6.dp))
+                    Text(
+                        subtitle,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
                 if (canBiometric && onBiometricUnlocked != null) {
                     Spacer(Modifier.height(12.dp))
                     OutlinedButton(
@@ -582,8 +570,8 @@ fun SecurityLockDialog(
                             BiometricHelper.authenticate(
                                 context = context,
                                 title = title,
-                                subtitle = "Unlock karne ke liye apna fingerprint lagayein",
-                                negativeButtonText = "Password Use Karein",
+                                subtitle = "",
+                                negativeButtonText = "Password",
                                 onSuccess = onBiometricUnlocked,
                                 onError = { msg -> biometricError = msg }
                             )
@@ -600,7 +588,7 @@ fun SecurityLockDialog(
                             modifier = Modifier.size(20.dp)
                         )
                         Spacer(Modifier.width(8.dp))
-                        Text("Fingerprint se Unlock", fontWeight = FontWeight.Bold)
+                        Text("Fingerprint Unlock", fontWeight = FontWeight.Bold)
                     }
                     if (!biometricError.isNullOrBlank()) {
                         Spacer(Modifier.height(4.dp))
@@ -618,8 +606,7 @@ fun SecurityLockDialog(
                         pinInput = raw
                         showError = false
                     },
-                    label = { Text("Password / PIN") },
-                    placeholder = { Text("Password dalein") },
+                    label = { Text("Password") },
                     visualTransformation = PasswordVisualTransformation(),
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
                     singleLine = true,
@@ -1080,11 +1067,12 @@ fun PhotoPreviewDialog(
 
 @Composable
 fun IncomingCallDialog(
-    @Suppress("UNUSED_PARAMETER") signal: CallSignal,
-    @Suppress("UNUSED_PARAMETER") callerPhoto: String = "",
+    signal: CallSignal,
+    callerPhoto: String = "",
     onAccept: () -> Unit,
     onDecline: () -> Unit
 ) {
+    val isVideo = signal.mode == CallMode.VIDEO
     Dialog(onDismissRequest = {}) {
         Surface(
             shape = RoundedCornerShape(22.dp),
@@ -1099,31 +1087,25 @@ fun IncomingCallDialog(
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
-                Surface(
-                    color = WaCallStageCard,
-                    shape = CircleShape,
-                    modifier = Modifier.size(64.dp)
-                ) {
-                    Box(contentAlignment = Alignment.Center) {
-                        Text("🔒", fontSize = 28.sp)
-                    }
-                }
+                UserAvatar(
+                    photoDataUrl = callerPhoto,
+                    size = 72.dp,
+                    fallbackEmoji = if (isVideo) "📹" else "📞",
+                    backgroundColor = WaCallStageCard,
+                    textColor = Color.White,
+                    borderColor = StatusSuccess
+                )
                 Text(
-                    text = "🔔 AKSARA Notification",
+                    text = if (isVideo) "📹 Incoming Video Call" else "📞 Incoming Voice Call",
                     color = StatusSuccess,
                     fontWeight = FontWeight.Bold,
-                    fontSize = 15.sp
+                    fontSize = 14.sp
                 )
                 Text(
-                    text = "Nayi private alert aayi hai",
+                    text = signal.caller.ifBlank { "AKSARA" },
                     color = Color.White,
                     fontWeight = FontWeight.ExtraBold,
-                    fontSize = 17.sp
-                )
-                Text(
-                    text = "Connect ya ignore karein",
-                    color = Color.White.copy(alpha = 0.72f),
-                    fontSize = 12.sp
+                    fontSize = 20.sp
                 )
                 Spacer(Modifier.height(6.dp))
                 Row(
@@ -1139,7 +1121,7 @@ fun IncomingCallDialog(
                             .height(50.dp)
                             .testTag("incoming_call_decline_button")
                     ) {
-                        Text("✕ Ignore", fontWeight = FontWeight.Bold, fontSize = 13.sp)
+                        Text("✕ Decline", fontWeight = FontWeight.Bold, fontSize = 13.sp)
                     }
                     Button(
                         onClick = onAccept,
@@ -1150,7 +1132,7 @@ fun IncomingCallDialog(
                             .height(50.dp)
                             .testTag("incoming_call_accept_button")
                     ) {
-                        Text("✓ Connect", fontWeight = FontWeight.Bold, fontSize = 13.sp)
+                        Text("✓ Answer", fontWeight = FontWeight.Bold, fontSize = 13.sp)
                     }
                 }
             }

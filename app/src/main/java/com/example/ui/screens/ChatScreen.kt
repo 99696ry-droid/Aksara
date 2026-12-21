@@ -5,6 +5,7 @@ import android.content.pm.PackageManager
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.Matrix
+import android.net.Uri
 import android.util.Base64
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
@@ -113,6 +114,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.content.ContextCompat
+import androidx.core.content.FileProvider
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.example.data.AuthCredentials
 import com.example.data.CallMode
@@ -148,6 +150,7 @@ import com.example.ui.theme.WaTealDark
 import com.example.ui.theme.WaTealHeader
 import com.example.ui.theme.WaWallpaper
 import java.io.ByteArrayOutputStream
+import java.io.File
 import java.util.concurrent.Executors
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -371,6 +374,50 @@ fun ChatScreen(
         }
     }
 
+    var pendingCameraUri by remember { mutableStateOf<Uri?>(null) }
+    val takePictureLauncher = rememberLauncherForActivityResult(ActivityResultContracts.TakePicture()) { captured ->
+        val uri = pendingCameraUri
+        pendingCameraUri = null
+        if (captured && uri != null) {
+            onAttachUri(context.contentResolver, uri, "photo")
+        }
+    }
+
+    fun launchSystemCameraNow() {
+        runCatching {
+            val dir = File(context.cacheDir, "camera_photos").apply { mkdirs() }
+            val photoFile = File(dir, "aksara_cam_${System.currentTimeMillis()}.jpg")
+            val uri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", photoFile)
+            pendingCameraUri = uri
+            takePictureLauncher.launch(uri)
+        }.onFailure { err ->
+            pendingCameraUri = null
+            onShowMessage("⚠️ Camera open nahi ho saka: ${err.localizedMessage ?: "error"}")
+        }
+    }
+
+    val cameraCapturePermLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestPermission()
+    ) { granted ->
+        if (granted) {
+            launchSystemCameraNow()
+        } else {
+            onShowMessage("⚠️ Camera se photo lene ke liye Camera permission zaroori hai")
+        }
+    }
+
+    fun requestAndLaunchCamera() {
+        val granted = ContextCompat.checkSelfPermission(
+            context,
+            Manifest.permission.CAMERA
+        ) == PackageManager.PERMISSION_GRANTED
+        if (granted) {
+            launchSystemCameraNow()
+        } else {
+            cameraCapturePermLauncher.launch(Manifest.permission.CAMERA)
+        }
+    }
+
     val photoPicker = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
         if (uri != null) onAttachUri(context.contentResolver, uri, "photo")
     }
@@ -569,7 +616,14 @@ fun ChatScreen(
 
                     Row(horizontalArrangement = Arrangement.spacedBy(0.dp), verticalAlignment = Alignment.CenterVertically) {
                         IconButton(
-                            onClick = { showSearchBar = !showSearchBar },
+                            onClick = {
+                                if (showSearchBar) {
+                                    showSearchBar = false
+                                    searchQuery = ""
+                                } else {
+                                    showSearchBar = true
+                                }
+                            },
                             modifier = Modifier
                                 .size(48.dp)
                                 .testTag("chat_header_search_btn")
@@ -649,6 +703,20 @@ fun ChatScreen(
                             leadingIcon = {
                                 Icon(Icons.Filled.Search, contentDescription = null, modifier = Modifier.size(18.dp))
                             },
+                            trailingIcon = if (searchQuery.isNotEmpty()) {
+                                {
+                                    IconButton(
+                                        onClick = { searchQuery = "" },
+                                        modifier = Modifier.size(48.dp)
+                                    ) {
+                                        Icon(
+                                            Icons.Filled.Close,
+                                            contentDescription = "Clear search",
+                                            modifier = Modifier.size(16.dp)
+                                        )
+                                    }
+                                }
+                            } else null,
                             singleLine = true,
                             shape = RoundedCornerShape(20.dp),
                             modifier = Modifier
@@ -1140,9 +1208,9 @@ fun ChatScreen(
         // Pending Attachment Strip
         state.pendingAttachment?.let { att ->
             Surface(
-                color = Color(0xFFF0FDF4),
+                color = MaterialTheme.colorScheme.secondaryContainer,
                 shape = RoundedCornerShape(14.dp),
-                border = BorderStroke(1.dp, Color(0xFF86EFAC)),
+                border = BorderStroke(1.dp, WaTealHeader.copy(alpha = 0.45f)),
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(horizontal = 10.dp, vertical = 4.dp)
@@ -1156,12 +1224,18 @@ fun ChatScreen(
                         text = "📎 ${att.name} (${PlannerFormatting.formatFileSize(att.size)})",
                         fontSize = 12.sp,
                         fontWeight = FontWeight.SemiBold,
+                        color = MaterialTheme.colorScheme.onSecondaryContainer,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                         modifier = Modifier.weight(1f)
                     )
                     IconButton(onClick = onClearAttachment, modifier = Modifier.size(48.dp)) {
-                        Icon(Icons.Filled.Close, contentDescription = "Remove attachment", modifier = Modifier.size(18.dp))
+                        Icon(
+                            Icons.Filled.Close,
+                            contentDescription = "Remove attachment",
+                            tint = MaterialTheme.colorScheme.onSecondaryContainer,
+                            modifier = Modifier.size(18.dp)
+                        )
                     }
                 }
             }
@@ -1300,6 +1374,7 @@ fun ChatScreen(
                     Surface(
                         color = MaterialTheme.colorScheme.surface,
                         shape = RoundedCornerShape(24.dp),
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f)),
                         shadowElevation = 2.dp,
                         modifier = Modifier.weight(1f)
                     ) {
@@ -1386,6 +1461,13 @@ fun ChatScreen(
                                     onDismissRequest = { showPhotoSourceMenu = false }
                                 ) {
                                     DropdownMenuItem(
+                                        text = { Text("📷 Camera se Photo") },
+                                        onClick = {
+                                            showPhotoSourceMenu = false
+                                            requestAndLaunchCamera()
+                                        }
+                                    )
+                                    DropdownMenuItem(
                                         text = { Text("📄 Document / File") },
                                         onClick = {
                                             showPhotoSourceMenu = false
@@ -1437,22 +1519,15 @@ fun ChatScreen(
 
                             if (inputText.isEmpty()) {
                                 IconButton(
-                                    onClick = {
-                                        runCatching {
-                                            photoPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
-                                        }.onFailure {
-                                            runCatching { storagePhotoPicker.launch(arrayOf("image/*")) }
-                                                .onFailure { fallbackPhotoPicker.launch("image/*") }
-                                        }
-                                    },
+                                    onClick = { requestAndLaunchCamera() },
                                     modifier = Modifier
                                         .size(48.dp)
                                         .testTag("chat_attach_photo_btn")
                                 ) {
                                     Icon(
                                         imageVector = Icons.Filled.PhotoCamera,
-                                        contentDescription = "Attach photo",
-                                        tint = WaSubtleText,
+                                        contentDescription = "Camera se photo bhejein",
+                                        tint = WaTealHeader,
                                         modifier = Modifier.size(21.dp)
                                     )
                                 }

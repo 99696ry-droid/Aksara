@@ -763,8 +763,9 @@ fun AccountScreen(
                     }
                 }
                 Text(
-                    text = "AKSARA v${BuildConfig.VERSION_NAME}",
-                    fontSize = 9.5.sp,
+                    text = "AKSARA v${BuildConfig.VERSION_NAME} • Powered by Rahul Yadav",
+                    fontSize = 10.sp,
+                    fontWeight = FontWeight.SemiBold,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.padding(start = 4.dp)
                 )
@@ -895,7 +896,6 @@ fun AccountScreen(
                                 fontSize = 12.sp
                             )
                         },
-                        placeholder = { Text("Kam se kam 4 akshar") },
                         singleLine = true,
                         visualTransformation = PasswordVisualTransformation(),
                         modifier = Modifier
@@ -917,7 +917,7 @@ fun AccountScreen(
                                 val clean = newPassInput.trim()
                                 showAdminPassDialog = false
                                 if (clean.length < 4) {
-                                    onShowMessage("⚠️ Kam se kam 4 akshar ka password dalein")
+                                    onShowMessage("⚠️ Valid password dalein")
                                 } else if (passTarget == "master_lock") {
                                     pendingConfirm = AccountConfirmRequest(
                                         title = "🔐 Lock Master Password Badlein?",

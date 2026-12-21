@@ -732,11 +732,7 @@ object DefaultCivilData {
         )
     )
 
-    fun dailyTemplates(): List<DailyTaskTemplate> = listOf(
-        DailyTaskTemplate("dt_1", "Aaj ki Class Complete"),
-        DailyTaskTemplate("dt_2", "Short Notes & Formula Revision"),
-        DailyTaskTemplate("dt_3", "Practice Questions Solve")
-    )
+    fun dailyTemplates(): List<DailyTaskTemplate> = emptyList()
 
     fun routineReminders(): List<RoutineReminder> = listOf(
         RoutineReminder("rr_wake", "🌅 Subah Uthna", 5, 30, enabled = false),
@@ -2002,8 +1998,18 @@ object StudyTaskPlanner {
         val currentTasks = (data.dailyTasksByDate[dateStr] ?: emptyList()).toMutableList()
         var changed = !hasExistingDate
 
-        // Dashboard Daily Repetition Tasks: all active templates appear every day until removed
-        data.dailyTaskTemplates.forEach { tpl ->
+        // Purge legacy starter static templates so Dashboard shows only Auto tasks
+        val legacyStaticIds = setOf("dt_1", "dt_2", "dt_3")
+        val cleanedTemplates = data.dailyTaskTemplates.filterNot { it.id in legacyStaticIds }
+        if (cleanedTemplates.size != data.dailyTaskTemplates.size) {
+            changed = true
+        }
+        if (currentTasks.removeAll { it.id in legacyStaticIds }) {
+            changed = true
+        }
+
+        // Keep any custom daily repetition templates if present
+        cleanedTemplates.forEach { tpl ->
             if (currentTasks.none { it.id == tpl.id }) {
                 currentTasks.add(DailyTaskItem(id = tpl.id, title = tpl.title, done = false))
                 changed = true
@@ -2104,7 +2110,10 @@ object StudyTaskPlanner {
         return if (!changed) {
             data
         } else {
-            data.copy(dailyTasksByDate = data.dailyTasksByDate + (dateStr to currentTasks))
+            data.copy(
+                dailyTaskTemplates = cleanedTemplates,
+                dailyTasksByDate = data.dailyTasksByDate + (dateStr to currentTasks)
+            )
         }
     }
 

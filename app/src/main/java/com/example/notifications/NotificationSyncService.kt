@@ -1,0 +1,253 @@
+package com.example.notifications
+
+import android.app.Service
+import android.content.Context
+import android.content.Intent
+import android.content.pm.ServiceInfo
+import android.os.Build
+import android.os.IBinder
+import androidx.core.content.ContextCompat
+import com.example.data.AuthCredentials
+import com.example.data.CallSignalStatus
+import com.example.data.FirebaseRtdbClient
+import com.example.data.PlannerFormatting
+import com.example.data.PlannerJsonCodec
+import com.example.data.PlannerStorage
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import java.util.Calendar
+
+/**
+ * Persistent lightweight dataSync foreground service that maintains real-time
+ * Firebase RTDB SSE listeners for private chat, incoming call alerts, and
+ * routine alarm checks even when the app UI is closed or swiped away.
+ */
+class NotificationSyncService : Service() {
+
+    private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private var watchJob: Job? = null
+    private val checkMutex = Mutex()
+
+    override fun onBind(intent: Intent?): IBinder? = null
+
+    override fun onCreate() {
+        super.onCreate()
+        startAsForeground()
+    }
+
+    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        startAsForeground()
+        val storage = PlannerStorage(applicationContext)
+        val activeUser = storage.getActiveSessionUser()
+        if (activeUser == null) {
+            stopSelf()
+            return START_NOT_STICKY
+        }
+        BackgroundSyncReceiver.scheduleNext(applicationContext, delayMs = 25_000L)
+        startWatchers()
+        return START_STICKY
+    }
+
+    override fun onTaskRemoved(rootIntent: Intent?) {
+        super.onTaskRemoved(rootIntent)
+        val appCtx = applicationContext
+        val storage = PlannerStorage(appCtx)
+        if (storage.getActiveSessionUser() != null) {
+            BackgroundSyncReceiver.updateUiVisibility(resumedUnlocked = false, chatOpen = false)
+            BackgroundSyncReceiver.scheduleNext(appCtx, delayMs = 15_000L)
+            runCatching { startIfLoggedIn(appCtx) }
+        }
+    }
+
+    override fun onDestroy() {
+        watchJob?.cancel()
+        serviceScope.cancel()
+        super.onDestroy()
+    }
+
+    private fun startAsForeground() {
+        val notifier = PlannerNotifier(applicationContext)
+        val notification = notifier.buildOngoingSyncNotification()
+        runCatching {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                startForeground(
+                    PlannerNotifier.NOTIF_ID_BG_SYNC,
+                    notification,
+                    ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC
+                )
+            } else {
+                startForeground(PlannerNotifier.NOTIF_ID_BG_SYNC, notification)
+            }
+        }
+    }
+
+    private fun startWatchers() {
+        if (watchJob?.isActive == true) return
+        val appCtx = applicationContext
+        val rtdb = FirebaseRtdbClient()
+        val storage = PlannerStorage(appCtx)
+        val notifier = PlannerNotifier(appCtx)
+
+        watchJob = serviceScope.launch {
+            launch { checkNow(appCtx, storage, rtdb, notifier) }
+
+            // Real-time SSE listener for incoming chat messages (checks on initial connect & updates)
+            launch {
+                rtdb.observePathSse("chats/shared_dual_chat") { _ ->
+                    checkNow(appCtx, storage, rtdb, notifier)
+                }
+            }
+
+            // Real-time SSE listener for incoming call signals
+            launch {
+                rtdb.observePathSse("chats/call_session") { _ ->
+                    checkNow(appCtx, storage, rtdb, notifier)
+                }
+            }
+
+            // Real-time SSE listener for admin notification toggle / auth updates
+            launch {
+                rtdb.observePathSse("auth/credentials_config") { _ ->
+                    checkNow(appCtx, storage, rtdb, notifier)
+                }
+            }
+
+            // Periodic safety reconciliation & exact-minute routine backup check
+            while (isActive) {
+                delay(15_000L)
+                val user = storage.getActiveSessionUser()
+                if (user == null) {
+                    stopSelf()
+                    break
+                }
+                checkNow(appCtx, storage, rtdb, notifier)
+                checkDueRoutineBackup(appCtx, storage, notifier)
+            }
+        }
+    }
+
+    private suspend fun checkNow(
+        context: Context,
+        storage: PlannerStorage,
+        rtdb: FirebaseRtdbClient,
+        notifier: PlannerNotifier
+    ) = checkMutex.withLock {
+        val activeUser = storage.getActiveSessionUser() ?: return@withLock
+
+        val remoteAuth = rtdb.fetchAuthConfig().getOrNull()
+        val authConfig = if (remoteAuth != null) {
+            storage.saveAuthConfig(remoteAuth)
+            remoteAuth
+        } else {
+            storage.loadAuthConfig()
+        }
+
+        val isSuppressed = activeUser != AuthCredentials.USER_RAHUL &&
+            authConfig.userChatNotificationsDisabled
+        if (isSuppressed) {
+            notifier.cancelChatMessageNotification()
+            notifier.cancelIncomingCallNotification()
+            notifier.stopTones()
+            return@withLock
+        }
+
+        if (!notifier.hasNotificationPermission()) return@withLock
+
+        val visibleUi = BackgroundSyncReceiver.isActivelyVisibleToUser(context)
+        val chatOpenNow = BackgroundSyncReceiver.isChatOpenAndVisible(context)
+
+        val remoteChat = rtdb.fetchChat().getOrNull()
+        if (remoteChat != null) {
+            val localChat = storage.loadChatState()
+            val merged = PlannerJsonCodec.mergeChatStates(localChat, remoteChat)
+            storage.saveChatState(merged)
+
+            if (!chatOpenNow) {
+                val notifiedMsgIds = storage.loadNotifiedMessageIds()
+                val unseenIncoming = merged.messages.filter { it.sender != activeUser && !it.seen }
+                val fresh = unseenIncoming.filter { it.id !in notifiedMsgIds }
+                if (fresh.isNotEmpty()) {
+                    val posted = notifier.showChatMessageNotification(
+                        sender = "AKSARA",
+                        preview = "Naya message aaya hai",
+                        unreadCount = unseenIncoming.size,
+                        isPrivateLockActive = true
+                    )
+                    if (posted) {
+                        storage.saveNotifiedMessageIds(notifiedMsgIds + fresh.map { it.id })
+                    }
+                }
+            }
+        }
+
+        val remoteCall = rtdb.fetchCallSignal().getOrNull()
+        val now = System.currentTimeMillis()
+        if (remoteCall != null &&
+            remoteCall.callee == activeUser &&
+            remoteCall.status == CallSignalStatus.RINGING &&
+            (now - remoteCall.createdAt) in -300_000L..90_000L
+        ) {
+            if (!visibleUi) {
+                val notifiedCallIds = storage.loadNotifiedCallIds()
+                if (remoteCall.callId !in notifiedCallIds) {
+                    notifier.showIncomingCallNotification(remoteCall)
+                    notifier.startIncomingRingtone()
+                    storage.saveNotifiedCallIds(notifiedCallIds + remoteCall.callId)
+                }
+            }
+        } else if (remoteCall == null || remoteCall.status != CallSignalStatus.RINGING) {
+            notifier.cancelIncomingCallNotification()
+            if (!visibleUi) {
+                notifier.stopTones()
+            }
+        }
+    }
+
+    private fun checkDueRoutineBackup(
+        context: Context,
+        storage: PlannerStorage,
+        notifier: PlannerNotifier
+    ) {
+        val user = storage.getActiveSessionUser() ?: return
+        val now = System.currentTimeMillis()
+        val today = PlannerFormatting.todayIso(now)
+        val cal = PlannerFormatting.istCalendar(now)
+        val hh = cal.get(Calendar.HOUR_OF_DAY)
+        val mm = cal.get(Calendar.MINUTE)
+        val planner = storage.loadUserPlanner(user)
+        planner.routineReminders.filter { it.enabled && it.hour == hh && it.minute == mm }.forEach { r ->
+            if (RoutineReminderScheduler.markFiredIfFresh(context, r.id, today, hh, mm)) {
+                notifier.showRoutineReminderNotification(r.id, r.title, r.formattedTime12h())
+                notifier.playRoutineAlarmBurst()
+            }
+        }
+    }
+
+    companion object {
+        fun startIfLoggedIn(context: Context) {
+            val appCtx = context.applicationContext
+            val storage = PlannerStorage(appCtx)
+            if (storage.getActiveSessionUser() == null) return
+            if (!PlannerNotifier(appCtx).hasNotificationPermission()) return
+            val intent = Intent(appCtx, NotificationSyncService::class.java)
+            runCatching {
+                ContextCompat.startForegroundService(appCtx, intent)
+            }
+        }
+
+        fun stop(context: Context) {
+            val appCtx = context.applicationContext
+            runCatching {
+                appCtx.stopService(Intent(appCtx, NotificationSyncService::class.java))
+            }
+        }
+    }
+}

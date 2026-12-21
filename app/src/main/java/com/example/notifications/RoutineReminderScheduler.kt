@@ -15,6 +15,33 @@ object RoutineReminderScheduler {
     private const val PREF_NAME = "aksara_routine_scheduler"
     private const val KEY_IDS = "scheduled_ids"
     private const val KEY_REMINDERS_JSON = "stored_reminders_json"
+    private const val KEY_FIRED_DATE = "fired_date_iso"
+    private const val KEY_FIRED_TOKENS = "fired_tokens_set"
+
+    @Synchronized
+    fun markFiredIfFresh(
+        context: Context,
+        reminderId: String,
+        todayIso: String,
+        hour: Int,
+        minute: Int
+    ): Boolean {
+        val prefs = context.applicationContext.getSharedPreferences(PREF_NAME, Context.MODE_PRIVATE)
+        val savedDate = prefs.getString(KEY_FIRED_DATE, "")
+        val existing = if (savedDate == todayIso) {
+            prefs.getStringSet(KEY_FIRED_TOKENS, emptySet()).orEmpty().toMutableSet()
+        } else {
+            mutableSetOf()
+        }
+        val token = "${reminderId}_${todayIso}_${hour}_$minute"
+        if (token in existing) return false
+        existing.add(token)
+        prefs.edit()
+            .putString(KEY_FIRED_DATE, todayIso)
+            .putStringSet(KEY_FIRED_TOKENS, existing)
+            .commit()
+        return true
+    }
 
     fun syncReminders(context: Context, reminders: List<RoutineReminder>) {
         val prefs = context.getSharedPreferences(PREF_NAME, Context.MODE_PRIVATE)
@@ -131,7 +158,7 @@ object RoutineReminderScheduler {
             set(Calendar.MINUTE, minute.coerceIn(0, 59))
             set(Calendar.SECOND, 0)
             set(Calendar.MILLISECOND, 0)
-            if (forceTomorrow || timeInMillis <= now + 5_000L) {
+            if (forceTomorrow || timeInMillis <= now + 500L) {
                 add(Calendar.DAY_OF_YEAR, 1)
             }
         }

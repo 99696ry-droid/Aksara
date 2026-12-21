@@ -388,6 +388,44 @@ class FirebaseRtdbClient(
     }
 
     suspend fun fetchLatestGithubReleaseGate(): Result<AppUpdateGateConfig?> = withContext(Dispatchers.IO) {
-        Result.success(null)
+        runCatching {
+            val request = Request.Builder()
+                .url("https://api.github.com/repos/99696ry-droid/Time-Tracker/releases/latest")
+                .header("Accept", "application/vnd.github+json")
+                .header("User-Agent", "AKSARA-Android")
+                .get()
+                .build()
+            client.newCall(request).execute().use { response ->
+                if (response.code == 404) return@use null
+                if (!response.isSuccessful) error("HTTP ${response.code}")
+                val body = response.body?.string()?.trim().orEmpty()
+                if (body.isEmpty()) return@use null
+                val json = JSONObject(body)
+                val tag = json.optString("tag_name", "").trim()
+                if (tag.isBlank()) return@use null
+                val htmlUrl = json.optString("html_url", "").trim()
+                    .ifBlank { AppUpdateGateConfig.DEFAULT_RELEASE_URL }
+                var apkDownloadUrl = ""
+                val assets = json.optJSONArray("assets")
+                if (assets != null) {
+                    for (i in 0 until assets.length()) {
+                        val asset = assets.optJSONObject(i) ?: continue
+                        val name = asset.optString("name", "").lowercase()
+                        val dl = asset.optString("browser_download_url", "").trim()
+                        if (name.endsWith(".apk") && dl.startsWith("https://")) {
+                            apkDownloadUrl = dl
+                            break
+                        }
+                    }
+                }
+                val notes = json.optString("body", "").trim().take(280)
+                AppUpdateGateConfig(
+                    latestVersionName = tag,
+                    downloadUrl = apkDownloadUrl.ifBlank { htmlUrl },
+                    message = notes,
+                    forceUpdate = true
+                )
+            }
+        }
     }
 }

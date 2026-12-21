@@ -1,6 +1,7 @@
 package com.example.notifications
 
 import android.Manifest
+import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
@@ -13,6 +14,10 @@ import android.media.Ringtone
 import android.media.RingtoneManager
 import android.media.ToneGenerator
 import android.os.Build
+import android.os.PowerManager
+import android.os.VibrationEffect
+import android.os.Vibrator
+import android.os.VibratorManager
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.ContextCompat
@@ -30,19 +35,89 @@ import kotlinx.coroutines.launch
 class PlannerNotifier(private val context: Context) {
 
     companion object {
-        const val CHANNEL_CALLS = "aksara_priority_alerts_v3"
-        const val CHANNEL_CHAT = "aksara_notifications_v4"
-        const val CHANNEL_REMINDERS = "aksara_daily_reminders_v3"
+        const val CHANNEL_CALLS = "aksara_incoming_calls_v4"
+        const val CHANNEL_CHAT = "aksara_chat_alerts_v5"
+        const val CHANNEL_REMINDERS = "aksara_routine_alarms_v4"
+        const val CHANNEL_BACKGROUND_SYNC = "aksara_bg_sync_v1"
         const val NOTIF_ID_CALL = 9101
         const val NOTIF_ID_CHAT = 9102
+        const val NOTIF_ID_BG_SYNC = 9103
         const val NOTIF_ID_REMINDER_BASE = 9200
         const val EXTRA_OPEN_TAB = "open_tab"
         const val TAB_CHAT = "chat"
-    }
+        const val EXTRA_CALL_ACTION = "call_action"
+        const val EXTRA_CALL_ID = "call_id"
+        const val CALL_ACTION_ACCEPT = "accept_call"
 
-    private var activeRingtone: Ringtone? = null
-    private var ringbackJob: Job? = null
-    private var toneGenerator: ToneGenerator? = null
+        private val toneLock = Any()
+
+        @Volatile
+        private var sharedAlarmRingtone: Ringtone? = null
+        @Volatile
+        private var sharedAlarmStopJob: Job? = null
+        @Volatile
+        private var sharedAlarmWakeLock: PowerManager.WakeLock? = null
+
+        @Volatile
+        private var sharedCallRingtone: Ringtone? = null
+        @Volatile
+        private var sharedCallLoopJob: Job? = null
+        @Volatile
+        private var sharedRingbackJob: Job? = null
+        @Volatile
+        private var sharedToneGenerator: ToneGenerator? = null
+
+        private fun getVibrator(context: Context): Vibrator? {
+            return runCatching {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                    (context.getSystemService(Context.VIBRATOR_MANAGER_SERVICE) as? VibratorManager)?.defaultVibrator
+                } else {
+                    @Suppress("DEPRECATION")
+                    context.getSystemService(Context.VIBRATOR_SERVICE) as? Vibrator
+                }
+            }.getOrNull()
+        }
+
+        fun stopRoutineAlarm(context: Context? = null, notifId: Int? = null) {
+            synchronized(toneLock) {
+                sharedAlarmStopJob?.cancel()
+                sharedAlarmStopJob = null
+                runCatching { sharedAlarmRingtone?.stop() }
+                sharedAlarmRingtone = null
+                runCatching {
+                    if (sharedAlarmWakeLock?.isHeld == true) {
+                        sharedAlarmWakeLock?.release()
+                    }
+                }
+                sharedAlarmWakeLock = null
+            }
+            if (context != null) {
+                runCatching { getVibrator(context)?.cancel() }
+                if (notifId != null) {
+                    runCatching { NotificationManagerCompat.from(context).cancel(notifId) }
+                }
+            }
+        }
+
+        fun stopCallTones(context: Context? = null) {
+            synchronized(toneLock) {
+                sharedCallLoopJob?.cancel()
+                sharedCallLoopJob = null
+                sharedRingbackJob?.cancel()
+                sharedRingbackJob = null
+                runCatching { sharedCallRingtone?.stop() }
+                sharedCallRingtone = null
+                runCatching {
+                    sharedToneGenerator?.stopTone()
+                    sharedToneGenerator?.release()
+                }
+                sharedToneGenerator = null
+            }
+            if (context != null) {
+                runCatching { getVibrator(context)?.cancel() }
+            }
+        }
+    }
 
     init {
         ensureChannels()
@@ -65,27 +140,27 @@ class PlannerNotifier(private val context: Context) {
             .build()
         val callChannel = NotificationChannel(
             CHANNEL_CALLS,
-            "AKSARA Priority Alerts",
+            "AKSARA Incoming Calls",
             NotificationManager.IMPORTANCE_HIGH
         ).apply {
-            description = "Priority call and urgent alerts"
+            description = "Incoming voice and video call ringtone alerts"
             enableVibration(true)
             enableLights(true)
             setBypassDnd(true)
-            lockscreenVisibility = android.app.Notification.VISIBILITY_PRIVATE
-            vibrationPattern = longArrayOf(0L, 500L, 250L, 500L, 250L, 500L)
+            lockscreenVisibility = Notification.VISIBILITY_PUBLIC
+            vibrationPattern = longArrayOf(0L, 600L, 400L, 600L, 400L)
             setSound(ringtoneSoundUri, ringtoneAudioAttr)
         }
 
         val chatChannel = NotificationChannel(
             CHANNEL_CHAT,
-            "AKSARA Notifications",
+            "AKSARA Messages",
             NotificationManager.IMPORTANCE_HIGH
         ).apply {
-            description = "Private chat notifications"
+            description = "Private chat message notifications"
             enableVibration(true)
             enableLights(true)
-            lockscreenVisibility = android.app.Notification.VISIBILITY_PRIVATE
+            lockscreenVisibility = Notification.VISIBILITY_PRIVATE
             vibrationPattern = longArrayOf(0L, 220L, 110L, 220L)
             setSound(alertSoundUri, alertAudioAttr)
         }
@@ -104,14 +179,51 @@ class PlannerNotifier(private val context: Context) {
             enableVibration(true)
             enableLights(true)
             setBypassDnd(true)
-            lockscreenVisibility = android.app.Notification.VISIBILITY_PUBLIC
+            lockscreenVisibility = Notification.VISIBILITY_PUBLIC
             vibrationPattern = longArrayOf(0L, 450L, 200L, 450L, 200L, 450L)
             setSound(reminderSoundUri, reminderAudioAttr)
+        }
+
+        val syncChannel = NotificationChannel(
+            CHANNEL_BACKGROUND_SYNC,
+            "Background Alerts Active",
+            NotificationManager.IMPORTANCE_MIN
+        ).apply {
+            description = "Keeps alerts and alarms active while closed"
+            setShowBadge(false)
+            enableLights(false)
+            enableVibration(false)
+            setSound(null, null)
+            lockscreenVisibility = Notification.VISIBILITY_SECRET
         }
 
         manager.createNotificationChannel(callChannel)
         manager.createNotificationChannel(chatChannel)
         manager.createNotificationChannel(reminderChannel)
+        manager.createNotificationChannel(syncChannel)
+    }
+
+    fun buildOngoingSyncNotification(): Notification {
+        ensureChannels()
+        val intent = Intent(context, MainActivity::class.java).apply {
+            flags = Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
+        }
+        val pi = PendingIntent.getActivity(
+            context,
+            99,
+            intent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+        return NotificationCompat.Builder(context, CHANNEL_BACKGROUND_SYNC)
+            .setSmallIcon(R.drawable.ic_stat_aksara)
+            .setContentTitle("AKSARA")
+            .setContentText("Alerts & alarms active")
+            .setPriority(NotificationCompat.PRIORITY_MIN)
+            .setOngoing(true)
+            .setSilent(true)
+            .setVisibility(NotificationCompat.VISIBILITY_SECRET)
+            .setContentIntent(pi)
+            .build()
     }
 
     fun hasNotificationPermission(): Boolean {
@@ -139,33 +251,83 @@ class PlannerNotifier(private val context: Context) {
         )
     }
 
-    fun showIncomingCallNotification(@Suppress("UNUSED_PARAMETER") signal: CallSignal) {
+    fun showIncomingCallNotification(signal: CallSignal) {
         if (!hasNotificationPermission()) return
         ensureChannels()
         val ringtoneUri = RingtoneManager.getDefaultUri(RingtoneManager.TYPE_RINGTONE)
             ?: RingtoneManager.getDefaultUri(RingtoneManager.TYPE_NOTIFICATION)
+
+        val openCallIntent = Intent(context, MainActivity::class.java).apply {
+            flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
+            putExtra(EXTRA_OPEN_TAB, TAB_CHAT)
+            putExtra(EXTRA_CALL_ID, signal.callId)
+        }
+        val openCallPi = PendingIntent.getActivity(
+            context,
+            101,
+            openCallIntent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+
+        val acceptIntent = Intent(context, MainActivity::class.java).apply {
+            flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
+            putExtra(EXTRA_OPEN_TAB, TAB_CHAT)
+            putExtra(EXTRA_CALL_ACTION, CALL_ACTION_ACCEPT)
+            putExtra(EXTRA_CALL_ID, signal.callId)
+        }
+        val acceptPi = PendingIntent.getActivity(
+            context,
+            103,
+            acceptIntent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+
+        val declineIntent = Intent(context, BackgroundSyncReceiver::class.java).apply {
+            action = BackgroundSyncReceiver.ACTION_DECLINE_CALL
+            putExtra(EXTRA_CALL_ID, signal.callId)
+        }
+        val declinePi = PendingIntent.getBroadcast(
+            context,
+            104,
+            declineIntent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+
+        val callTypeTitle = if (signal.mode == CallMode.VIDEO) {
+            "📹 Incoming Video Call"
+        } else {
+            "📞 Incoming Voice Call"
+        }
+        val callerLabel = signal.caller.ifBlank { "AKSARA" }
+
         val publicVersion = NotificationCompat.Builder(context, CHANNEL_CALLS)
             .setSmallIcon(R.drawable.ic_stat_aksara)
-            .setContentTitle("AKSARA")
-            .setContentText("Nayi notification aayi hai")
+            .setContentTitle(callTypeTitle)
+            .setContentText("AKSARA Call ringing...")
             .build()
 
         val notification = NotificationCompat.Builder(context, CHANNEL_CALLS)
             .setSmallIcon(R.drawable.ic_stat_aksara)
-            .setContentTitle("AKSARA")
-            .setContentText("Nayi notification aayi hai")
+            .setContentTitle(callTypeTitle)
+            .setContentText("$callerLabel calling...")
             .setPriority(NotificationCompat.PRIORITY_MAX)
             .setCategory(NotificationCompat.CATEGORY_CALL)
             .setSound(ringtoneUri)
-            .setVibrate(longArrayOf(0L, 500L, 250L, 500L, 250L, 500L))
+            .setVibrate(longArrayOf(0L, 600L, 400L, 600L, 400L))
             .setDefaults(NotificationCompat.DEFAULT_LIGHTS)
             .setPublicVersion(publicVersion)
-            .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
-            .setTimeoutAfter(45_000L)
+            .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
+            .setOngoing(true)
+            .setAutoCancel(false)
+            .setTimeoutAfter(60_000L)
             .setOnlyAlertOnce(false)
-            .setAutoCancel(true)
-            .setContentIntent(openChatPendingIntent(101))
+            .setContentIntent(openCallPi)
+            .setFullScreenIntent(openCallPi, true)
+            .setDeleteIntent(declinePi)
+            .addAction(R.drawable.ic_stat_aksara, "Decline", declinePi)
+            .addAction(R.drawable.ic_stat_aksara, "Answer", acceptPi)
             .build()
+        notification.flags = notification.flags or Notification.FLAG_INSISTENT
 
         runCatching {
             NotificationManagerCompat.from(context).notify(NOTIF_ID_CALL, notification)
@@ -187,7 +349,7 @@ class PlannerNotifier(private val context: Context) {
     fun playInAppMessageChime() {
         runCatching {
             val uri = RingtoneManager.getDefaultUri(RingtoneManager.TYPE_NOTIFICATION)
-            RingtoneManager.getRingtone(context, uri)?.play()
+            RingtoneManager.getRingtone(context.applicationContext, uri)?.play()
         }
     }
 
@@ -199,19 +361,23 @@ class PlannerNotifier(private val context: Context) {
     ): Boolean {
         if (!hasNotificationPermission()) return false
         ensureChannels()
+        val msgSound = RingtoneManager.getDefaultUri(RingtoneManager.TYPE_NOTIFICATION)
+        val countLabel = if (unreadCount > 1) "$unreadCount naye messages" else "Naya message aaya hai"
         val publicVersion = NotificationCompat.Builder(context, CHANNEL_CHAT)
             .setSmallIcon(R.drawable.ic_stat_aksara)
             .setContentTitle("AKSARA")
-            .setContentText("Nayi notification aayi hai")
+            .setContentText(countLabel)
             .build()
 
         val notification = NotificationCompat.Builder(context, CHANNEL_CHAT)
             .setSmallIcon(R.drawable.ic_stat_aksara)
             .setContentTitle("AKSARA")
-            .setContentText("Nayi notification aayi hai")
+            .setContentText(countLabel)
             .setPriority(NotificationCompat.PRIORITY_HIGH)
             .setCategory(NotificationCompat.CATEGORY_MESSAGE)
-            .setDefaults(NotificationCompat.DEFAULT_ALL)
+            .setSound(msgSound)
+            .setVibrate(longArrayOf(0L, 220L, 110L, 220L))
+            .setDefaults(NotificationCompat.DEFAULT_LIGHTS)
             .setPublicVersion(publicVersion)
             .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
             .setNumber(unreadCount)
@@ -246,6 +412,17 @@ class PlannerNotifier(private val context: Context) {
 
         val alarmSound = RingtoneManager.getDefaultUri(RingtoneManager.TYPE_ALARM)
             ?: RingtoneManager.getDefaultUri(RingtoneManager.TYPE_NOTIFICATION)
+        val notifId = NOTIF_ID_REMINDER_BASE + ((reminderId.hashCode() and 0x0FFF) % 500)
+        val stopIntent = Intent(context, RoutineReminderReceiver::class.java).apply {
+            action = RoutineReminderReceiver.ACTION_STOP_ROUTINE_ALARM
+            putExtra(RoutineReminderReceiver.EXTRA_NOTIF_ID, notifId)
+        }
+        val stopPi = PendingIntent.getBroadcast(
+            context,
+            notifId + 1000,
+            stopIntent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
         val bodyText = "Samay ho gaya ($timeLabel) — apna routine poora karke Notes me Done mark karein!"
         val notification = NotificationCompat.Builder(context, CHANNEL_REMINDERS)
             .setSmallIcon(R.drawable.ic_stat_aksara)
@@ -256,59 +433,127 @@ class PlannerNotifier(private val context: Context) {
             .setCategory(NotificationCompat.CATEGORY_ALARM)
             .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
             .setSound(alarmSound)
-            .setVibrate(longArrayOf(0L, 350L, 140L, 350L))
+            .setVibrate(longArrayOf(0L, 450L, 200L, 450L, 200L, 450L))
             .setDefaults(NotificationCompat.DEFAULT_LIGHTS)
+            .addAction(R.drawable.ic_stat_aksara, "Stop Alarm", stopPi)
+            .setDeleteIntent(stopPi)
             .setOnlyAlertOnce(false)
             .setAutoCancel(true)
             .setContentIntent(pi)
             .build()
 
-        val notifId = NOTIF_ID_REMINDER_BASE + ((reminderId.hashCode() and 0x0FFF) % 500)
         return runCatching {
             NotificationManagerCompat.from(context).notify(notifId, notification)
             true
         }.getOrDefault(false)
     }
 
+    fun playRoutineAlarmBurst() {
+        val appCtx = context.applicationContext
+        stopRoutineAlarm(appCtx)
+        runCatching {
+            val pm = appCtx.getSystemService(Context.POWER_SERVICE) as? PowerManager
+            val wl = runCatching {
+                pm?.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "aksara:routine_alarm_wl")?.apply {
+                    acquire(15_000L)
+                }
+            }.getOrNull()
+
+            val uri = RingtoneManager.getDefaultUri(RingtoneManager.TYPE_ALARM)
+                ?: RingtoneManager.getDefaultUri(RingtoneManager.TYPE_RINGTONE)
+                ?: RingtoneManager.getDefaultUri(RingtoneManager.TYPE_NOTIFICATION)
+            val ringtone = RingtoneManager.getRingtone(appCtx, uri)?.apply {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                    isLooping = true
+                }
+                audioAttributes = AudioAttributes.Builder()
+                    .setUsage(AudioAttributes.USAGE_ALARM)
+                    .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
+                    .build()
+                play()
+            }
+
+            synchronized(toneLock) {
+                sharedAlarmWakeLock = wl
+                sharedAlarmRingtone = ringtone
+                sharedAlarmStopJob = CoroutineScope(Dispatchers.Default).launch {
+                    delay(12_000L)
+                    stopRoutineAlarm(appCtx)
+                }
+            }
+
+            val vib = getVibrator(appCtx)
+            val pattern = longArrayOf(0L, 500L, 250L, 500L, 250L, 500L)
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                vib?.vibrate(VibrationEffect.createWaveform(pattern, -1))
+            } else {
+                @Suppress("DEPRECATION")
+                vib?.vibrate(pattern, -1)
+            }
+        }
+    }
+
     fun startIncomingRingtone() {
-        stopTones()
+        val appCtx = context.applicationContext
+        stopCallTones(appCtx)
         runCatching {
             val uri = RingtoneManager.getDefaultUri(RingtoneManager.TYPE_RINGTONE)
                 ?: RingtoneManager.getDefaultUri(RingtoneManager.TYPE_NOTIFICATION)
-            val ringtone = RingtoneManager.getRingtone(context, uri)
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
-                ringtone?.isLooping = true
+            val ringtone = RingtoneManager.getRingtone(appCtx, uri)?.apply {
+                audioAttributes = AudioAttributes.Builder()
+                    .setUsage(AudioAttributes.USAGE_NOTIFICATION_RINGTONE)
+                    .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
+                    .build()
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                    isLooping = true
+                }
+                play()
             }
-            ringtone?.play()
-            activeRingtone = ringtone
+
+            val vib = getVibrator(appCtx)
+            val vibPattern = longArrayOf(0L, 600L, 500L)
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                vib?.vibrate(VibrationEffect.createWaveform(vibPattern, 0))
+            } else {
+                @Suppress("DEPRECATION")
+                vib?.vibrate(vibPattern, 0)
+            }
+
+            synchronized(toneLock) {
+                sharedCallRingtone = ringtone
+                sharedCallLoopJob = CoroutineScope(Dispatchers.Default).launch {
+                    val startedAt = System.currentTimeMillis()
+                    while (isActive && System.currentTimeMillis() - startedAt < 65_000L) {
+                        delay(2_200L)
+                        val r = sharedCallRingtone ?: break
+                        if (!r.isPlaying) {
+                            runCatching { r.play() }
+                        }
+                    }
+                    stopCallTones(appCtx)
+                }
+            }
         }
     }
 
     fun startOutgoingRingback(scope: CoroutineScope) {
-        stopTones()
-        ringbackJob = scope.launch(Dispatchers.Default) {
+        stopCallTones(context.applicationContext)
+        val job = scope.launch(Dispatchers.Default) {
             runCatching {
                 val tg = ToneGenerator(AudioManager.STREAM_VOICE_CALL, 55)
-                toneGenerator = tg
+                synchronized(toneLock) { sharedToneGenerator = tg }
                 while (isActive) {
                     tg.startTone(ToneGenerator.TONE_SUP_RINGTONE, 1000)
                     delay(3000L)
                 }
             }
         }
+        synchronized(toneLock) {
+            sharedRingbackJob = job
+        }
     }
 
     fun stopTones() {
-        ringbackJob?.cancel()
-        ringbackJob = null
-        runCatching {
-            activeRingtone?.stop()
-        }
-        activeRingtone = null
-        runCatching {
-            toneGenerator?.stopTone()
-            toneGenerator?.release()
-        }
-        toneGenerator = null
+        stopCallTones(context.applicationContext)
     }
 }

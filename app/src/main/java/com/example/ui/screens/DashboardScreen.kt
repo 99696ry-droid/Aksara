@@ -1,5 +1,7 @@
 package com.example.ui.screens
 
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -61,7 +63,6 @@ import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.example.data.DailyTaskItem
 import com.example.data.DayHistory
 import com.example.data.PlannerFormatting
 import com.example.data.StudyTaskPlanner
@@ -133,8 +134,6 @@ fun DashboardScreen(
     var showSaveTimeConfirm by remember { mutableStateOf(false) }
     var editingSubject by remember { mutableStateOf<SubjectItem?>(null) }
     var scoreDialogTarget by remember { mutableStateOf<Pair<SubjectItem, Int>?>(null) }
-    var showAddTaskDialog by remember { mutableStateOf(false) }
-    var editingDailyTask by remember { mutableStateOf<DailyTaskItem?>(null) }
     var pendingConfirm by remember { mutableStateOf<DashboardConfirmRequest?>(null) }
 
     val data = state.plannerData
@@ -145,6 +144,9 @@ fun DashboardScreen(
         data.subjects.find { it.id == state.activeTimerSubId && !it.isFullyComplete() }
     }
     val dailyTasks = data.dailyTasksByDate[state.selectedDate] ?: emptyList()
+    val autoDailyTasks = remember(dailyTasks) {
+        dailyTasks.filter { StudyTaskPlanner.isAutoClassTask(it.id) }
+    }
     val allTestRecords = remember(data.dailyTestRecords) {
         data.dailyTestRecords.values.flatten().sortedByDescending { it.timestamp }
     }
@@ -465,41 +467,6 @@ fun DashboardScreen(
                             }
                         }
 
-                        // 3) Dynamic Daily Schedule Progress Bar (Yellow → Yellow/Red → Green as it completes)
-                        val progressBrush = remember(scheduleFraction, targetAchieved) {
-                            when {
-                                targetAchieved || scheduleFraction >= 0.99f -> Brush.horizontalGradient(
-                                    listOf(Color(0xFF16A34A), Color(0xFF22C55E), Color(0xFF4ADE80))
-                                )
-                                scheduleFraction < 0.30f -> Brush.horizontalGradient(
-                                    listOf(Color(0xFFFDE047), Color(0xFFFACC15))
-                                )
-                                scheduleFraction < 0.65f -> Brush.horizontalGradient(
-                                    listOf(Color(0xFFFACC15), Color(0xFFF97316), Color(0xFFEF4444))
-                                )
-                                else -> Brush.horizontalGradient(
-                                    listOf(Color(0xFFFACC15), Color(0xFFEF4444), Color(0xFF22C55E))
-                                )
-                            }
-                        }
-                        Box(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .height(6.dp)
-                                .clip(CircleShape)
-                                .background(MaterialTheme.colorScheme.surface.copy(alpha = 0.72f))
-                        ) {
-                            if (scheduleFraction > 0f) {
-                                Box(
-                                    modifier = Modifier
-                                        .fillMaxHeight()
-                                        .fillMaxWidth(scheduleFraction.coerceIn(0.02f, 1f))
-                                        .clip(CircleShape)
-                                        .background(progressBrush)
-                                )
-                            }
-                        }
-
                         if (isRunning) {
                             Surface(
                                 color = MaterialTheme.colorScheme.secondaryContainer,
@@ -507,24 +474,24 @@ fun DashboardScreen(
                                 border = BorderStroke(1.dp, StatusSuccessBorder)
                             ) {
                                 Text(
-                                    text = activeTimerLabel?.let { "🔆 $it • Screen Off Mein Bhi Chalega" }
-                                        ?: "🔆 Bina Subject • General Study Chal Raha Hai",
+                                    text = activeTimerLabel?.let { "🔆 $it • Live Running" }
+                                        ?: "🔆 Bina Subject • Live Running",
                                     color = MaterialTheme.colorScheme.onSecondaryContainer,
-                                    fontSize = 10.sp,
+                                    fontSize = 9.5.sp,
                                     fontWeight = FontWeight.Bold,
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis,
-                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
+                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 1.5.dp)
                                 )
                             }
                         }
 
-                        // Timer Target Selector Strip: Bina Subject OR any Active Subject (select-only)
+                        // Ultra-Slim Timer Target Strip shifted right under Live Running (full width)
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .horizontalScroll(rememberScrollState()),
-                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            horizontalArrangement = Arrangement.spacedBy(5.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             val isBlankMode = activeTimerSub == null
@@ -536,7 +503,6 @@ fun DashboardScreen(
                                     if (isBlankMode) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant
                                 ),
                                 modifier = Modifier
-                                    .minimumInteractiveComponentSize()
                                     .clickable {
                                         if (isRunning) {
                                             onShowMessage("⏸️ Timer chal raha hai — badalne ke liye pehle Pause ya Save karein")
@@ -558,10 +524,10 @@ fun DashboardScreen(
                             ) {
                                 Text(
                                     text = "⏱️ Bina Subject",
-                                    fontSize = 11.sp,
+                                    fontSize = 10.sp,
                                     fontWeight = FontWeight.Bold,
                                     color = if (isBlankMode) Color.White else MaterialTheme.colorScheme.onSurface,
-                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
+                                    modifier = Modifier.padding(horizontal = 9.dp, vertical = 3.dp)
                                 )
                             }
 
@@ -575,7 +541,6 @@ fun DashboardScreen(
                                         if (isSubSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant
                                     ),
                                     modifier = Modifier
-                                        .minimumInteractiveComponentSize()
                                         .clickable {
                                             val cNum = sub.currentClassIdx + 1
                                             val uName = SubjectItem.shortUnitSingularFor(sub.kind)
@@ -600,14 +565,54 @@ fun DashboardScreen(
                                 ) {
                                     Text(
                                         text = "📘 ${sub.name}",
-                                        fontSize = 11.sp,
+                                        fontSize = 10.sp,
                                         fontWeight = FontWeight.Bold,
                                         color = if (isSubSelected) Color.White else MaterialTheme.colorScheme.onSurface,
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis,
-                                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
+                                        modifier = Modifier.padding(horizontal = 9.dp, vertical = 3.dp)
                                     )
                                 }
+                            }
+                        }
+
+                        // Dynamic Daily Schedule Progress Bar (Yellow -> Yellow/Red -> Green)
+                        val progressBrush = remember(scheduleFraction, targetAchieved) {
+                            when {
+                                targetAchieved || scheduleFraction >= 0.99f -> Brush.horizontalGradient(
+                                    listOf(Color(0xFF16A34A), Color(0xFF22C55E), Color(0xFF4ADE80))
+                                )
+                                scheduleFraction < 0.30f -> Brush.horizontalGradient(
+                                    listOf(Color(0xFFFDE047), Color(0xFFFACC15))
+                                )
+                                scheduleFraction < 0.65f -> Brush.horizontalGradient(
+                                    listOf(Color(0xFFFACC15), Color(0xFFF97316), Color(0xFFEF4444))
+                                )
+                                else -> Brush.horizontalGradient(
+                                    listOf(Color(0xFFFACC15), Color(0xFFEF4444), Color(0xFF22C55E))
+                                )
+                            }
+                        }
+                        val animatedFraction by animateFloatAsState(
+                            targetValue = scheduleFraction,
+                            animationSpec = tween(durationMillis = 450),
+                            label = "schedule_progress_anim"
+                        )
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(6.dp)
+                                .clip(CircleShape)
+                                .background(MaterialTheme.colorScheme.surface.copy(alpha = 0.72f))
+                        ) {
+                            if (animatedFraction > 0f) {
+                                Box(
+                                    modifier = Modifier
+                                        .fillMaxHeight()
+                                        .fillMaxWidth(animatedFraction.coerceIn(0.02f, 1f))
+                                        .clip(CircleShape)
+                                        .background(progressBrush)
+                                )
                             }
                         }
 
@@ -708,66 +713,54 @@ fun DashboardScreen(
                 }
             }
 
-            // Daily Task Done Checklist Card (directly below Timer, without duplicate heading/date)
-            item {
-                val doneCount = dailyTasks.count { it.done }
-                val allMarked = dailyTasks.isNotEmpty() && doneCount == dailyTasks.size
-                Card(
-                    shape = RoundedCornerShape(14.dp),
-                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .testTag("dashboard_daily_tasks_card")
-                ) {
-                    Column(
-                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp),
-                        verticalArrangement = Arrangement.spacedBy(4.dp)
+            // Auto-Only Daily Task Checklist Card (ultra-slim)
+            if (autoDailyTasks.isNotEmpty()) {
+                item {
+                    val doneCount = autoDailyTasks.count { it.done }
+                    val allMarked = autoDailyTasks.isNotEmpty() && doneCount == autoDailyTasks.size
+                    Card(
+                        shape = RoundedCornerShape(12.dp),
+                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("dashboard_daily_tasks_card")
                     ) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
+                        Column(
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+                            verticalArrangement = Arrangement.spacedBy(3.dp)
                         ) {
-                            Surface(
-                                color = if (allMarked) MaterialTheme.colorScheme.secondaryContainer else MaterialTheme.colorScheme.primaryContainer,
-                                shape = CircleShape,
-                                border = if (allMarked) BorderStroke(1.dp, StatusSuccessBorder) else null
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
                             ) {
+                                Surface(
+                                    color = if (allMarked) MaterialTheme.colorScheme.secondaryContainer else MaterialTheme.colorScheme.primaryContainer,
+                                    shape = CircleShape,
+                                    border = if (allMarked) BorderStroke(1.dp, StatusSuccessBorder) else null
+                                ) {
+                                    Text(
+                                        "☑️ $doneCount/${autoDailyTasks.size} Marked",
+                                        fontWeight = FontWeight.ExtraBold,
+                                        fontSize = 9.5.sp,
+                                        color = if (allMarked) MaterialTheme.colorScheme.onSecondaryContainer else MaterialTheme.colorScheme.onPrimaryContainer,
+                                        modifier = Modifier.padding(horizontal = 7.dp, vertical = 1.dp)
+                                    )
+                                }
                                 Text(
-                                    "☑️ $doneCount/${dailyTasks.size} Marked",
-                                    fontWeight = FontWeight.ExtraBold,
-                                    fontSize = 10.5.sp,
-                                    color = if (allMarked) MaterialTheme.colorScheme.onSecondaryContainer else MaterialTheme.colorScheme.onPrimaryContainer,
-                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
+                                    text = "Auto Tasks",
+                                    fontSize = 9.5.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
                             }
-                            Button(
-                                onClick = { showAddTaskDialog = true },
-                                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 0.dp),
-                                shape = RoundedCornerShape(9.dp),
-                                modifier = Modifier
-                                    .minimumInteractiveComponentSize()
-                                    .heightIn(min = 34.dp)
-                                    .testTag("dashboard_add_task_btn")
-                            ) {
-                                Text("+ Task", fontSize = 11.sp, fontWeight = FontWeight.Bold)
-                            }
-                        }
 
-                        if (dailyTasks.isEmpty()) {
-                            Text(
-                                "Koi daily task nahi hai. \"+ Task\" par tap karein.",
-                                fontSize = 11.sp,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        } else {
-                            dailyTasks.forEach { task ->
+                            autoDailyTasks.forEach { task ->
                                 val autoStep = StudyTaskPlanner.parseAutoStepTask(task.id)
-                                val isAutoSubjectTask = StudyTaskPlanner.isAutoClassTask(task.id)
                                 Surface(
-                                    shape = RoundedCornerShape(9.dp),
-                                    color = if (task.done) MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.48f) else MaterialTheme.colorScheme.background,
+                                    shape = RoundedCornerShape(8.dp),
+                                    color = if (task.done) MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.45f) else MaterialTheme.colorScheme.background,
                                     border = BorderStroke(
                                         1.dp,
                                         if (task.done) StatusSuccessBorder else MaterialTheme.colorScheme.outlineVariant
@@ -803,14 +796,9 @@ fun DashboardScreen(
                                                 }
                                             } else {
                                                 val willBeDone = !task.done
-                                                val msg = if (isAutoSubjectTask && willBeDone) {
-                                                    "\"${task.title}\" ko Complete mark karein? Active subject sync hokar agla unit auto-add ho jayega."
-                                                } else {
-                                                    "\"${task.title}\" ko ${if (willBeDone) "Complete" else "Pending"} mark karein?"
-                                                }
                                                 pendingConfirm = DashboardConfirmRequest(
                                                     title = if (willBeDone) "☑️ Task Complete Karein?" else "⚠️ Task Pending Karein?",
-                                                    message = msg
+                                                    message = "\"${task.title}\" ko Complete mark karein? Active subject sync hokar agla unit auto-add ho jayega."
                                                 ) { onToggleDailyTask(task.id) }
                                             }
                                         }
@@ -818,86 +806,48 @@ fun DashboardScreen(
                                     Row(
                                         modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
                                         verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.SpaceBetween
+                                        horizontalArrangement = Arrangement.spacedBy(6.dp)
                                     ) {
-                                        Row(
+                                        Box(
                                             modifier = Modifier
-                                                .weight(1f)
-                                                .padding(vertical = 2.dp),
-                                            verticalAlignment = Alignment.CenterVertically,
-                                            horizontalArrangement = Arrangement.spacedBy(6.dp)
-                                        ) {
-                                            Box(
-                                                modifier = Modifier
-                                                    .size(20.dp)
-                                                    .clip(RoundedCornerShape(5.dp))
-                                                    .background(
-                                                        if (task.done) MaterialTheme.colorScheme.secondaryContainer
-                                                        else MaterialTheme.colorScheme.surface
-                                                    )
-                                                    .border(
-                                                        1.5.dp,
-                                                        if (task.done) StatusSuccess else MaterialTheme.colorScheme.primary,
-                                                        RoundedCornerShape(5.dp)
-                                                    ),
-                                                contentAlignment = Alignment.Center
-                                            ) {
-                                                if (task.done) {
-                                                    Text("✓", color = StatusSuccess, fontWeight = FontWeight.ExtraBold, fontSize = 12.sp)
-                                                }
-                                            }
-                                            Text(
-                                                text = task.title,
-                                                fontWeight = FontWeight.Bold,
-                                                fontSize = 12.sp,
-                                                color = if (task.done) MaterialTheme.colorScheme.onSecondaryContainer else MaterialTheme.colorScheme.onSurface,
-                                                textDecoration = if (task.done) TextDecoration.LineThrough else TextDecoration.None
-                                            )
-                                        }
-                                        if (!isAutoSubjectTask) {
-                                            Row(
-                                                verticalAlignment = Alignment.CenterVertically,
-                                                horizontalArrangement = Arrangement.spacedBy(2.dp)
-                                            ) {
-                                                TextButton(
-                                                    onClick = { editingDailyTask = task },
-                                                    contentPadding = PaddingValues(horizontal = 6.dp, vertical = 0.dp),
-                                                    modifier = Modifier
-                                                        .minimumInteractiveComponentSize()
-                                                        .testTag("edit_daily_task_${task.id}")
-                                                ) {
-                                                    Text("✏️", fontSize = 12.sp)
-                                                }
-                                                TextButton(
-                                                    onClick = {
-                                                        pendingConfirm = DashboardConfirmRequest(
-                                                            title = "🗑️ Task Hatayein?",
-                                                            message = "Kya aap \"${task.title}\" ko delete karna chahte hain?",
-                                                            confirmLabel = "Haan, Delete Karein",
-                                                            isDestructive = true
-                                                        ) { onDeleteDailyTask(task.id) }
-                                                    },
-                                                    contentPadding = PaddingValues(horizontal = 6.dp, vertical = 0.dp),
-                                                    modifier = Modifier
-                                                        .minimumInteractiveComponentSize()
-                                                        .testTag("delete_daily_task_${task.id}")
-                                                ) {
-                                                    Text("🗑️", fontSize = 12.sp)
-                                                }
-                                            }
-                                        } else {
-                                            Surface(
-                                                color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.72f),
-                                                shape = CircleShape
-                                            ) {
-                                                Text(
-                                                    text = "Auto",
-                                                    fontSize = 9.sp,
-                                                    fontWeight = FontWeight.ExtraBold,
-                                                    color = MaterialTheme.colorScheme.onPrimaryContainer,
-                                                    modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp)
+                                                .size(18.dp)
+                                                .clip(RoundedCornerShape(4.dp))
+                                                .background(
+                                                    if (task.done) MaterialTheme.colorScheme.secondaryContainer
+                                                    else MaterialTheme.colorScheme.surface
                                                 )
+                                                .border(
+                                                    1.4.dp,
+                                                    if (task.done) StatusSuccess else MaterialTheme.colorScheme.primary,
+                                                    RoundedCornerShape(4.dp)
+                                                ),
+                                            contentAlignment = Alignment.Center
+                                        ) {
+                                            if (task.done) {
+                                                Text("✓", color = StatusSuccess, fontWeight = FontWeight.ExtraBold, fontSize = 11.sp)
                                             }
+                                        }
+                                        Text(
+                                            text = task.title,
+                                            fontWeight = FontWeight.Bold,
+                                            fontSize = 13.5.sp,
+                                            color = if (task.done) MaterialTheme.colorScheme.onSecondaryContainer else MaterialTheme.colorScheme.onSurface,
+                                            textDecoration = if (task.done) TextDecoration.LineThrough else TextDecoration.None,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                            modifier = Modifier.weight(1f)
+                                        )
+                                        Surface(
+                                            color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.72f),
+                                            shape = CircleShape
+                                        ) {
+                                            Text(
+                                                text = "Auto",
+                                                fontSize = 8.5.sp,
+                                                fontWeight = FontWeight.ExtraBold,
+                                                color = MaterialTheme.colorScheme.onPrimaryContainer,
+                                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 1.dp)
+                                            )
                                         }
                                     }
                                 }
@@ -907,55 +857,7 @@ fun DashboardScreen(
                 }
             }
 
-            // Current Active Subjects Header Card
-            item(key = "active_subjects_header") {
-                Card(
-                    shape = RoundedCornerShape(14.dp),
-                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Column(modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
-                        val overallPct = if (activeSubs.isNotEmpty()) {
-                            activeSubs.sumOf { it.completionPercent() } / activeSubs.size
-                        } else 0
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Text(
-                                "🔥 Current Active Items",
-                                fontWeight = FontWeight.Bold,
-                                fontSize = 13.sp,
-                                color = MaterialTheme.colorScheme.onPrimaryContainer
-                            )
-                            if (activeSubs.isNotEmpty()) {
-                                Surface(
-                                    color = if (overallPct >= 100) MaterialTheme.colorScheme.secondaryContainer else MaterialTheme.colorScheme.primaryContainer,
-                                    shape = CircleShape
-                                ) {
-                                    Text(
-                                        text = "Overall $overallPct%",
-                                        fontSize = 10.sp,
-                                        fontWeight = FontWeight.ExtraBold,
-                                        color = if (overallPct >= 100) MaterialTheme.colorScheme.onSecondaryContainer else MaterialTheme.colorScheme.onPrimaryContainer,
-                                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
-                                    )
-                                }
-                            }
-                        }
 
-                        if (activeSubs.isEmpty()) {
-                            Text(
-                                "Koi active item nahi hai. Planner tab se Subject, Practice, Book ya Testbook add karein.",
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                fontSize = 12.sp
-                            )
-                        }
-                    }
-                }
-            }
 
             if (activeSubs.isNotEmpty()) {
                 items(activeSubs, key = { it.id }) { sub ->
@@ -1087,7 +989,6 @@ fun DashboardScreen(
             title = "🎯 Daily Study Schedule Target",
             label = "Roz Kitne Ghante Padhna Hai (0.5 - 24)",
             initialValue = currentHrsText,
-            placeholder = "e.g. 8",
             keyboardType = KeyboardType.Decimal,
             onConfirm = { raw ->
                 showTargetDialog = false
@@ -1178,48 +1079,6 @@ fun DashboardScreen(
                 ) { onLogTestRecord(sub.id, correct, wrong, skipped, unitNum, marksScored, totalMarks) }
             },
             onDismiss = { scoreDialogTarget = null }
-        )
-    }
-
-    if (showAddTaskDialog) {
-        SimpleTextInputDialog(
-            title = "➕ Naya Daily Task Add Karein",
-            label = "Daily Task Ka Naam",
-            initialValue = "",
-            placeholder = "e.g. SOM Numerical Practice",
-            confirmLabel = "Next",
-            onConfirm = { rawTitle ->
-                showAddTaskDialog = false
-                val trimmed = rawTitle.trim()
-                if (trimmed.isNotBlank()) {
-                    pendingConfirm = DashboardConfirmRequest(
-                        title = "➕ Task Add Karein?",
-                        message = "Kya aap \"$trimmed\" ko Daily Task mein add karna chahte hain?"
-                    ) { onAddDailyTask(trimmed) }
-                }
-            },
-            onDismiss = { showAddTaskDialog = false }
-        )
-    }
-
-    editingDailyTask?.let { targetTask ->
-        SimpleTextInputDialog(
-            title = "✏️ Task Edit Karein",
-            label = "Task Ka Naam",
-            initialValue = targetTask.title,
-            placeholder = "e.g. SOM Numerical Practice",
-            confirmLabel = "Save",
-            onConfirm = { rawTitle ->
-                val trimmed = rawTitle.trim()
-                editingDailyTask = null
-                if (trimmed.isNotBlank() && trimmed != targetTask.title) {
-                    pendingConfirm = DashboardConfirmRequest(
-                        title = "✏️ Task Update Karein?",
-                        message = "\"${targetTask.title}\" ko \"$trimmed\" mein badlein?"
-                    ) { onEditDailyTask(targetTask.id, trimmed) }
-                }
-            },
-            onDismiss = { editingDailyTask = null }
         )
     }
 
@@ -1331,19 +1190,7 @@ private fun ActiveSubjectCard(
                             modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.dp)
                         )
                     }
-                    Surface(
-                        color = if (subjectPct >= 100) MaterialTheme.colorScheme.secondaryContainer else MaterialTheme.colorScheme.primaryContainer,
-                        shape = CircleShape,
-                        modifier = Modifier.testTag("subject_percent_${sub.id}")
-                    ) {
-                        Text(
-                            text = "$subjectPct%",
-                            color = if (subjectPct >= 100) MaterialTheme.colorScheme.onSecondaryContainer else MaterialTheme.colorScheme.onPrimaryContainer,
-                            fontSize = 10.sp,
-                            fontWeight = FontWeight.ExtraBold,
-                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 1.dp)
-                        )
-                    }
+
                     Surface(
                         color = when {
                             isSelectedTimer && isTimerRunning -> StatusSuccess
@@ -1397,44 +1244,22 @@ private fun ActiveSubjectCard(
                         }
                     }
                     Surface(
-                        shape = RoundedCornerShape(8.dp),
-                        color = MaterialTheme.colorScheme.surface,
-                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-                        modifier = Modifier
-                            .minimumInteractiveComponentSize()
-                            .clickable { onEditSubject() }
+                        color = if (subjectPct >= 100) MaterialTheme.colorScheme.secondaryContainer else MaterialTheme.colorScheme.primaryContainer,
+                        shape = CircleShape,
+                        modifier = Modifier.testTag("subject_percent_${sub.id}")
                     ) {
                         Text(
-                            text = "✏️",
-                            fontSize = 11.sp,
-                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 5.dp)
+                            text = "$subjectPct%",
+                            color = if (subjectPct >= 100) MaterialTheme.colorScheme.onSecondaryContainer else MaterialTheme.colorScheme.onPrimaryContainer,
+                            fontSize = 10.sp,
+                            fontWeight = FontWeight.ExtraBold,
+                            modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp)
                         )
                     }
                 }
             }
 
-            // 3) Per-item progress bar
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                LinearProgressIndicator(
-                    progress = { (subjectPct / 100f).coerceIn(0f, 1f) },
-                    color = if (subjectPct >= 100) MaterialTheme.colorScheme.secondary else MaterialTheme.colorScheme.primary,
-                    trackColor = MaterialTheme.colorScheme.surfaceVariant,
-                    modifier = Modifier
-                        .weight(1f)
-                        .height(5.dp)
-                        .clip(CircleShape)
-                )
-                Text(
-                    text = "$subjectPct%",
-                    fontSize = 10.sp,
-                    fontWeight = FontWeight.Bold,
-                    color = if (subjectPct >= 100) MaterialTheme.colorScheme.onSecondaryContainer else MaterialTheme.colorScheme.onSurfaceVariant
-                )
-            }
+
 
             // Testbook / Practice Score, Marks, Wrong, Skipped & Accuracy Analytics
             if (itemTestRecords.isNotEmpty()) {

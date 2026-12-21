@@ -1,17 +1,20 @@
 package com.example.ui.screens
 
-import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.waitForUpOrCancellation
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -25,19 +28,12 @@ import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.AdminPanelSettings
-import androidx.compose.material.icons.filled.ExpandLess
-import androidx.compose.material.icons.filled.ExpandMore
-import androidx.compose.material.icons.filled.Key
-import androidx.compose.material.icons.filled.VerifiedUser
 import androidx.compose.material.icons.filled.Visibility
 import androidx.compose.material.icons.filled.VisibilityOff
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -54,8 +50,8 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
@@ -69,11 +65,13 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.credentials.CredentialManager
+import com.example.BuildConfig
 import com.example.R
 import com.example.data.GoogleAuthHelper
 import com.example.data.VerifiedGoogleAccount
-import com.example.ui.theme.LocalIsDarkTheme
 import com.example.ui.theme.WaTealHeader
+
+private const val SECRET_KEY_HOLD_MS = 15_000L
 
 @Composable
 fun LoginScreen(
@@ -84,15 +82,14 @@ fun LoginScreen(
     onAdminMasterLogin: (password: String) -> Unit,
     onLoginError: (String?) -> Unit
 ) {
-    val isDark = LocalIsDarkTheme.current
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val credentialManager = remember(context) { CredentialManager.create(context) }
     var isAuthenticating by remember { mutableStateOf(false) }
 
-    var showAdminLogin by remember { mutableStateOf(false) }
-    var adminPassword by remember { mutableStateOf("") }
-    var showPassword by remember { mutableStateOf(false) }
+    var showSecurityKeyDialog by remember { mutableStateOf(false) }
+    var securityKeyInput by remember { mutableStateOf("") }
+    var showSecurityKeyText by remember { mutableStateOf(false) }
 
     LaunchedEffect(Unit) {
         isAuthenticating = true
@@ -113,44 +110,42 @@ fun LoginScreen(
         )
     }
 
-    val bgBrush = if (isDark) {
-        Brush.verticalGradient(listOf(Color(0xFF141110), Color(0xFF1F1915)))
-    } else {
-        Brush.verticalGradient(listOf(Color(0xFFFCF3EA), Color(0xFFF6E9DC)))
-    }
-
     val busy = isAuthenticating || isAdminLoggingIn
+    val bgColor = MaterialTheme.colorScheme.background
+    val subtleFooterColor = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.28f)
+    val subtleVersionColor = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.22f)
 
-    Box(
+    BoxWithConstraints(
         modifier = Modifier
             .fillMaxSize()
-            .background(bgBrush)
+            .background(bgColor)
             .systemBarsPadding()
             .imePadding()
-            .verticalScroll(rememberScrollState())
-            .padding(20.dp),
-        contentAlignment = Alignment.Center
     ) {
-        Card(
-            shape = RoundedCornerShape(24.dp),
-            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-            elevation = CardDefaults.cardElevation(defaultElevation = 8.dp),
-            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+        val viewportHeight = maxHeight
+        Column(
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.SpaceBetween,
             modifier = Modifier
                 .fillMaxWidth()
-                .widthIn(max = 420.dp)
+                .heightIn(min = viewportHeight)
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = 24.dp, vertical = 20.dp)
         ) {
+            Spacer(modifier = Modifier.weight(1f))
+
             Column(
+                horizontalAlignment = Alignment.CenterHorizontally,
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 22.dp, vertical = 26.dp),
-                horizontalAlignment = Alignment.CenterHorizontally
+                    .widthIn(max = 360.dp)
             ) {
                 Surface(
                     shape = CircleShape,
-                    shadowElevation = 6.dp,
-                    border = BorderStroke(2.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.25f)),
-                    modifier = Modifier.size(96.dp)
+                    shadowElevation = 4.dp,
+                    border = BorderStroke(1.5.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.22f)),
+                    color = bgColor,
+                    modifier = Modifier.size(104.dp)
                 ) {
                     Image(
                         painter = painterResource(id = R.drawable.aksara_logo),
@@ -160,71 +155,18 @@ fun LoginScreen(
                     )
                 }
 
-                Spacer(Modifier.height(14.dp))
+                Spacer(Modifier.height(16.dp))
 
                 Text(
                     text = "AKSARA",
                     style = MaterialTheme.typography.headlineMedium,
                     fontWeight = FontWeight.ExtraBold,
-                    letterSpacing = 1.sp,
-                    color = MaterialTheme.colorScheme.onPrimaryContainer
+                    letterSpacing = 2.sp,
+                    color = MaterialTheme.colorScheme.onBackground
                 )
 
-                Surface(
-                    color = MaterialTheme.colorScheme.primary.copy(alpha = 0.12f),
-                    shape = CircleShape,
-                    modifier = Modifier.padding(top = 4.dp)
-                ) {
-                    Text(
-                        text = "STUDY MANAGER",
-                        fontSize = 10.sp,
-                        fontWeight = FontWeight.ExtraBold,
-                        letterSpacing = 1.4.sp,
-                        color = MaterialTheme.colorScheme.onPrimaryContainer,
-                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp)
-                    )
-                }
-
-                Spacer(Modifier.height(16.dp))
-
-                Surface(
-                    shape = RoundedCornerShape(16.dp),
-                    color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.6f),
-                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 14.dp, vertical = 12.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(10.dp)
-                    ) {
-                        Icon(
-                            imageVector = Icons.Filled.VerifiedUser,
-                            contentDescription = "Verified Google Access",
-                            tint = WaTealHeader,
-                            modifier = Modifier.size(24.dp)
-                        )
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                text = "Private Verified Google Login",
-                                fontSize = 13.sp,
-                                fontWeight = FontWeight.Bold,
-                                color = MaterialTheme.colorScheme.onPrimaryContainer
-                            )
-                            Text(
-                                text = "Suraksha ke liye sirf verified registered Gmail account se hi access milega.",
-                                fontSize = 11.5.sp,
-                                lineHeight = 16.sp,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        }
-                    }
-                }
-
-                if (!errorMessage.isNullOrBlank()) {
-                    Spacer(Modifier.height(14.dp))
+                if (!errorMessage.isNullOrBlank() && !showSecurityKeyDialog) {
+                    Spacer(Modifier.height(16.dp))
                     Surface(
                         color = MaterialTheme.colorScheme.errorContainer,
                         shape = RoundedCornerShape(12.dp),
@@ -243,7 +185,7 @@ fun LoginScreen(
                     }
                 }
 
-                Spacer(Modifier.height(20.dp))
+                Spacer(Modifier.height(28.dp))
 
                 Button(
                     onClick = {
@@ -282,7 +224,7 @@ fun LoginScreen(
                         )
                         Spacer(Modifier.width(10.dp))
                         Text(
-                            text = "Verify ho raha hai...",
+                            text = "Signing in...",
                             fontSize = 15.sp,
                             fontWeight = FontWeight.Bold,
                             color = Color.White
@@ -311,138 +253,163 @@ fun LoginScreen(
                         )
                     }
                 }
+            }
 
-                if (adminMasterLoginEnabled) {
-                    Spacer(Modifier.height(14.dp))
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(10.dp)
-                    ) {
-                        HorizontalDivider(modifier = Modifier.weight(1f), color = MaterialTheme.colorScheme.outlineVariant)
-                        Text(
-                            text = "YA",
-                            fontSize = 10.sp,
-                            fontWeight = FontWeight.Bold,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                        HorizontalDivider(modifier = Modifier.weight(1f), color = MaterialTheme.colorScheme.outlineVariant)
-                    }
-                    Spacer(Modifier.height(10.dp))
+            Spacer(modifier = Modifier.weight(1f))
 
-                    OutlinedButton(
-                        onClick = {
-                            onLoginError(null)
-                            showAdminLogin = !showAdminLogin
-                        },
-                        enabled = !busy,
-                        shape = RoundedCornerShape(14.dp),
-                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(48.dp)
-                            .testTag("toggle_admin_login_button")
-                    ) {
-                        Icon(
-                            imageVector = Icons.Filled.AdminPanelSettings,
-                            contentDescription = "Master Password Login",
-                            modifier = Modifier.size(18.dp)
-                        )
-                        Spacer(Modifier.width(8.dp))
-                        Text(
-                            text = "Master Password Login",
-                            fontSize = 13.sp,
-                            fontWeight = FontWeight.Bold
-                        )
-                        Spacer(Modifier.width(4.dp))
-                        Icon(
-                            imageVector = if (showAdminLogin) Icons.Filled.ExpandLess else Icons.Filled.ExpandMore,
-                            contentDescription = if (showAdminLogin) "Collapse" else "Expand",
-                            modifier = Modifier.size(18.dp)
-                        )
-                    }
-
-                    AnimatedVisibility(visible = showAdminLogin) {
-                        Surface(
-                            shape = RoundedCornerShape(16.dp),
-                            color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f),
-                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(top = 10.dp)
-                        ) {
-                            Column(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(14.dp),
-                                verticalArrangement = Arrangement.spacedBy(10.dp)
-                            ) {
-                                OutlinedTextField(
-                                    value = adminPassword,
-                                    onValueChange = {
-                                        adminPassword = it
-                                        onLoginError(null)
-                                    },
-                                    label = { Text("Master Password") },
-                                    leadingIcon = {
-                                        Icon(
-                                            imageVector = Icons.Filled.Key,
-                                            contentDescription = "Master Password"
-                                        )
-                                    },
-                                    trailingIcon = {
-                                        IconButton(onClick = { showPassword = !showPassword }) {
-                                            Icon(
-                                                imageVector = if (showPassword) Icons.Filled.VisibilityOff else Icons.Filled.Visibility,
-                                                contentDescription = if (showPassword) "Hide password" else "Show password"
-                                            )
-                                        }
-                                    },
-                                    singleLine = true,
-                                    visualTransformation = if (showPassword) VisualTransformation.None else PasswordVisualTransformation(),
-                                    keyboardOptions = KeyboardOptions(
-                                        keyboardType = KeyboardType.Password,
-                                        imeAction = ImeAction.Done
-                                    ),
-                                    keyboardActions = KeyboardActions(
-                                        onDone = {
-                                            if (!busy) {
-                                                onAdminMasterLogin(adminPassword)
-                                            }
-                                        }
-                                    ),
-                                    shape = RoundedCornerShape(12.dp),
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .testTag("admin_password_input")
-                                )
-
-                                Button(
-                                    onClick = { onAdminMasterLogin(adminPassword) },
-                                    enabled = !busy,
-                                    shape = RoundedCornerShape(12.dp),
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .height(48.dp)
-                                        .testTag("admin_login_submit_button")
-                                ) {
-                                    if (isAdminLoggingIn) {
-                                        CircularProgressIndicator(
-                                            color = MaterialTheme.colorScheme.onPrimary,
-                                            strokeWidth = 2.dp,
-                                            modifier = Modifier.size(18.dp)
-                                        )
-                                        Spacer(Modifier.width(8.dp))
-                                        Text("Checking...", fontWeight = FontWeight.Bold)
-                                    } else {
-                                        Text("Login", fontWeight = FontWeight.Bold)
-                                    }
+            Column(
+                horizontalAlignment = Alignment.CenterHorizontally,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(top = 12.dp, bottom = 4.dp)
+            ) {
+                Box(
+                    contentAlignment = Alignment.Center,
+                    modifier = Modifier
+                        .heightIn(min = 48.dp)
+                        .padding(horizontal = 20.dp)
+                        .pointerInput(adminMasterLoginEnabled, busy) {
+                            awaitEachGesture {
+                                awaitFirstDown(requireUnconsumed = false)
+                                if (!adminMasterLoginEnabled || busy) return@awaitEachGesture
+                                val releasedBeforeTimeout = withTimeoutOrNull(SECRET_KEY_HOLD_MS) {
+                                    waitForUpOrCancellation()
+                                    true
+                                }
+                                if (releasedBeforeTimeout == null) {
+                                    onLoginError(null)
+                                    securityKeyInput = ""
+                                    showSecurityKeyText = false
+                                    showSecurityKeyDialog = true
                                 }
                             }
                         }
+                        .testTag("login_powered_by_footer")
+                ) {
+                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                        Text(
+                            text = "Powered by Rahul Yadav",
+                            fontSize = 11.5.sp,
+                            fontWeight = FontWeight.Medium,
+                            letterSpacing = 0.5.sp,
+                            color = subtleFooterColor,
+                            textAlign = TextAlign.Center
+                        )
+                        Spacer(Modifier.height(3.dp))
+                        Text(
+                            text = "v${BuildConfig.VERSION_NAME}",
+                            fontSize = 10.sp,
+                            fontWeight = FontWeight.Normal,
+                            color = subtleVersionColor,
+                            textAlign = TextAlign.Center,
+                            modifier = Modifier.testTag("login_version_footer")
+                        )
                     }
                 }
             }
         }
+    }
+
+    if (showSecurityKeyDialog) {
+        AlertDialog(
+            onDismissRequest = {
+                if (!isAdminLoggingIn) {
+                    showSecurityKeyDialog = false
+                    securityKeyInput = ""
+                    onLoginError(null)
+                }
+            },
+            title = {
+                Text(
+                    text = "Security Key",
+                    fontWeight = FontWeight.Bold,
+                    color = MaterialTheme.colorScheme.onPrimaryContainer
+                )
+            },
+            text = {
+                Column(
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("security_key_dialog")
+                ) {
+                    OutlinedTextField(
+                        value = securityKeyInput,
+                        onValueChange = {
+                            securityKeyInput = it
+                            onLoginError(null)
+                        },
+                        label = { Text("Security Key") },
+                        trailingIcon = {
+                            IconButton(onClick = { showSecurityKeyText = !showSecurityKeyText }) {
+                                Icon(
+                                    imageVector = if (showSecurityKeyText) Icons.Filled.VisibilityOff else Icons.Filled.Visibility,
+                                    contentDescription = if (showSecurityKeyText) "Hide" else "Show"
+                                )
+                            }
+                        },
+                        singleLine = true,
+                        visualTransformation = if (showSecurityKeyText) VisualTransformation.None else PasswordVisualTransformation(),
+                        keyboardOptions = KeyboardOptions(
+                            keyboardType = KeyboardType.Password,
+                            imeAction = ImeAction.Done
+                        ),
+                        keyboardActions = KeyboardActions(
+                            onDone = {
+                                if (!busy) {
+                                    onAdminMasterLogin(securityKeyInput)
+                                }
+                            }
+                        ),
+                        shape = RoundedCornerShape(12.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("admin_password_input")
+                    )
+
+                    if (!errorMessage.isNullOrBlank()) {
+                        Text(
+                            text = errorMessage,
+                            color = MaterialTheme.colorScheme.error,
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            modifier = Modifier.testTag("login_error_text")
+                        )
+                    }
+                }
+            },
+            confirmButton = {
+                Button(
+                    onClick = { onAdminMasterLogin(securityKeyInput) },
+                    enabled = !busy && securityKeyInput.isNotBlank(),
+                    modifier = Modifier
+                        .heightIn(min = 48.dp)
+                        .testTag("admin_login_submit_button")
+                ) {
+                    if (isAdminLoggingIn) {
+                        CircularProgressIndicator(
+                            color = MaterialTheme.colorScheme.onPrimary,
+                            strokeWidth = 2.dp,
+                            modifier = Modifier.size(18.dp)
+                        )
+                    } else {
+                        Text("Continue", fontWeight = FontWeight.Bold)
+                    }
+                }
+            },
+            dismissButton = {
+                OutlinedButton(
+                    onClick = {
+                        showSecurityKeyDialog = false
+                        securityKeyInput = ""
+                        onLoginError(null)
+                    },
+                    enabled = !isAdminLoggingIn,
+                    modifier = Modifier.heightIn(min = 48.dp)
+                ) {
+                    Text("Cancel")
+                }
+            }
+        )
     }
 }

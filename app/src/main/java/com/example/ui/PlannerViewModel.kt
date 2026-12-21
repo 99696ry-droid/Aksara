@@ -47,6 +47,7 @@ import com.example.data.VerifiedGoogleAccount
 import com.example.data.VoicePlaybackState
 import com.example.data.VoicePlayerController
 import com.example.notifications.BackgroundSyncReceiver
+import com.example.notifications.NotificationSyncService
 import com.example.notifications.PlannerNotifier
 import com.example.notifications.RoutineReminderScheduler
 import com.google.firebase.Firebase
@@ -56,6 +57,7 @@ import java.util.Date
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -205,6 +207,7 @@ class PlannerViewModel(application: Application) : AndroidViewModel(application)
             storage.saveNotifiedCallIds(next)
         }
     }
+    private var pendingAcceptCallId: String? = null
     private var dismissedCallId: String? = null
     private var loggedCallSummaryId: String? = null
     private var isAppForeground: Boolean = false
@@ -212,6 +215,34 @@ class PlannerViewModel(application: Application) : AndroidViewModel(application)
     private var lastTypingPushMs: Long = 0L
     private var lastActivityMillis: Long = System.currentTimeMillis()
     private var lastPersistedActivityMillis: Long = 0L
+
+    private fun publishUiVisibility(state: PlannerUiState = _uiState.value) {
+        val unlockedVisible = isAppForeground &&
+            state.currentUser != null &&
+            !state.isPinLocked &&
+            state.requiredUpdateGate == null
+        val chatOpen = unlockedVisible &&
+            state.activeTab == AppTab.CHAT &&
+            (!state.plannerData.security.lockChat || state.isChatUnlocked)
+        BackgroundSyncReceiver.updateUiVisibility(
+            resumedUnlocked = unlockedVisible,
+            chatOpen = chatOpen
+        )
+    }
+
+    fun requestAcceptCallFromNotification(callId: String) {
+        if (callId.isBlank()) return
+        pendingAcceptCallId = callId
+        val incoming = _uiState.value.incomingCallSignal
+        if (incoming != null && incoming.callId == callId) {
+            pendingAcceptCallId = null
+            acceptIncomingCall()
+        } else {
+            viewModelScope.launch {
+                runCatching { pollCallSignaling() }
+            }
+        }
+    }
 
     init {
         startClockTicker()
@@ -282,11 +313,12 @@ class PlannerViewModel(application: Application) : AndroidViewModel(application)
     fun setAppForeground(foreground: Boolean) {
         isAppForeground = foreground
         val state = _uiState.value
+        publishUiVisibility(state)
         if (foreground) {
             viewModelScope.launch {
                 runCatching { checkAppUpdateRequired(manual = false) }
                 val user = _uiState.value.currentUser
-                if (user != null) {
+                if (user != null && _uiState.value.requiredUpdateGate == null) {
                     runCatching { refreshAuthConfigFromCloud() }
                     runCatching { pullPlannerFromCloud(_uiState.value.cloudSyncId, user, notify = false) }
                     val canReadChat = !_uiState.value.isPinLocked && _uiState.value.activeTab == AppTab.CHAT &&
@@ -294,13 +326,14 @@ class PlannerViewModel(application: Application) : AndroidViewModel(application)
                     runCatching { syncChatOnce(markSeenIfInChat = canReadChat) }
                 }
             }
-            if (state.requiredUpdateGate == null && state.incomingCallSignal != null && !state.isPinLocked && state.activeCallSignal == null) {
+            if (state.requiredUpdateGate == null && state.incomingCallSignal != null && state.activeCallSignal == null) {
                 notifier.startIncomingRingtone()
             }
         } else {
             val user = state.currentUser
-            if (user != null) {
+            if (user != null && state.requiredUpdateGate == null) {
                 isLocalTyping = false
+                NotificationSyncService.startIfLoggedIn(getApplication())
                 BackgroundSyncReceiver.scheduleNext(getApplication(), delayMs = 20_000L)
                 viewModelScope.launch {
                     runCatching { rtdb.setChatPresence(user, deviceId, open = false, typing = false) }
@@ -309,7 +342,7 @@ class PlannerViewModel(application: Application) : AndroidViewModel(application)
                     runCatching { flushPendingAutoBackup(user) }
                 }
             }
-            if (state.activeCallSignal == null) {
+            if (state.activeCallSignal == null && state.incomingCallSignal == null) {
                 notifier.stopTones()
             }
         }
@@ -325,10 +358,51 @@ class PlannerViewModel(application: Application) : AndroidViewModel(application)
         if (manual) {
             _uiState.update { it.copy(isCheckingUpdate = true) }
         }
-        storage.clearRequiredUpdateGate()
-        _uiState.update { it.copy(requiredUpdateGate = null, isCheckingUpdate = false) }
-        if (manual) {
-            showToast("✅ Aapka app latest version par hai")
+        val (rtdbRes, ghRes) = coroutineScope {
+            val d1 = async { rtdb.fetchAppUpdateGate() }
+            val d2 = async { rtdb.fetchLatestGithubReleaseGate() }
+            d1.await() to d2.await()
+        }
+        val rtdbGate = rtdbRes.getOrNull()
+        val ghGate = ghRes.getOrNull()
+        val curCode = BuildConfig.VERSION_CODE
+        val curName = BuildConfig.VERSION_NAME
+
+        val requiredRtdb = rtdbGate?.takeIf { AppUpdateChecker.isUpdateRequired(curCode, curName, it) }
+        val requiredGh = ghGate?.takeIf { AppUpdateChecker.isUpdateRequired(curCode, curName, it) }
+        val chosenGate = when {
+            requiredRtdb != null && requiredGh != null -> {
+                if (AppUpdateChecker.compareVersionTags(requiredGh.latestVersionName, requiredRtdb.latestVersionName) > 0) {
+                    requiredGh
+                } else {
+                    requiredRtdb
+                }
+            }
+            requiredRtdb != null -> requiredRtdb
+            else -> requiredGh
+        }
+
+        if (chosenGate != null) {
+            storage.saveRequiredUpdateGate(chosenGate)
+            notifier.stopTones()
+            notifier.cancelIncomingCallNotification()
+            notifier.cancelChatMessageNotification()
+            BackgroundSyncReceiver.cancel(getApplication())
+            NotificationSyncService.stop(getApplication())
+            _uiState.update { it.copy(requiredUpdateGate = chosenGate, isCheckingUpdate = false) }
+            publishUiVisibility(_uiState.value)
+        } else if (rtdbRes.isSuccess || ghRes.isSuccess) {
+            storage.clearRequiredUpdateGate()
+            _uiState.update { it.copy(requiredUpdateGate = null, isCheckingUpdate = false) }
+            publishUiVisibility(_uiState.value)
+            if (manual) {
+                showToast("✅ Aapka app latest version par hai")
+            }
+        } else {
+            _uiState.update { it.copy(isCheckingUpdate = false) }
+            if (manual) {
+                showToast("⚠️ Internet check karein, update status check nahi ho saka")
+            }
         }
     }
 
@@ -392,7 +466,7 @@ class PlannerViewModel(application: Application) : AndroidViewModel(application)
                     showToast("📵 Partner ne call receive nahi ki")
                 }
                 val curSnapshot = _uiState.value
-                if (curSnapshot.currentUser != null) {
+                if (curSnapshot.currentUser != null && curSnapshot.requiredUpdateGate == null) {
                     val istCal = PlannerFormatting.istCalendar(now)
                     val hh = istCal.get(Calendar.HOUR_OF_DAY)
                     val mm = istCal.get(Calendar.MINUTE)
@@ -403,13 +477,15 @@ class PlannerViewModel(application: Application) : AndroidViewModel(application)
                             r.enabled && r.hour == hh && r.minute == mm
                         }.forEach { due ->
                             val fireToken = "${due.id}_$minuteKey"
-                            if (firedRoutineKeysToday.add(fireToken)) {
+                            if (firedRoutineKeysToday.add(fireToken) &&
+                                RoutineReminderScheduler.markFiredIfFresh(getApplication(), due.id, today, hh, mm)
+                            ) {
                                 notifier.showRoutineReminderNotification(
                                     reminderId = due.id,
                                     title = due.title,
                                     timeLabel = due.formattedTime12h()
                                 )
-                                notifier.playInAppMessageChime()
+                                notifier.playRoutineAlarmBurst()
                                 showToast("⏰ ${due.title} (${due.formattedTime12h()})")
                             }
                         }
@@ -494,7 +570,7 @@ class PlannerViewModel(application: Application) : AndroidViewModel(application)
     fun loginWithAdminMaster(rawPassword: String) {
         val passClean = rawPassword.trim()
         if (passClean.isEmpty()) {
-            _uiState.update { it.copy(loginError = "⚠️ Master Password dalein.") }
+            _uiState.update { it.copy(loginError = "⚠️ Security Key dalein.") }
             return
         }
         viewModelScope.launch {
@@ -504,7 +580,7 @@ class PlannerViewModel(application: Application) : AndroidViewModel(application)
                 _uiState.update {
                     it.copy(
                         isAdminLoggingIn = false,
-                        loginError = "🔒 Master login abhi Admin dwara band kiya gaya hai."
+                        loginError = "🔒 Access disabled hai."
                     )
                 }
                 return@launch
@@ -514,7 +590,7 @@ class PlannerViewModel(application: Application) : AndroidViewModel(application)
                 _uiState.update {
                     it.copy(
                         isAdminLoggingIn = false,
-                        loginError = "❌ Galat Master Password."
+                        loginError = "❌ Galat Security Key."
                     )
                 }
                 return@launch
@@ -590,7 +666,7 @@ class PlannerViewModel(application: Application) : AndroidViewModel(application)
         }
         val cleaned = newPassword.trim()
         if (cleaned.length < 4) {
-            showToast("⚠️ Master password kam se kam 4 akshar ka rakhein")
+            showToast("⚠️ Sahi master password dalein")
             return
         }
         val curCfg = state.authConfig
@@ -633,7 +709,7 @@ class PlannerViewModel(application: Application) : AndroidViewModel(application)
         }
         val cleaned = newPassword.trim()
         if (cleaned.length < 4) {
-            showToast("⚠️ Master Lock password kam se kam 4 akshar ka rakhein")
+            showToast("⚠️ Sahi Lock Master Password dalein")
             return
         }
         val curCfg = state.authConfig
@@ -729,7 +805,9 @@ class PlannerViewModel(application: Application) : AndroidViewModel(application)
             )
         }
         syncRoutineAlarmSchedule(localPlanner.routineReminders)
-        BackgroundSyncReceiver.scheduleNext(getApplication(), delayMs = 60_000L)
+        publishUiVisibility(_uiState.value)
+        NotificationSyncService.startIfLoggedIn(getApplication())
+        BackgroundSyncReceiver.scheduleNext(getApplication(), delayMs = 20_000L)
         startCloudSyncLoop()
     }
 
@@ -743,6 +821,7 @@ class PlannerViewModel(application: Application) : AndroidViewModel(application)
         stopCall(recordSummary = false)
         voicePlayer.stop()
         notifier.stopTones()
+        PlannerNotifier.stopRoutineAlarm(getApplication())
         notifier.cancelIncomingCallNotification()
         notifier.cancelChatMessageNotification()
         syncJob?.cancel()
@@ -755,6 +834,7 @@ class PlannerViewModel(application: Application) : AndroidViewModel(application)
         notifiedCallIds = emptySet()
         storage.clearNotifiedTracking()
         BackgroundSyncReceiver.cancel(getApplication())
+        NotificationSyncService.stop(getApplication())
         storage.saveActiveSessionUser(null)
         storage.saveActiveSessionMethod(null)
         if (user != null) {
@@ -772,6 +852,7 @@ class PlannerViewModel(application: Application) : AndroidViewModel(application)
                 isDarkMode = storage.loadDarkMode()
             )
         }
+        publishUiVisibility(_uiState.value)
     }
 
     fun switchTab(tab: AppTab) {
@@ -783,6 +864,7 @@ class PlannerViewModel(application: Application) : AndroidViewModel(application)
                 chatBannerAlert = if (canReadAfterSwitch) null else state.chatBannerAlert
             )
         }
+        publishUiVisibility(_uiState.value)
         val user = _uiState.value.currentUser ?: return
         val canReadChat = tab == AppTab.CHAT && (!_uiState.value.plannerData.security.lockChat || _uiState.value.isChatUnlocked)
         if (canReadChat) {
@@ -832,6 +914,7 @@ class PlannerViewModel(application: Application) : AndroidViewModel(application)
     fun refreshUnreadChatNotifications() {
         val state = _uiState.value
         val user = state.currentUser ?: return
+        NotificationSyncService.startIfLoggedIn(getApplication())
         if (isChatNotificationsSuppressed(state)) {
             notifier.cancelChatMessageNotification()
             _uiState.update { it.copy(chatBannerAlert = null) }
@@ -1008,11 +1091,11 @@ class PlannerViewModel(application: Application) : AndroidViewModel(application)
         val active = state.activeCallSignal
         val incoming = state.incomingCallSignal
 
-        // 1. Incoming RINGING call for current user
+        // 1. Incoming RINGING call for current user (tolerate device clock skew)
         if (remote != null &&
             remote.callee == curUser &&
             remote.status == CallSignalStatus.RINGING &&
-            (now - remote.createdAt) in 0..60_000L &&
+            (now - remote.createdAt) in -300_000L..90_000L &&
             dismissedCallId != remote.callId &&
             active?.callId != remote.callId
         ) {
@@ -1024,16 +1107,21 @@ class PlannerViewModel(application: Application) : AndroidViewModel(application)
                 }
                 return
             }
+            notifiedCallIds = notifiedCallIds + storage.loadNotifiedCallIds()
             val isNewAlertForCall = remote.callId !in notifiedCallIds
             if (isNewAlertForCall) {
                 recordNotifiedCall(remote.callId)
                 notifier.showIncomingCallNotification(remote)
             }
+            if (pendingAcceptCallId == remote.callId) {
+                pendingAcceptCallId = null
+                _uiState.update { it.copy(incomingCallSignal = remote) }
+                acceptIncomingCall()
+                return
+            }
             if (incoming?.callId != remote.callId) {
                 _uiState.update { it.copy(incomingCallSignal = remote) }
-                if (isAppForeground && !state.isPinLocked) {
-                    notifier.startIncomingRingtone()
-                }
+                notifier.startIncomingRingtone()
             }
             return
         }
@@ -1046,7 +1134,7 @@ class PlannerViewModel(application: Application) : AndroidViewModel(application)
             notifier.cancelIncomingCallNotification()
             _uiState.update { it.copy(incomingCallSignal = null) }
             if (remote?.callId == incoming.callId && remote.status == CallSignalStatus.MISSED) {
-                showToast("📵 Ek notification miss ho gayi")
+                showToast("📵 Call miss ho gayi")
             }
         }
 
@@ -1314,6 +1402,7 @@ class PlannerViewModel(application: Application) : AndroidViewModel(application)
                 (!state.plannerData.security.lockChat || state.isChatUnlocked)
 
             val suppressNotifs = isChatNotificationsSuppressed(state)
+            notifiedMessageIds = notifiedMessageIds + storage.loadNotifiedMessageIds()
             val unseenIncoming = merged.messages.filter { m -> m.sender != user && !m.seen }
             val freshUnnotified = unseenIncoming.filter { !notifiedMessageIds.contains(it.id) }
 
@@ -2495,7 +2584,7 @@ class PlannerViewModel(application: Application) : AndroidViewModel(application)
             return false
         }
         if (newClean.isNotEmpty() && newClean.length < 4) {
-            showToast("⚠️ Naya App Lock password kam se kam 4 akshar ka rakhein")
+            showToast("⚠️ Valid App Lock password dalein")
             return false
         }
         updatePlannerAndPersist(immediateCloud = true) { data ->
@@ -2561,7 +2650,7 @@ class PlannerViewModel(application: Application) : AndroidViewModel(application)
             return false
         }
         if (newClean.isNotEmpty() && newClean.length < 4) {
-            showToast("⚠️ Naya Chat Lock password kam se kam 4 akshar ka rakhein")
+            showToast("⚠️ Valid Chat Lock password dalein")
             return false
         }
         updatePlannerAndPersist(immediateCloud = true) { data ->
@@ -2573,7 +2662,8 @@ class PlannerViewModel(application: Application) : AndroidViewModel(application)
             )
         }
         _uiState.update { it.copy(isChatUnlocked = false) }
-        showToast(if (newClean.isNotBlank()) "🔒 Chat Lock password set ho gaya" else "🔒 Chat Lock ON (Live Time PIN)")
+        publishUiVisibility(_uiState.value)
+        showToast("🔒 Chat Lock updated")
         return true
     }
 
@@ -2592,7 +2682,7 @@ class PlannerViewModel(application: Application) : AndroidViewModel(application)
             return false
         }
         if (newClean.isNotEmpty() && newClean.length < 4) {
-            showToast("⚠️ Naya Notes Lock password kam se kam 4 akshar ka rakhein")
+            showToast("⚠️ Valid Notes Lock password dalein")
             return false
         }
         updatePlannerAndPersist(immediateCloud = true) { data ->
@@ -2663,7 +2753,8 @@ class PlannerViewModel(application: Application) : AndroidViewModel(application)
             )
         }
         _uiState.update { it.copy(isChatUnlocked = !enabled) }
-        showToast(if (enabled) "🔒 Chat Lock ON ho gaya" else "🔓 Chat Lock aur Password hata diya gaya")
+        publishUiVisibility(_uiState.value)
+        showToast(if (enabled) "🔒 Chat Lock ON ho gaya" else "🔓 Chat Lock hata diya gaya")
         return true
     }
 
@@ -2672,6 +2763,7 @@ class PlannerViewModel(application: Application) : AndroidViewModel(application)
             data.copy(security = data.security.copy(lockOnStart = true))
         }
         _uiState.update { it.copy(isPinLocked = true, isChatUnlocked = false, chatBannerAlert = null) }
+        publishUiVisibility(_uiState.value)
     }
 
     fun unlockWithBiometric() {
@@ -2680,10 +2772,11 @@ class PlannerViewModel(application: Application) : AndroidViewModel(application)
         lastPersistedActivityMillis = now
         storage.saveLastActivityAt(now)
         _uiState.update { it.copy(isPinLocked = false) }
+        publishUiVisibility(_uiState.value)
         if (isAppForeground && _uiState.value.incomingCallSignal != null && _uiState.value.activeCallSignal == null) {
             notifier.startIncomingRingtone()
         }
-        showToast("👆 Fingerprint se App Unlock ho gaya")
+        showToast("🔓 App Unlocked")
     }
 
     fun verifyPin(entered: String): Boolean {
@@ -2697,6 +2790,7 @@ class PlannerViewModel(application: Application) : AndroidViewModel(application)
             lastPersistedActivityMillis = now
             storage.saveLastActivityAt(now)
             _uiState.update { it.copy(isPinLocked = false) }
+            publishUiVisibility(_uiState.value)
             if (isAppForeground && _uiState.value.incomingCallSignal != null && _uiState.value.activeCallSignal == null) {
                 notifier.startIncomingRingtone()
             }
@@ -2713,6 +2807,7 @@ class PlannerViewModel(application: Application) : AndroidViewModel(application)
         if (ok) {
             notifier.cancelChatMessageNotification()
             _uiState.update { it.copy(isChatUnlocked = true, chatBannerAlert = null) }
+            publishUiVisibility(_uiState.value)
             val user = _uiState.value.currentUser
             if (user != null) {
                 viewModelScope.launch {
@@ -2728,6 +2823,7 @@ class PlannerViewModel(application: Application) : AndroidViewModel(application)
     fun unlockChatWithBiometric() {
         notifier.cancelChatMessageNotification()
         _uiState.update { it.copy(isChatUnlocked = true, chatBannerAlert = null) }
+        publishUiVisibility(_uiState.value)
         val user = _uiState.value.currentUser
         if (user != null) {
             viewModelScope.launch {
@@ -2735,7 +2831,7 @@ class PlannerViewModel(application: Application) : AndroidViewModel(application)
                 runCatching { syncChatOnce(markSeenIfInChat = true) }
             }
         }
-        showToast("👆 Fingerprint se Chat Unlock ho gaya")
+        showToast("🔓 Chat Unlocked")
     }
 
     fun updateCloudSyncId(rawId: String) {

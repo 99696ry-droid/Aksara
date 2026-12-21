@@ -86,5 +86,10 @@ class MainActivity : FragmentActivity() {
         if (intent?.getStringExtra(PlannerNotifier.EXTRA_OPEN_TAB) == PlannerNotifier.TAB_CHAT) {
             openChatTrigger += 1
         }
+        val callAction = intent?.getStringExtra(PlannerNotifier.EXTRA_CALL_ACTION)
+        val callId = intent?.getStringExtra(PlannerNotifier.EXTRA_CALL_ID).orEmpty()
+        if (callAction == PlannerNotifier.CALL_ACTION_ACCEPT && callId.isNotBlank()) {
+            plannerViewModel.requestAcceptCallFromNotification(callId)
+        }
     }
 }

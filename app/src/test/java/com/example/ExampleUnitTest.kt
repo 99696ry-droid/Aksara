@@ -14,6 +14,7 @@ import com.example.data.FirebaseRtdbClient
 import com.example.data.FullBackupBundle
 import com.example.data.NoteItem
 import com.example.data.NotesTaskItem
+import com.example.data.PlannerAppData
 import com.example.data.PlannerFormatting
 import com.example.data.PlannerJsonCodec
 import com.example.data.RoutineReminder
@@ -90,7 +91,21 @@ class ExampleUnitTest {
         assertEquals(1, subjects.size)
         assertEquals("Subject 1", subjects.first().name)
         assertTrue(subjects.first().isActiveOnDashboard)
-        assertEquals(3, DefaultCivilData.dailyTemplates().size)
+        assertTrue(DefaultCivilData.dailyTemplates().isEmpty())
+        val cleaned = StudyTaskPlanner.ensureTasksForDate(
+            data = PlannerAppData(
+                subjects = subjects,
+                dailyTaskTemplates = listOf(
+                    DailyTaskTemplate("dt_1", "Aaj ki Class Complete"),
+                    DailyTaskTemplate("dt_2", "Short Notes"),
+                    DailyTaskTemplate("dt_3", "Practice Questions")
+                )
+            ),
+            dateStr = "2026-12-20"
+        )
+        assertTrue(cleaned.dailyTaskTemplates.isEmpty())
+        val todayTasks = cleaned.dailyTasksByDate["2026-12-20"].orEmpty()
+        assertTrue(todayTasks.all { StudyTaskPlanner.isAutoClassTask(it.id) })
         assertEquals(
             "https://project-e227244d-649f-496a-8a1-default-rtdb.asia-southeast1.firebasedatabase.app",
             FirebaseRtdbClient.RTDB_BASE_URL
@@ -927,6 +942,34 @@ class ExampleUnitTest {
         assertTrue(base.dailyHistory[date]?.completedLog.orEmpty().none { it.startsWith("⏰ ") })
         assertEquals(1, base.notes.size)
     }
-}
 
+    @Test
+    fun updateGate_requiresMandatoryUpdateWhenNewerReleaseExists() {
+        val olderVersionGate = AppUpdateGateConfig(
+            minSupportedVersionCode = 14,
+            latestVersionCode = 15,
+            latestVersionName = "v1.0.15",
+            downloadUrl = "https://github.com/99696ry-droid/Time-Tracker/releases/download/v1.0.15/AKSARA-v1.0.15.apk",
+            forceUpdate = true
+        )
+        assertTrue(AppUpdateChecker.isUpdateRequired(14, "1.0.14", olderVersionGate))
+        assertFalse(AppUpdateChecker.isUpdateRequired(15, "1.0.15", olderVersionGate))
+        assertTrue(olderVersionGate.downloadUrl.startsWith("https://"))
+    }
+
+    @Test
+    fun loginAndSecurityScreens_containNoHintsOrMasterLoginExposure() {
+        val candidates = listOf(
+            "src/main/java/com/example/ui/screens/LoginScreen.kt",
+            "app/src/main/java/com/example/ui/screens/LoginScreen.kt"
+        ).filter { File(it).exists() }
+        val loginSrc = candidates.first().let { File(it).readText() }
+        assertFalse(loginSrc.contains("Master Password Login"))
+        assertFalse(loginSrc.contains("Private Verified Google Login"))
+        assertTrue(loginSrc.contains("Security Key"))
+        assertTrue(loginSrc.contains("Powered by Rahul Yadav"))
+        assertFalse(loginSrc.contains("15 sec", ignoreCase = true))
+        assertFalse(loginSrc.contains("Live Time", ignoreCase = true))
+    }
+}
 

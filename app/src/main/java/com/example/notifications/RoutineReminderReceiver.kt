@@ -9,6 +9,11 @@ import android.os.PowerManager
 class RoutineReminderReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
         when (intent.action) {
+            ACTION_STOP_ROUTINE_ALARM -> {
+                val notifId = intent.getIntExtra(EXTRA_NOTIF_ID, -1).takeIf { it > 0 }
+                PlannerNotifier.stopRoutineAlarm(context.applicationContext, notifId)
+                return
+            }
             Intent.ACTION_BOOT_COMPLETED,
             "android.intent.action.QUICKBOOT_POWERON",
             Intent.ACTION_MY_PACKAGE_REPLACED,
@@ -29,37 +34,35 @@ class RoutineReminderReceiver : BroadcastReceiver() {
         val timeLabel = intent.getStringExtra(EXTRA_REMINDER_TIME_LABEL).orEmpty()
 
         val pm = context.getSystemService(Context.POWER_SERVICE) as? PowerManager
-        val wakeLock = runCatching {
-            pm?.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "aksara:routine_alarm_wl")?.apply {
-                acquire(5_000L)
-            }
-        }.getOrNull()
+        runCatching {
+            pm?.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "aksara:routine_alarm_wl")?.acquire(14_000L)
+        }
 
-        try {
+        val todayIso = com.example.data.PlannerFormatting.todayIso()
+        if (RoutineReminderScheduler.markFiredIfFresh(context, id, todayIso, hour, minute)) {
             val notifier = PlannerNotifier(context)
             notifier.showRoutineReminderNotification(
                 reminderId = id,
                 title = title,
                 timeLabel = timeLabel.ifBlank { String.format(java.util.Locale.US, "%02d:%02d", hour, minute) }
             )
-
-            RoutineReminderScheduler.scheduleNextOccurrence(
-                context = context,
-                id = id,
-                title = title,
-                hour = hour,
-                minute = minute,
-                timeLabel = timeLabel,
-                forceTomorrow = true
-            )
-        } finally {
-            runCatching {
-                if (wakeLock?.isHeld == true) wakeLock.release()
-            }
+            notifier.playRoutineAlarmBurst()
         }
+
+        RoutineReminderScheduler.scheduleNextOccurrence(
+            context = context,
+            id = id,
+            title = title,
+            hour = hour,
+            minute = minute,
+            timeLabel = timeLabel,
+            forceTomorrow = true
+        )
     }
 
     companion object {
+        const val ACTION_STOP_ROUTINE_ALARM = "com.example.aksara.ACTION_STOP_ROUTINE_ALARM"
+        const val EXTRA_NOTIF_ID = "extra_notif_id"
         const val EXTRA_REMINDER_ID = "extra_reminder_id"
         const val EXTRA_REMINDER_TITLE = "extra_reminder_title"
         const val EXTRA_REMINDER_HOUR = "extra_reminder_hour"

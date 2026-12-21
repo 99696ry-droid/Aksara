@@ -197,11 +197,7 @@ fun CompactSecurityCard(
     if (showAppPinDialog) {
         PasswordPinChangeDialog(
             title = "🔒 App Lock & Fingerprint",
-            subtitle = if (appLockActive) {
-                "App Lock ON hai. Yahi se password badal sakte hain, Fingerprint ON/OFF kar sakte hain, ya App Lock hata sakte hain."
-            } else {
-                "App Lock abhi OFF hai. Naya password set karein ya Lock ON karein."
-            },
+            subtitle = "",
             isLockActive = appLockActive,
             showLockNow = true,
             lockNowLabel = "🔒 App Abhi Lock Karein",
@@ -274,11 +270,7 @@ fun ChatPinSetupDialog(
 
     PasswordPinChangeDialog(
         title = "💬 Chat Lock Settings",
-        subtitle = if (security.lockChat) {
-            "Chat Lock ON hai. Yahi se password badal sakte hain ya Chat Lock hata sakte hain."
-        } else {
-            "Chat Lock abhi OFF hai. Lock ON karein ya password set karein."
-        },
+        subtitle = "",
         isLockActive = security.lockChat,
         showLockNow = false,
         enableNowLabel = "🔒 Chat Lock Lagayein (ON)",
@@ -307,11 +299,7 @@ fun NotesPinSetupDialog(
 ) {
     PasswordPinChangeDialog(
         title = "📝 Notes Lock Settings",
-        subtitle = if (security.lockNotes) {
-            "Notes Lock ON hai. Yahi se password badal sakte hain ya Notes Lock hata sakte hain."
-        } else {
-            "Notes Lock abhi OFF hai. Edit/Delete security ke liye Lock ON karein."
-        },
+        subtitle = "",
         isLockActive = security.lockNotes,
         showLockNow = false,
         enableNowLabel = "🔒 Notes Lock Lagayein (ON)",
@@ -387,7 +375,9 @@ private fun PasswordPinChangeDialog(
         },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text(subtitle, fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                if (subtitle.isNotBlank()) {
+                    Text(subtitle, fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
 
                 if (showBiometricOption && onToggleBiometric != null) {
                     Surface(
@@ -402,19 +392,13 @@ private fun PasswordPinChangeDialog(
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.SpaceBetween
                         ) {
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text(
-                                    text = "👆 Fingerprint Unlock",
-                                    fontSize = 12.5.sp,
-                                    fontWeight = FontWeight.Bold,
-                                    color = MaterialTheme.colorScheme.onPrimaryContainer
-                                )
-                                Text(
-                                    text = "App Lock par fingerprint se jaldi unlock karein",
-                                    fontSize = 10.5.sp,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-                            }
+                            Text(
+                                text = "👆 Fingerprint Unlock",
+                                fontSize = 12.5.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = MaterialTheme.colorScheme.onPrimaryContainer,
+                                modifier = Modifier.weight(1f)
+                            )
                             Switch(
                                 checked = biometricEnabled,
                                 onCheckedChange = onToggleBiometric,
@@ -455,10 +439,7 @@ private fun PasswordPinChangeDialog(
                         oldPin = raw
                         errorMsg = null
                     },
-                    label = { Text("Purana Password / PIN") },
-                    placeholder = {
-                        Text(if (canBiometric) "Ya khali chhodkar Fingerprint lagayein" else "Current password dalein")
-                    },
+                    label = { Text("Purana Password") },
                     singleLine = true,
                     visualTransformation = PasswordVisualTransformation(),
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
@@ -473,8 +454,7 @@ private fun PasswordPinChangeDialog(
                         newPin = raw
                         errorMsg = null
                     },
-                    label = { Text("Naya Password / PIN") },
-                    placeholder = { Text("Kam se kam 4 akshar") },
+                    label = { Text("Naya Password") },
                     singleLine = true,
                     visualTransformation = PasswordVisualTransformation(),
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
@@ -498,7 +478,7 @@ private fun PasswordPinChangeDialog(
                                     BiometricHelper.authenticate(
                                         context = context,
                                         title = "Lock Hatayein",
-                                        subtitle = "Lock OFF karne ke liye fingerprint lagayein ya Password dalein",
+                                        subtitle = "",
                                         negativeButtonText = "Cancel",
                                         onSuccess = {
                                             if (onToggleOff("", true)) {
@@ -509,7 +489,7 @@ private fun PasswordPinChangeDialog(
                                     )
                                 }
                                 else -> {
-                                    errorMsg = "Lock hatane ke liye purana password dalein."
+                                    errorMsg = "Purana password dalein."
                                 }
                             }
                         },
@@ -536,7 +516,7 @@ private fun PasswordPinChangeDialog(
             Button(
                 onClick = {
                     when {
-                        !newValid -> errorMsg = "Naya password kam se kam 4 akshar ka dalein."
+                        !newValid -> errorMsg = "Valid naya password dalein."
                         oldValid -> {
                             if (onSave(oldPin, newClean, false)) {
                                 onDismiss()
@@ -548,7 +528,7 @@ private fun PasswordPinChangeDialog(
                             BiometricHelper.authenticate(
                                 context = context,
                                 title = "Password Update Karein",
-                                subtitle = "Naya password save karne ke liye fingerprint verify karein",
+                                subtitle = "",
                                 negativeButtonText = "Cancel",
                                 onSuccess = {
                                     if (onSave("", newClean, true)) {

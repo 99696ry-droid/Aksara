@@ -1,7 +1,10 @@
 package com.example.ui
 
 import android.Manifest
+import android.app.Activity
+import android.content.Intent
 import android.content.pm.PackageManager
+import android.net.Uri
 import android.os.Build
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -38,11 +41,16 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Chat
 import androidx.compose.material.icons.automirrored.filled.MenuBook
 import androidx.compose.material.icons.automirrored.filled.NoteAdd
+import androidx.compose.material.icons.automirrored.filled.VolumeUp
 import androidx.compose.material.icons.filled.AccountCircle
 import androidx.compose.material.icons.filled.CalendarMonth
+import androidx.compose.material.icons.filled.CallEnd
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Dashboard
 import androidx.compose.material.icons.filled.Fingerprint
+import androidx.compose.material.icons.filled.Hearing
+import androidx.compose.material.icons.filled.Mic
+import androidx.compose.material.icons.filled.MicOff
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -84,7 +92,11 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import com.example.BuildConfig
 import com.example.R
 import com.example.data.AppUpdateGateConfig
+import com.example.data.AuthCredentials
 import com.example.data.CallMode
+import com.example.data.CallSignal
+import com.example.data.CallSignalStatus
+import com.example.data.PlannerFormatting
 import com.example.ui.components.BiometricHelper
 import com.example.ui.components.IncomingCallDialog
 import com.example.ui.components.SecurityLockDialog
@@ -95,6 +107,9 @@ import com.example.ui.screens.LoginScreen
 import com.example.ui.screens.NotesScreen
 import com.example.ui.screens.PlannerScreen
 import com.example.ui.screens.StudyDayScreen
+import com.example.ui.theme.StatusDanger
+import com.example.ui.theme.StatusSuccess
+import com.example.ui.theme.WaCallStageDark
 import com.example.ui.theme.WaTealHeader
 
 @OptIn(ExperimentalLayoutApi::class)
@@ -128,17 +143,18 @@ fun PlannerApp(
     }
 
     LaunchedEffect(state.currentUser) {
-        if (state.currentUser != null &&
-            !askedNotifPerm &&
-            Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU
-        ) {
-            askedNotifPerm = true
-            val granted = ContextCompat.checkSelfPermission(
-                context,
-                Manifest.permission.POST_NOTIFICATIONS
-            ) == PackageManager.PERMISSION_GRANTED
-            if (!granted) {
-                notifPermLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+        if (state.currentUser != null) {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && !askedNotifPerm) {
+                askedNotifPerm = true
+                val granted = ContextCompat.checkSelfPermission(
+                    context,
+                    Manifest.permission.POST_NOTIFICATIONS
+                ) == PackageManager.PERMISSION_GRANTED
+                if (!granted) {
+                    notifPermLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                } else {
+                    viewModel.refreshUnreadChatNotifications()
+                }
             } else {
                 viewModel.refreshUnreadChatNotifications()
             }
@@ -186,11 +202,26 @@ fun PlannerApp(
         } else if (state.isPinLocked) {
             // Completely opaque full-screen lock: ZERO app UI rendered in background & ZERO hints
             FullScreenAppLockScreen(
-                hasCustomPin = state.plannerData.security.pin.isNotBlank(),
                 biometricEnabled = state.plannerData.security.biometricAppLock,
                 onVerifyPin = viewModel::verifyPin,
                 onBiometricUnlocked = viewModel::unlockWithBiometric
             )
+            state.activeCallSignal?.let { lockedCall ->
+                LockedActiveCallOverlay(
+                    callSignal = lockedCall,
+                    partnerName = AuthCredentials.partnerOf(state.currentUser.orEmpty()),
+                    callSeconds = state.callSeconds,
+                    isMuted = state.isCallMuted,
+                    isSpeakerOn = isCallSpeakerOn,
+                    onToggleMute = viewModel::toggleCallMute,
+                    onToggleSpeaker = viewModel::toggleCallSpeaker,
+                    onEndCall = { viewModel.stopCall(recordSummary = true) },
+                    modifier = Modifier
+                        .align(Alignment.TopCenter)
+                        .systemBarsPadding()
+                        .padding(horizontal = 12.dp, vertical = 8.dp)
+                )
+            }
         } else {
             Column(
                 modifier = Modifier
@@ -440,6 +471,19 @@ fun PlannerApp(
                 }
             }
 
+            if (state.activeTab == AppTab.CHAT && state.plannerData.security.lockChat && !state.isChatUnlocked) {
+                SecurityLockDialog(
+                    title = "💬 Chat Lock",
+                    subtitle = "",
+                    allowBiometric = true,
+                    onBiometricUnlocked = viewModel::unlockChatWithBiometric,
+                    onVerify = viewModel::verifyChatPin,
+                    onCancel = { viewModel.switchTab(AppTab.LOGIN) }
+                )
+            }
+        }
+
+        if (requiredGate == null && state.currentUser != null) {
             state.incomingCallSignal?.let { incoming ->
                 IncomingCallDialog(
                     signal = incoming,
@@ -461,16 +505,6 @@ fun PlannerApp(
                         }
                     },
                     onDecline = viewModel::declineIncomingCall
-                )
-            }
-            if (state.activeTab == AppTab.CHAT && state.plannerData.security.lockChat && !state.isChatUnlocked) {
-                SecurityLockDialog(
-                    title = "💬 Chat Section Lock",
-                    subtitle = "Fingerprint lagayein ya Chat Lock password dalein.",
-                    allowBiometric = true,
-                    onBiometricUnlocked = viewModel::unlockChatWithBiometric,
-                    onVerify = viewModel::verifyChatPin,
-                    onCancel = { viewModel.switchTab(AppTab.LOGIN) }
                 )
             }
         }
@@ -564,8 +598,86 @@ private fun PlannerBottomNavBar(
 }
 
 @Composable
+private fun LockedActiveCallOverlay(
+    callSignal: CallSignal,
+    partnerName: String,
+    callSeconds: Long,
+    isMuted: Boolean,
+    isSpeakerOn: Boolean,
+    onToggleMute: () -> Unit,
+    onToggleSpeaker: () -> Unit,
+    onEndCall: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val isRinging = callSignal.status == CallSignalStatus.RINGING
+    Surface(
+        color = WaCallStageDark,
+        shape = RoundedCornerShape(18.dp),
+        border = BorderStroke(1.dp, Color.White.copy(alpha = 0.16f)),
+        shadowElevation = 8.dp,
+        modifier = modifier
+            .fillMaxWidth()
+            .widthIn(max = 460.dp)
+            .testTag("locked_active_call_overlay")
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 12.dp, vertical = 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = partnerName,
+                    color = Color.White,
+                    fontWeight = FontWeight.ExtraBold,
+                    fontSize = 14.sp,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                Text(
+                    text = if (isRinging) "● Ringing..." else "● ${PlannerFormatting.formatCallDuration(callSeconds)}",
+                    color = if (isRinging) Color(0xFFFACC15) else StatusSuccess,
+                    fontWeight = FontWeight.Bold,
+                    fontSize = 12.sp
+                )
+            }
+            IconButton(onClick = onToggleMute) {
+                Icon(
+                    imageVector = if (isMuted) Icons.Filled.MicOff else Icons.Filled.Mic,
+                    contentDescription = if (isMuted) "Unmute" else "Mute",
+                    tint = Color.White
+                )
+            }
+            IconButton(onClick = onToggleSpeaker) {
+                Icon(
+                    imageVector = if (isSpeakerOn) Icons.AutoMirrored.Filled.VolumeUp else Icons.Filled.Hearing,
+                    contentDescription = if (isSpeakerOn) "Speaker Off" else "Speaker On",
+                    tint = Color.White
+                )
+            }
+            Button(
+                onClick = onEndCall,
+                colors = androidx.compose.material3.ButtonDefaults.buttonColors(containerColor = StatusDanger),
+                shape = CircleShape,
+                modifier = Modifier
+                    .heightIn(min = 48.dp)
+                    .testTag("locked_call_end_button")
+            ) {
+                Icon(
+                    imageVector = Icons.Filled.CallEnd,
+                    contentDescription = "End Call",
+                    tint = Color.White,
+                    modifier = Modifier.size(18.dp)
+                )
+            }
+        }
+    }
+}
+
+@Composable
 private fun FullScreenAppLockScreen(
-    hasCustomPin: Boolean,
     biometricEnabled: Boolean,
     onVerifyPin: (String) -> Boolean,
     onBiometricUnlocked: () -> Unit
@@ -582,8 +694,8 @@ private fun FullScreenAppLockScreen(
             BiometricHelper.authenticate(
                 context = context,
                 title = "AKSARA Fingerprint Lock",
-                subtitle = "App unlock karne ke liye apna fingerprint lagayein",
-                negativeButtonText = "Password Use Karein",
+                subtitle = "",
+                negativeButtonText = "Password",
                 onSuccess = onBiometricUnlocked,
                 onError = { msg -> biometricMessage = msg }
             )
@@ -635,18 +747,6 @@ private fun FullScreenAppLockScreen(
                     color = MaterialTheme.colorScheme.onPrimaryContainer
                 )
 
-                Text(
-                    text = if (showFingerprint) {
-                        "Fingerprint lagayein ya apna App Lock password dalein."
-                    } else if (hasCustomPin) {
-                        "App kholne ke liye apna set kiya huva App Lock password dalein."
-                    } else {
-                        "App kholne ke liye password dalein."
-                    },
-                    fontSize = 13.sp,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-
                 if (showFingerprint) {
                     OutlinedButton(
                         onClick = {
@@ -654,8 +754,8 @@ private fun FullScreenAppLockScreen(
                             BiometricHelper.authenticate(
                                 context = context,
                                 title = "AKSARA Fingerprint Lock",
-                                subtitle = "App unlock karne ke liye apna fingerprint lagayein",
-                                negativeButtonText = "Password Use Karein",
+                                subtitle = "",
+                                negativeButtonText = "Password",
                                 onSuccess = onBiometricUnlocked,
                                 onError = { msg -> biometricMessage = msg }
                             )
@@ -672,7 +772,7 @@ private fun FullScreenAppLockScreen(
                             modifier = Modifier.size(22.dp)
                         )
                         Text(
-                            text = "  👆 Fingerprint se Kholo",
+                            text = "  Fingerprint Unlock",
                             fontWeight = FontWeight.Bold,
                             fontSize = 14.sp
                         )
@@ -685,8 +785,7 @@ private fun FullScreenAppLockScreen(
                         inputValue = raw
                         showError = false
                     },
-                    label = { Text("App Lock Password") },
-                    placeholder = { Text("Password dalein") },
+                    label = { Text("Password") },
                     singleLine = true,
                     visualTransformation = PasswordVisualTransformation(),
                     keyboardOptions = KeyboardOptions(
@@ -699,7 +798,7 @@ private fun FullScreenAppLockScreen(
 
                 if (showError) {
                     Text(
-                        text = "Galat password! Dobara dalein.",
+                        text = "Galat password!",
                         color = MaterialTheme.colorScheme.error,
                         fontSize = 12.sp,
                         fontWeight = FontWeight.SemiBold
@@ -724,7 +823,7 @@ private fun FullScreenAppLockScreen(
                         .height(48.dp)
                         .testTag("app_lock_unlock_button")
                 ) {
-                    Text("🔓 Password se Unlock Karein", fontWeight = FontWeight.Bold)
+                    Text("🔓 Unlock", fontWeight = FontWeight.Bold)
                 }
             }
         }
@@ -737,8 +836,26 @@ private fun ForceUpdateScreen(
     isChecking: Boolean,
     onCheckAgain: () -> Unit
 ) {
+    val context = LocalContext.current
     BackHandler(enabled = true) {
-        // Non-dismissible mandatory update gate: old versions cannot bypass
+        (context as? Activity)?.let { act ->
+            runCatching { act.finishAndRemoveTask() }.onFailure { act.finishAffinity() }
+        }
+    }
+
+    val effectiveDownloadUrl = remember(gate.downloadUrl) {
+        val raw = gate.downloadUrl.trim()
+        if (raw.startsWith("https://", ignoreCase = true) || raw.startsWith("http://", ignoreCase = true)) {
+            raw
+        } else {
+            "https://github.com/99696ry-droid/Time-Tracker/releases/latest"
+        }
+    }
+
+    val closeOldApp: () -> Unit = {
+        (context as? Activity)?.let { act ->
+            runCatching { act.finishAndRemoveTask() }.onFailure { act.finishAffinity() }
+        }
     }
 
     Box(
@@ -804,7 +921,7 @@ private fun ForceUpdateScreen(
                 }
                 Text(
                     text = gate.message.ifBlank {
-                        "Aapka purana version (v${BuildConfig.VERSION_NAME}) ab band ho gaya hai. Naya version ($latestTag) sirf owner ke direct share karne par hi milega."
+                        "Aapka purana version (v${BuildConfig.VERSION_NAME}) ab band ho gaya hai. Naya update ($latestTag) download karein."
                     },
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
@@ -834,17 +951,44 @@ private fun ForceUpdateScreen(
                     }
                 }
 
-                Surface(
-                    color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.55f),
-                    shape = RoundedCornerShape(12.dp),
-                    modifier = Modifier.fillMaxWidth()
+                Button(
+                    onClick = {
+                        runCatching {
+                            val intent = Intent(Intent.ACTION_VIEW, Uri.parse(effectiveDownloadUrl)).apply {
+                                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                            }
+                            context.startActivity(intent)
+                        }
+                        closeOldApp()
+                    },
+                    colors = androidx.compose.material3.ButtonDefaults.buttonColors(containerColor = WaTealHeader),
+                    shape = RoundedCornerShape(14.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(50.dp)
+                        .testTag("force_update_download_button")
                 ) {
                     Text(
-                        text = "🔒 Security Lock: Naya APK yahan se download nahi hoga. Owner ke share karne par hi naya update install karein.",
-                        fontSize = 12.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        color = MaterialTheme.colorScheme.onPrimaryContainer,
-                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp)
+                        text = "⬇️ Download New Version",
+                        fontSize = 14.sp,
+                        fontWeight = FontWeight.ExtraBold,
+                        color = Color.White
+                    )
+                }
+
+                OutlinedButton(
+                    onClick = closeOldApp,
+                    shape = RoundedCornerShape(14.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(48.dp)
+                        .testTag("force_update_exit_button")
+                ) {
+                    Text(
+                        text = "✕ Old App Band Karein",
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.error
                     )
                 }
 
@@ -854,7 +998,7 @@ private fun ForceUpdateScreen(
                     modifier = Modifier.testTag("force_update_recheck_button")
                 ) {
                     Text(
-                        text = if (isChecking) "⏳ Checking..." else "🔄 Dubara Check Karein",
+                        text = if (isChecking) "⏳ Checking..." else "🔄 Dobara Check Karein",
                         fontSize = 12.sp,
                         fontWeight = FontWeight.SemiBold,
                         color = MaterialTheme.colorScheme.primary

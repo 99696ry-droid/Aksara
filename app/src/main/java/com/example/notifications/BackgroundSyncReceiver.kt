@@ -1,6 +1,5 @@
 package com.example.notifications
 
-import android.app.ActivityManager
 import android.app.AlarmManager
 import android.app.KeyguardManager
 import android.app.PendingIntent
@@ -20,7 +19,8 @@ import kotlinx.coroutines.launch
 
 /**
  * Lightweight background receiver that polls Firebase RTDB when the app is
- * backgrounded or closed so private chat and call notifications still arrive.
+ * backgrounded or closed so private chat and call notifications still arrive,
+ * and handles notification actions such as declining an incoming call.
  */
 class BackgroundSyncReceiver : BroadcastReceiver() {
 
@@ -30,10 +30,42 @@ class BackgroundSyncReceiver : BroadcastReceiver() {
         val activeUser = storage.getActiveSessionUser()
 
         when (intent.action) {
+            ACTION_DECLINE_CALL -> {
+                val targetCallId = intent.getStringExtra(PlannerNotifier.EXTRA_CALL_ID).orEmpty()
+                val notifier = PlannerNotifier(appContext)
+                notifier.stopTones()
+                notifier.cancelIncomingCallNotification()
+                if (activeUser != null) {
+                    val pendingResult = goAsync()
+                    CoroutineScope(Dispatchers.IO).launch {
+                        try {
+                            val rtdb = FirebaseRtdbClient()
+                            val remoteCall = rtdb.fetchCallSignal().getOrNull()
+                            if (remoteCall != null &&
+                                (targetCallId.isBlank() || remoteCall.callId == targetCallId) &&
+                                remoteCall.status == CallSignalStatus.RINGING
+                            ) {
+                                rtdb.saveCallSignal(
+                                    remoteCall.copy(
+                                        status = CallSignalStatus.DECLINED,
+                                        updatedAt = System.currentTimeMillis()
+                                    )
+                                )
+                            }
+                        } catch (_: Throwable) {
+                        } finally {
+                            runCatching { pendingResult.finish() }
+                        }
+                    }
+                }
+                return
+            }
+
             Intent.ACTION_BOOT_COMPLETED,
             "android.intent.action.QUICKBOOT_POWERON",
             Intent.ACTION_MY_PACKAGE_REPLACED -> {
                 if (activeUser != null) {
+                    NotificationSyncService.startIfLoggedIn(appContext)
                     scheduleNext(appContext, delayMs = 15_000L)
                 }
                 return
@@ -42,13 +74,14 @@ class BackgroundSyncReceiver : BroadcastReceiver() {
 
         if (activeUser == null) {
             cancel(appContext)
+            NotificationSyncService.stop(appContext)
             return
         }
 
-        // Reschedule first so polling survives even if the network call times out
+        // Ensure persistent SSE sync service stays running & reschedule fallback alarm
+        NotificationSyncService.startIfLoggedIn(appContext)
         scheduleNext(appContext, delayMs = POLL_INTERVAL_MS)
 
-        // Always poll when screen is off, locked, or app is not actively in foreground
         if (isActivelyVisibleToUser(appContext)) return
 
         val pendingResult = goAsync()
@@ -94,6 +127,7 @@ class BackgroundSyncReceiver : BroadcastReceiver() {
         if (isSuppressed) {
             notifier.cancelChatMessageNotification()
             notifier.cancelIncomingCallNotification()
+            notifier.stopTones()
             return
         }
 
@@ -112,7 +146,7 @@ class BackgroundSyncReceiver : BroadcastReceiver() {
             if (fresh.isNotEmpty()) {
                 val posted = notifier.showChatMessageNotification(
                     sender = "AKSARA",
-                    preview = "Nayi notification aayi hai",
+                    preview = "Naya message aaya hai",
                     unreadCount = unseenIncoming.size,
                     isPrivateLockActive = true
                 )
@@ -128,34 +162,52 @@ class BackgroundSyncReceiver : BroadcastReceiver() {
         if (remoteCall != null &&
             remoteCall.callee == activeUser &&
             remoteCall.status == CallSignalStatus.RINGING &&
-            (now - remoteCall.createdAt) in 0..60_000L
+            (now - remoteCall.createdAt) in -300_000L..90_000L
         ) {
             val notifiedCallIds = storage.loadNotifiedCallIds()
             if (remoteCall.callId !in notifiedCallIds) {
                 notifier.showIncomingCallNotification(remoteCall)
+                notifier.startIncomingRingtone()
                 storage.saveNotifiedCallIds(notifiedCallIds + remoteCall.callId)
             }
+        } else if (remoteCall == null || remoteCall.status != CallSignalStatus.RINGING) {
+            notifier.cancelIncomingCallNotification()
+            notifier.stopTones()
         }
-    }
-
-    private fun isActivelyVisibleToUser(context: Context): Boolean {
-        val pm = context.getSystemService(Context.POWER_SERVICE) as? PowerManager
-        val screenOn = pm?.isInteractive ?: true
-        if (!screenOn) return false
-
-        val km = context.getSystemService(Context.KEYGUARD_SERVICE) as? KeyguardManager
-        val locked = km?.isKeyguardLocked ?: false
-        if (locked) return false
-
-        val info = ActivityManager.RunningAppProcessInfo()
-        ActivityManager.getMyMemoryState(info)
-        return info.importance == ActivityManager.RunningAppProcessInfo.IMPORTANCE_FOREGROUND
     }
 
     companion object {
         const val ACTION_POLL_NOTIFICATIONS = "com.example.aksara.ACTION_POLL_NOTIFICATIONS"
+        const val ACTION_DECLINE_CALL = "com.example.aksara.ACTION_DECLINE_CALL"
         private const val REQUEST_CODE = 87421
         private const val POLL_INTERVAL_MS = 25_000L
+
+        @Volatile
+        private var uiResumedUnlocked: Boolean = false
+
+        @Volatile
+        private var chatActivelyOpen: Boolean = false
+
+        fun updateUiVisibility(resumedUnlocked: Boolean, chatOpen: Boolean) {
+            uiResumedUnlocked = resumedUnlocked
+            chatActivelyOpen = resumedUnlocked && chatOpen
+        }
+
+        internal fun isChatOpenAndVisible(context: Context): Boolean {
+            return isActivelyVisibleToUser(context) && chatActivelyOpen
+        }
+
+        internal fun isActivelyVisibleToUser(context: Context): Boolean {
+            val pm = context.getSystemService(Context.POWER_SERVICE) as? PowerManager
+            val screenOn = pm?.isInteractive ?: true
+            if (!screenOn) return false
+
+            val km = context.getSystemService(Context.KEYGUARD_SERVICE) as? KeyguardManager
+            val locked = km?.isKeyguardLocked ?: false
+            if (locked) return false
+
+            return uiResumedUnlocked
+        }
 
         fun scheduleNext(context: Context, delayMs: Long = POLL_INTERVAL_MS) {
             val appContext = context.applicationContext

@@ -1,8 +1,13 @@
 package com.example.ui.screens
 
 import android.Manifest
+import android.app.AlarmManager
+import android.content.Context
+import android.content.Intent
 import android.content.pm.PackageManager
+import android.net.Uri
 import android.os.Build
+import android.provider.Settings
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
@@ -102,7 +107,34 @@ import com.example.ui.theme.StatusDanger
 import com.example.ui.theme.StatusSuccess
 import com.example.ui.theme.StatusSuccessBorder
 import com.example.ui.theme.StatusWarningBorder
+import java.util.Calendar
 import java.util.Locale
+
+private fun remainingMillisUntilAlarm(hour24: Int, minute: Int, nowMillis: Long): Long {
+    val nowCal = PlannerFormatting.istCalendar(nowMillis)
+    val targetCal = PlannerFormatting.istCalendar(nowMillis).apply {
+        set(Calendar.HOUR_OF_DAY, hour24.coerceIn(0, 23))
+        set(Calendar.MINUTE, minute.coerceIn(0, 59))
+        set(Calendar.SECOND, 0)
+        set(Calendar.MILLISECOND, 0)
+        if (timeInMillis <= nowCal.timeInMillis) {
+            add(Calendar.DAY_OF_MONTH, 1)
+        }
+    }
+    return (targetCal.timeInMillis - nowMillis).coerceAtLeast(0L)
+}
+
+private fun formatCountdownLabel(remainingMillis: Long): String {
+    val totalSec = (remainingMillis / 1000L).coerceAtLeast(0L)
+    val hrs = totalSec / 3600L
+    val mins = (totalSec % 3600L) / 60L
+    val secs = totalSec % 60L
+    return if (hrs > 0L) {
+        String.format(Locale.US, "%02dh %02dm %02ds", hrs, mins, secs)
+    } else {
+        String.format(Locale.US, "%02dm %02ds", mins, secs)
+    }
+}
 
 private data class NotePaletteOption(
     val key: String,
@@ -261,6 +293,12 @@ fun NotesScreen(
                                     )
                                 }
                             }
+                            val nextUpcoming = remember(routines, state.liveClockMillis) {
+                                routines
+                                    .filter { it.enabled }
+                                    .map { r -> r to remainingMillisUntilAlarm(r.hour, r.minute, state.liveClockMillis) }
+                                    .minByOrNull { it.second }
+                            }
                             Column {
                                 Text(
                                     text = "⏰ Daily Routine ($routineDoneCount/$routineTotalCount)",
@@ -268,6 +306,17 @@ fun NotesScreen(
                                     fontSize = 14.sp,
                                     color = MaterialTheme.colorScheme.onPrimaryContainer
                                 )
+                                if (nextUpcoming != null) {
+                                    Text(
+                                        text = "⏳ Next: ${nextUpcoming.first.title} (${formatCountdownLabel(nextUpcoming.second)})",
+                                        fontSize = 10.5.sp,
+                                        fontFamily = FontFamily.Monospace,
+                                        fontWeight = FontWeight.Bold,
+                                        color = MaterialTheme.colorScheme.primary,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
                             }
                         }
 
@@ -306,6 +355,41 @@ fun NotesScreen(
                             ) {
                                 Text("+ Add", fontSize = 11.5.sp, fontWeight = FontWeight.Bold)
                             }
+                        }
+                    }
+
+                    val canExactAlarm = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                        remember(context) {
+                            (context.getSystemService(Context.ALARM_SERVICE) as? AlarmManager)
+                                ?.canScheduleExactAlarms() ?: true
+                        }
+                    } else {
+                        true
+                    }
+                    if (!canExactAlarm && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                        OutlinedButton(
+                            onClick = {
+                                runCatching {
+                                    context.startActivity(
+                                        Intent(
+                                            Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM,
+                                            Uri.parse("package:${context.packageName}")
+                                        )
+                                    )
+                                }
+                            },
+                            shape = RoundedCornerShape(10.dp),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .heightIn(min = 48.dp)
+                                .testTag("routine_exact_alarm_perm_btn")
+                        ) {
+                            Text(
+                                text = "⏰ Exact Alarm Permission Allow Karein",
+                                fontSize = 11.5.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = MaterialTheme.colorScheme.error
+                            )
                         }
                     }
 
@@ -424,12 +508,20 @@ fun NotesScreen(
                                                     }
                                                 }
                                             }
+                                            val countdownText = if (reminder.enabled) {
+                                                val remMs = remainingMillisUntilAlarm(reminder.hour, reminder.minute, state.liveClockMillis)
+                                                "🔔 ${reminder.formattedTime12h()} • ⏳ ${formatCountdownLabel(remMs)}"
+                                            } else {
+                                                "🔔 ${reminder.formattedTime12h()} • Alarm OFF (Tap to edit)"
+                                            }
                                             Text(
-                                                text = "🔔 ${reminder.formattedTime12h()} • ${if (reminder.enabled) "Alarm ON" else "Alarm OFF"} (Tap to edit)",
+                                                text = countdownText,
                                                 fontSize = 10.5.sp,
                                                 fontWeight = FontWeight.SemiBold,
                                                 color = if (reminder.enabled) MaterialTheme.colorScheme.primary
-                                                else MaterialTheme.colorScheme.onSurfaceVariant
+                                                else MaterialTheme.colorScheme.onSurfaceVariant,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis
                                             )
                                         }
 
@@ -732,23 +824,11 @@ fun NotesScreen(
 
                             val stamp = PlannerFormatting.formatNoteTimestamp(note.updatedAt)
                             if (stamp.isNotBlank()) {
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.SpaceBetween,
-                                    verticalAlignment = Alignment.CenterVertically
-                                ) {
-                                    Text(
-                                        text = "🕒 $stamp IST",
-                                        fontSize = 10.sp,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                                    )
-                                    Text(
-                                        text = "Tap card to edit",
-                                        fontSize = 9.5.sp,
-                                        color = MaterialTheme.colorScheme.primary,
-                                        fontWeight = FontWeight.SemiBold
-                                    )
-                                }
+                                Text(
+                                    text = "🕒 $stamp IST",
+                                    fontSize = 10.sp,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
                             }
                         }
                     }
@@ -764,18 +844,11 @@ fun NotesScreen(
             onSave = { title, hour24, minute ->
                 showAddRoutineDialog = false
                 editingRoutineReminder = null
-                val preview = RoutineReminder("tmp", title, hour24, minute, true).formattedTime12h()
-                pendingConfirm = NotesConfirmRequest(
-                    title = if (target == null) "⏰ Routine Reminder Add Karein?" else "✏️ Routine Save Karein?",
-                    message = "\"$title\" ko roz $preview par bajne ke liye save karein?",
-                    confirmLabel = "Haan, Save"
-                ) {
-                    runWithNotifPermission {
-                        if (target == null) {
-                            onAddRoutineReminder(title, hour24, minute)
-                        } else {
-                            onUpdateRoutineReminder(target.id, title, hour24, minute)
-                        }
+                runWithNotifPermission {
+                    if (target == null) {
+                        onAddRoutineReminder(title, hour24, minute)
+                    } else {
+                        onUpdateRoutineReminder(target.id, title, hour24, minute)
                     }
                 }
             },
@@ -798,7 +871,7 @@ fun NotesScreen(
     authTargetNote?.let { (targetNote, action) ->
         SecurityLockDialog(
             title = if (action == PendingNoteAuthAction.EDIT) "🔒 Edit Lock" else "🔒 Delete Lock",
-            subtitle = "Notes ${if (action == PendingNoteAuthAction.EDIT) "edit" else "delete"} karne ke liye fingerprint lagayein ya Notes Lock password dalein.",
+            subtitle = "",
             allowBiometric = true,
             onBiometricUnlocked = {
                 authTargetNote = null
@@ -948,7 +1021,6 @@ private fun RoutineReminderEditorDialog(
                     value = title,
                     onValueChange = { title = it },
                     label = { Text("Kaam / Routine Naam") },
-                    placeholder = { Text("e.g. Subah Uthna, Library Jana") },
                     singleLine = true,
                     modifier = Modifier
                         .fillMaxWidth()
@@ -994,10 +1066,10 @@ private fun RoutineReminderEditorDialog(
                         Text(":", fontSize = 20.sp, fontWeight = FontWeight.ExtraBold)
 
                         Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                            Text("Min", fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            Text("Min (−1/+1)", fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                             Row(verticalAlignment = Alignment.CenterVertically) {
                                 OutlinedButton(
-                                    onClick = { minute = if (minute < 5) 55 else (minute - 5) },
+                                    onClick = { minute = if (minute == 0) 59 else minute - 1 },
                                     contentPadding = PaddingValues(0.dp),
                                     modifier = Modifier.minimumInteractiveComponentSize().size(48.dp)
                                 ) { Text("−", fontWeight = FontWeight.Bold, fontSize = 16.sp) }
@@ -1009,11 +1081,69 @@ private fun RoutineReminderEditorDialog(
                                     modifier = Modifier.padding(horizontal = 6.dp)
                                 )
                                 OutlinedButton(
-                                    onClick = { minute = (minute + 5) % 60 },
+                                    onClick = { minute = (minute + 1) % 60 },
                                     contentPadding = PaddingValues(0.dp),
                                     modifier = Modifier.minimumInteractiveComponentSize().size(48.dp)
                                 ) { Text("+", fontWeight = FontWeight.Bold, fontSize = 16.sp) }
                             }
+                        }
+                    }
+                }
+
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    Surface(
+                        shape = CircleShape,
+                        color = MaterialTheme.colorScheme.primaryContainer,
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.4f)),
+                        modifier = Modifier
+                            .minimumInteractiveComponentSize()
+                            .clickable {
+                                val nextMinCal = PlannerFormatting.istCalendar(System.currentTimeMillis()).apply {
+                                    add(Calendar.MINUTE, 1)
+                                }
+                                val h24 = nextMinCal.get(Calendar.HOUR_OF_DAY)
+                                isPm = h24 >= 12
+                                hour12 = when {
+                                    h24 == 0 -> 12
+                                    h24 > 12 -> h24 - 12
+                                    else -> h24
+                                }
+                                minute = nextMinCal.get(Calendar.MINUTE)
+                                if (title.isBlank()) title = "⏰ Routine Alarm"
+                            }
+                            .testTag("routine_quick_plus_1m")
+                    ) {
+                        Text(
+                            text = "⚡ +1 Min Abhi",
+                            fontSize = 10.sp,
+                            fontWeight = FontWeight.ExtraBold,
+                            color = MaterialTheme.colorScheme.onPrimaryContainer,
+                            modifier = Modifier.padding(horizontal = 9.dp, vertical = 5.dp)
+                        )
+                    }
+                    listOf(0, 15, 30, 45).forEach { quickMin ->
+                        val pickedMin = minute == quickMin
+                        Surface(
+                            shape = CircleShape,
+                            color = if (pickedMin) MaterialTheme.colorScheme.secondaryContainer else MaterialTheme.colorScheme.background,
+                            border = BorderStroke(
+                                1.dp,
+                                if (pickedMin) MaterialTheme.colorScheme.secondary else MaterialTheme.colorScheme.outlineVariant
+                            ),
+                            modifier = Modifier
+                                .minimumInteractiveComponentSize()
+                                .clickable { minute = quickMin }
+                        ) {
+                            Text(
+                                text = String.format(Locale.US, ":%02d", quickMin),
+                                fontSize = 10.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = MaterialTheme.colorScheme.onPrimaryContainer,
+                                modifier = Modifier.padding(horizontal = 9.dp, vertical = 5.dp)
+                            )
                         }
                     }
                 }

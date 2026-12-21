@@ -216,7 +216,7 @@ class PlannerStorage(context: Context) {
 
     fun saveNotifiedMessageIds(ids: Set<String>) {
         val trimmed = if (ids.size > 250) ids.toList().takeLast(250) else ids.toList()
-        sessionPrefs.edit().putString("aksara_notified_msg_ids_v1", trimmed.joinToString(",")).apply()
+        sessionPrefs.edit().putString("aksara_notified_msg_ids_v1", trimmed.joinToString(",")).commit()
     }
 
     fun loadNotifiedCallIds(): Set<String> {
@@ -227,7 +227,7 @@ class PlannerStorage(context: Context) {
 
     fun saveNotifiedCallIds(ids: Set<String>) {
         val trimmed = if (ids.size > 50) ids.toList().takeLast(50) else ids.toList()
-        sessionPrefs.edit().putString("aksara_notified_call_ids_v1", trimmed.joinToString(",")).apply()
+        sessionPrefs.edit().putString("aksara_notified_call_ids_v1", trimmed.joinToString(",")).commit()
     }
 
     fun clearNotifiedTracking() {

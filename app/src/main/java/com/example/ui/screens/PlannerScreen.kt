@@ -57,11 +57,8 @@ import com.example.ui.PlannerUiState
 import com.example.ui.components.ConfirmActionDialog
 import com.example.ui.components.SubjectEditorDialog
 import com.example.ui.components.TestScoreRecordDialog
-import com.example.ui.theme.HighBadgeBg
-import com.example.ui.theme.HighBadgeText
 import com.example.ui.theme.LocalIsDarkTheme
 import com.example.ui.theme.StatusDanger
-import com.example.ui.theme.StatusDangerBorder
 import com.example.ui.theme.StatusSuccess
 import com.example.ui.theme.StatusSuccessBorder
 import com.example.ui.theme.StatusWarning
@@ -197,8 +194,8 @@ fun PlannerScreen(
                         StatTile(
                             label = "Bache Hain",
                             count = pendingCount,
-                            bg = MaterialTheme.colorScheme.errorContainer,
-                            textColor = MaterialTheme.colorScheme.onErrorContainer,
+                            bg = if (isDark) Color(0xFF2D2317) else Color(0xFFFFF3DF),
+                            textColor = if (isDark) Color(0xFFF6CE87) else Color(0xFF8C5300),
                             modifier = Modifier.weight(1f)
                         )
                     }
@@ -494,13 +491,23 @@ private fun MasterSubjectCard(
                             modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.dp)
                         )
                     }
+                    val prioBg = when (sub.priority.uppercase(Locale.US)) {
+                        "HIGH" -> if (isDark) Color(0xFF332418) else Color(0xFFFFEED9)
+                        "MEDIUM" -> if (isDark) Color(0xFF1F2B38) else Color(0xFFE5F0FC)
+                        else -> MaterialTheme.colorScheme.surfaceVariant
+                    }
+                    val prioText = when (sub.priority.uppercase(Locale.US)) {
+                        "HIGH" -> if (isDark) Color(0xFFF7C785) else Color(0xFF935000)
+                        "MEDIUM" -> if (isDark) Color(0xFF93C5FD) else Color(0xFF1D4ED8)
+                        else -> MaterialTheme.colorScheme.onSurfaceVariant
+                    }
                     Surface(
-                        color = if (isDark) Color(0xFF421C26) else HighBadgeBg,
+                        color = prioBg,
                         shape = CircleShape
                     ) {
                         Text(
                             sub.priority,
-                            color = if (isDark) Color(0xFFFDA4AF) else HighBadgeText,
+                            color = prioText,
                             fontSize = 9.sp,
                             fontWeight = FontWeight.ExtraBold,
                             modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.dp)
@@ -567,13 +574,23 @@ private fun MasterSubjectCard(
                     fontWeight = FontWeight.Bold,
                     color = MaterialTheme.colorScheme.onPrimaryContainer
                 )
+                val statusBg = when {
+                    fullDone -> MaterialTheme.colorScheme.secondaryContainer
+                    isDark -> Color(0xFF2D2317)
+                    else -> Color(0xFFFFF3DF)
+                }
+                val statusText = when {
+                    fullDone -> MaterialTheme.colorScheme.onSecondaryContainer
+                    isDark -> Color(0xFFF6CE87)
+                    else -> Color(0xFF8C5300)
+                }
                 Surface(
-                    color = if (fullDone) MaterialTheme.colorScheme.secondaryContainer else MaterialTheme.colorScheme.errorContainer,
+                    color = statusBg,
                     shape = CircleShape
                 ) {
                     Text(
                         if (fullDone) "HO GAYA" else "BACHA",
-                        color = if (fullDone) MaterialTheme.colorScheme.onSecondaryContainer else MaterialTheme.colorScheme.onErrorContainer,
+                        color = statusText,
                         fontSize = 9.sp,
                         fontWeight = FontWeight.ExtraBold,
                         modifier = Modifier.padding(horizontal = 6.dp, vertical = 1.dp)
@@ -723,17 +740,19 @@ private fun MasterSubjectCard(
                             val bg = when {
                                 cDone == 3 -> MaterialTheme.colorScheme.secondaryContainer
                                 cDone > 0 -> MaterialTheme.colorScheme.tertiaryContainer
-                                else -> MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.65f)
+                                isDark -> Color(0xFF23252A)
+                                else -> Color(0xFFF4EFE7)
                             }
                             val border = when {
                                 cDone == 3 -> StatusSuccessBorder
                                 cDone > 0 -> StatusWarningBorder
-                                else -> StatusDangerBorder
+                                isDark -> Color(0xFF3E424B)
+                                else -> Color(0xFFD6CCBE)
                             }
                             val tc = when {
                                 cDone == 3 -> MaterialTheme.colorScheme.onSecondaryContainer
                                 cDone > 0 -> MaterialTheme.colorScheme.onTertiaryContainer
-                                else -> MaterialTheme.colorScheme.onErrorContainer
+                                else -> MaterialTheme.colorScheme.onSurfaceVariant
                             }
                             Surface(
                                 shape = RoundedCornerShape(5.dp),
