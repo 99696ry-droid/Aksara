@@ -1,0 +1,9 @@
+{
+  "name": "AKSARA — Study Planner & Chat",
+  "short_name": "AKSARA",
+  "start_url": "./index.html",
+  "display": "standalone",
+  "background_color": "#FDFAF5",
+  "theme_color": "#8C5A48",
+  "description": "AKSARA Study Planner, Daily Report, Notes, and WhatsApp-style Dual Chat synced across Android and Web."
+}
