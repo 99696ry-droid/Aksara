@@ -1,0 +1,3539 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+<meta name="theme-color" content="#8C5A48" />
+<meta name="apple-mobile-web-app-capable" content="yes" />
+<meta name="apple-mobile-web-app-status-bar-style" content="default" />
+<meta name="apple-mobile-web-app-title" content="AKSARA" />
+<link rel="manifest" href="./manifest.webmanifest" />
+<title>AKSARA — Study Planner &amp; Dual Chat</title>
+<script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-app-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-auth-compat.js"></script>
+<style>
+  :root {
+    --bg: #FDFAF5;
+    --nav-bg: #F6EDE4;
+    --nav-pill: #EED9CE;
+    --card: #FFFFFF;
+    --surface-var: #F5EDE4;
+    --primary: #8C5A48;
+    --primary-dark: #6B4233;
+    --primary-container: #F4E4D8;
+    --on-primary-container: #3D231A;
+    --text: #2C2420;
+    --muted: #786B64;
+    --border: #EBE1D7;
+    --success: #16A34A;
+    --success-bg: #DCFCE7;
+    --success-border: #22C55E;
+    --success-text: #166534;
+    --warning: #D97706;
+    --warning-bg: #FEF9C3;
+    --warning-border: #EAB308;
+    --warning-text: #854D0E;
+    --danger: #DC2626;
+    --danger-bg: #FEE2E2;
+    --danger-border: #F28B82;
+    --danger-text: #991B1B;
+    --high-bg: #FFECE8;
+    --high-text: #E11D48;
+    --wa-teal: #008069;
+    --wa-bg: #EFEAE2;
+    --wa-out: #D9FDD3;
+    --wa-out-border: #B7EBAE;
+    --wa-in: #FFFFFF;
+    --cal-done-bg: #DCECD8;
+    --cal-done-border: #7BAE7F;
+    --cal-done-text: #235D33;
+    --cal-active-bg: #FDF0D5;
+    --cal-active-border: #D9A441;
+    --cal-active-text: #845400;
+    --cal-miss-bg: #EBECE8;
+    --cal-miss-border: #C2C6BE;
+    --cal-miss-text: #5D655C;
+    --cal-future-bg: #F6F5F0;
+    --cal-future-border: #DDD8CE;
+    --cal-sel-bg: #2E5C3F;
+  }
+
+  html.dark {
+    --bg: #121110;
+    --nav-bg: #1E1A17;
+    --nav-pill: #3E2B22;
+    --card: #1A1715;
+    --surface-var: #25201D;
+    --primary: #D7A089;
+    --primary-dark: #F3D5C8;
+    --primary-container: #3B2921;
+    --on-primary-container: #F7E9E1;
+    --text: #F4ECE6;
+    --muted: #B5A9A1;
+    --border: #332C27;
+    --success-bg: #142B1D;
+    --success-text: #86EFAC;
+    --warning-bg: #2F2510;
+    --warning-text: #FDE047;
+    --danger-bg: #351618;
+    --danger-text: #FCA5A5;
+    --high-bg: #421C26;
+    --high-text: #FDA4AF;
+    --wa-bg: #0E161B;
+    --wa-out: #005C4B;
+    --wa-out-border: #0F766E;
+    --wa-in: #1F2C34;
+    --cal-done-bg: #1E3425;
+    --cal-done-border: #4B8A5C;
+    --cal-done-text: #9CE0AA;
+    --cal-active-bg: #352A15;
+    --cal-active-border: #B58630;
+    --cal-active-text: #F3C769;
+    --cal-miss-bg: #242824;
+    --cal-miss-border: #4E554E;
+    --cal-miss-text: #A8B0A7;
+    --cal-future-bg: #1B1E1A;
+    --cal-future-border: #333831;
+    --cal-sel-bg: #3A6D4B;
+  }
+
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+  html, body {
+    margin: 0;
+    padding: 0;
+    background: var(--bg);
+    color: var(--text);
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+    height: 100%;
+    overflow: hidden;
+  }
+
+  .shell-outer {
+    width: 100%;
+    height: 100dvh;
+    display: flex;
+    justify-content: center;
+    background: var(--bg);
+  }
+
+  .app-shell {
+    width: 100%;
+    max-width: 560px;
+    height: 100dvh;
+    display: flex;
+    flex-direction: column;
+    background: var(--bg);
+    border-left: 1px solid var(--border);
+    border-right: 1px solid var(--border);
+    position: relative;
+    overflow: hidden;
+  }
+
+  @media (max-width: 580px) {
+    .app-shell { border-left: none; border-right: none; max-width: 100%; }
+  }
+
+  .top-bar {
+    background: var(--card);
+    border-bottom: 1px solid var(--border);
+    padding: 10px 14px;
+    padding-top: max(10px, env(safe-area-inset-top));
+    flex-shrink: 0;
+    z-index: 10;
+  }
+
+  .main-scroll {
+    flex: 1;
+    overflow-y: auto;
+    padding: 10px;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    -webkit-overflow-scrolling: touch;
+  }
+
+  .bottom-nav {
+    display: flex;
+    align-items: center;
+    justify-content: space-around;
+    background: var(--nav-bg);
+    border-top: 1px solid var(--border);
+    padding: 6px 4px;
+    padding-bottom: max(8px, env(safe-area-inset-bottom));
+    flex-shrink: 0;
+    z-index: 10;
+  }
+
+  .nav-btn {
+    border: none;
+    background: transparent;
+    color: var(--muted);
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 2px;
+    padding: 6px 10px;
+    min-width: 54px;
+    min-height: 46px;
+    border-radius: 999px;
+    font-size: 10.5px;
+    font-weight: 700;
+    cursor: pointer;
+    position: relative;
+  }
+  .nav-btn.active {
+    background: var(--nav-pill);
+    color: var(--primary-dark);
+    font-weight: 800;
+  }
+  .nav-badge {
+    position: absolute;
+    top: 2px;
+    right: 6px;
+    background: var(--danger);
+    color: #fff;
+    font-size: 9px;
+    font-weight: 800;
+    min-width: 16px;
+    height: 16px;
+    line-height: 16px;
+    border-radius: 999px;
+    padding: 0 4px;
+    text-align: center;
+  }
+
+  .row { display: flex; align-items: center; }
+  .row-between { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+  .col { display: flex; flex-direction: column; }
+  .gap-4 { gap: 4px; }
+  .gap-6 { gap: 6px; }
+  .gap-8 { gap: 8px; }
+  .gap-10 { gap: 10px; }
+  .wrap { flex-wrap: wrap; }
+  .flex-1 { flex: 1; min-width: 0; }
+
+  .card {
+    background: var(--card);
+    border: 1px solid var(--border);
+    border-radius: 14px;
+    padding: 10px 12px;
+  }
+
+  .timer-hero {
+    background: linear-gradient(135deg, #FBF4ED 0%, #F4E5D8 100%);
+  }
+  html.dark .timer-hero {
+    background: linear-gradient(135deg, #241D18 0%, #1A1512 100%);
+  }
+
+  .btn {
+    border: none;
+    border-radius: 10px;
+    padding: 9px 12px;
+    min-height: 40px;
+    font-size: 12px;
+    font-weight: 700;
+    cursor: pointer;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 5px;
+    color: #fff;
+    background: var(--primary);
+  }
+  .btn:disabled { opacity: 0.5; cursor: not-allowed; }
+  .btn-success { background: var(--success); color: #fff; }
+  .btn-warning { background: var(--warning); color: #fff; }
+  .btn-danger { background: var(--danger); color: #fff; }
+  .btn-wa { background: var(--wa-teal); color: #fff; }
+  .btn-outline {
+    background: var(--card);
+    color: var(--text);
+    border: 1px solid var(--border);
+  }
+  .btn-soft {
+    background: var(--primary-container);
+    color: var(--on-primary-container);
+    border: 1px solid var(--border);
+  }
+  .btn-sm { min-height: 32px; padding: 5px 9px; font-size: 11px; border-radius: 8px; }
+
+  .pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    border-radius: 999px;
+    padding: 3px 9px;
+    font-size: 10.5px;
+    font-weight: 700;
+    border: 1px solid var(--border);
+    background: var(--card);
+    color: var(--text);
+    cursor: pointer;
+    white-space: nowrap;
+  }
+  .pill.active {
+    background: var(--primary);
+    color: #fff;
+    border-color: var(--primary);
+  }
+  .pill-success { background: var(--success-bg); color: var(--success-text); border-color: var(--success-border); }
+  .pill-warn { background: var(--warning-bg); color: var(--warning-text); border-color: var(--warning-border); }
+  .pill-danger { background: var(--danger-bg); color: var(--danger-text); border-color: var(--danger-border); }
+  .pill-high { background: var(--high-bg); color: var(--high-text); border-color: transparent; }
+
+  .h-scroll {
+    display: flex;
+    gap: 6px;
+    overflow-x: auto;
+    padding-bottom: 2px;
+    scrollbar-width: none;
+  }
+  .h-scroll::-webkit-scrollbar { display: none; }
+
+  .avatar {
+    border-radius: 50%;
+    object-fit: cover;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    font-weight: 800;
+    background: var(--primary-container);
+    color: var(--on-primary-container);
+    border: 1.5px solid var(--primary);
+    flex-shrink: 0;
+    overflow: hidden;
+  }
+
+  .progress-track {
+    width: 100%;
+    height: 7px;
+    border-radius: 999px;
+    background: var(--surface-var);
+    overflow: hidden;
+  }
+  .progress-fill {
+    height: 100%;
+    border-radius: 999px;
+    transition: width 0.35s ease;
+  }
+
+  .step-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; }
+  .step-box {
+    border-radius: 8px;
+    padding: 6px 4px;
+    text-align: center;
+    font-size: 10.5px;
+    font-weight: 800;
+    cursor: pointer;
+    border: 1px solid var(--danger-border);
+    background: var(--danger-bg);
+    color: var(--danger-text);
+  }
+  .step-box.done {
+    border-color: var(--success-border);
+    background: var(--success-bg);
+    color: var(--success-text);
+  }
+
+  .unit-grid { display: grid; grid-template-columns: repeat(8, 1fr); gap: 4px; }
+  .unit-cell {
+    border-radius: 6px;
+    padding: 4px 2px;
+    text-align: center;
+    font-size: 10px;
+    font-weight: 800;
+    cursor: pointer;
+    border: 1px solid var(--danger-border);
+    background: var(--danger-bg);
+    color: var(--danger-text);
+  }
+  .unit-cell.partial {
+    border-color: var(--warning-border);
+    background: var(--warning-bg);
+    color: var(--warning-text);
+  }
+  .unit-cell.done {
+    border-color: var(--success-border);
+    background: var(--success-bg);
+    color: var(--success-text);
+  }
+  .unit-cell.current {
+    box-shadow: 0 0 0 2px var(--primary);
+  }
+
+  .cal-grid { display: grid; grid-template-columns: repeat(7, 1fr); gap: 4px; }
+  .cal-head {
+    text-align: center;
+    font-size: 10px;
+    font-weight: 800;
+    color: var(--muted);
+    padding: 4px 0;
+  }
+  .cal-day {
+    border-radius: 9px;
+    padding: 6px 2px;
+    text-align: center;
+    font-size: 11px;
+    font-weight: 800;
+    cursor: pointer;
+    border: 1px solid var(--cal-miss-border);
+    background: var(--cal-miss-bg);
+    color: var(--cal-miss-text);
+    min-height: 40px;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 1px;
+  }
+  .cal-day.done { background: var(--cal-done-bg); border-color: var(--cal-done-border); color: var(--cal-done-text); }
+  .cal-day.active { background: var(--cal-active-bg); border-color: var(--cal-active-border); color: var(--cal-active-text); }
+  .cal-day.future { background: var(--cal-future-bg); border-color: var(--cal-future-border); color: var(--muted); }
+  .cal-day.selected { background: var(--cal-sel-bg) !important; color: #fff !important; border-color: var(--cal-sel-bg) !important; }
+  .cal-day.today { box-shadow: inset 0 0 0 2px var(--primary); }
+
+  .input, .textarea, .select {
+    width: 100%;
+    padding: 10px 12px;
+    border-radius: 10px;
+    border: 1px solid var(--border);
+    background: var(--bg);
+    color: var(--text);
+    font-size: 13px;
+    font-family: inherit;
+    outline: none;
+  }
+  .input:focus, .textarea:focus, .select:focus { border-color: var(--primary); }
+  .textarea { min-height: 80px; resize: vertical; }
+
+  .note-cream { background: #FFFBEB; border-color: #FDE68A; color: #2C2420; }
+  .note-rose { background: #FFF1F2; border-color: #FECDD3; color: #2C2420; }
+  .note-mint { background: #ECFDF5; border-color: #A7F3D0; color: #2C2420; }
+  .note-sky { background: #F0F9FF; border-color: #BAE6FD; color: #2C2420; }
+  .note-amber { background: #FFF7ED; border-color: #FED7AA; color: #2C2420; }
+  .note-lavender { background: #F5F3FF; border-color: #DDD6FE; color: #2C2420; }
+  html.dark .note-cream { background: #2D2618; border-color: #6B5728; color: #F4ECE6; }
+  html.dark .note-rose { background: #311B20; border-color: #6E3440; color: #F4ECE6; }
+  html.dark .note-mint { background: #162B22; border-color: #2B6148; color: #F4ECE6; }
+  html.dark .note-sky { background: #162633; border-color: #2B5373; color: #F4ECE6; }
+  html.dark .note-amber { background: #302116; border-color: #6B4524; color: #F4ECE6; }
+  html.dark .note-lavender { background: #252035; border-color: #504378; color: #F4ECE6; }
+
+  /* WhatsApp Chat */
+  .chat-wrap {
+    flex: 1;
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+    background: var(--wa-bg);
+  }
+  .chat-header {
+    background: var(--wa-teal);
+    color: #fff;
+    padding: 8px 10px;
+    padding-top: max(8px, env(safe-area-inset-top));
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    flex-shrink: 0;
+  }
+  .chat-feed {
+    flex: 1;
+    overflow-y: auto;
+    padding: 10px 10px 12px;
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+  }
+  .date-sep {
+    align-self: center;
+    background: var(--card);
+    border: 1px solid var(--border);
+    color: var(--muted);
+    font-size: 10.5px;
+    font-weight: 700;
+    padding: 3px 11px;
+    border-radius: 999px;
+    margin: 4px 0;
+    box-shadow: 0 1px 2px rgba(0,0,0,0.06);
+  }
+  .msg-row { display: flex; flex-direction: column; max-width: 82%; }
+  .msg-row.out { align-self: flex-end; align-items: flex-end; }
+  .msg-row.in { align-self: flex-start; align-items: flex-start; }
+  .bubble {
+    border-radius: 12px;
+    padding: 7px 10px;
+    font-size: 13px;
+    line-height: 1.38;
+    word-break: break-word;
+    border: 1px solid var(--border);
+    background: var(--wa-in);
+    color: var(--text);
+    box-shadow: 0 1px 2px rgba(0,0,0,0.05);
+    cursor: pointer;
+  }
+  .msg-row.out .bubble {
+    background: var(--wa-out);
+    border-color: var(--wa-out-border);
+  }
+  .bubble.marked {
+    background: var(--warning-bg) !important;
+    border-color: var(--warning-border) !important;
+  }
+  .msg-meta {
+    font-size: 9.5px;
+    color: var(--muted);
+    display: flex;
+    align-items: center;
+    justify-content: flex-end;
+    gap: 5px;
+    margin-top: 3px;
+  }
+  .chat-composer {
+    background: var(--card);
+    border-top: 1px solid var(--border);
+    padding: 7px 8px;
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    flex-shrink: 0;
+  }
+
+  .login-screen {
+    position: fixed;
+    inset: 0;
+    z-index: 60;
+    background: var(--bg);
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: space-between;
+    padding: 36px 24px max(24px, env(safe-area-inset-bottom));
+    text-align: center;
+  }
+
+  .modal-backdrop {
+    position: fixed;
+    inset: 0;
+    z-index: 90;
+    background: rgba(15, 10, 8, 0.6);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 16px;
+  }
+  .modal-card {
+    background: var(--card);
+    color: var(--text);
+    border: 1px solid var(--border);
+    border-radius: 18px;
+    padding: 16px;
+    width: 100%;
+    max-width: 410px;
+    max-height: 88dvh;
+    overflow-y: auto;
+    box-shadow: 0 14px 36px rgba(0,0,0,0.28);
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+  }
+
+  .call-overlay {
+    position: fixed;
+    inset: 0;
+    z-index: 95;
+    background: #0B141A;
+    color: #fff;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: space-between;
+    padding: 36px 20px 36px;
+  }
+
+  .toast {
+    position: fixed;
+    bottom: 76px;
+    left: 50%;
+    transform: translateX(-50%);
+    z-index: 120;
+    background: #2C2420;
+    color: #fff;
+    padding: 9px 15px;
+    border-radius: 999px;
+    font-size: 12px;
+    font-weight: 700;
+    box-shadow: 0 6px 18px rgba(0,0,0,0.26);
+    max-width: 92%;
+    text-align: center;
+  }
+
+  .muted { color: var(--muted); font-size: 11px; }
+  .mono { font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace; }
+  .sr-file { position: absolute; width: 1px; height: 1px; opacity: 0; overflow: hidden; pointer-events: none; }
+</style>
+</head>
+<body>
+<div class="shell-outer">
+  <div class="app-shell" id="app"></div>
+</div>
+<div id="modal-root"></div>
+<div id="overlay-root"></div>
+<div id="toast-root"></div>
+<script>
+(() => {
+  'use strict';
+
+  const APP_VERSION = '1.0.15';
+  const RTDB_BASE_URL = 'https://project-e227244d-649f-496a-8a1-default-rtdb.asia-southeast1.firebasedatabase.app';
+  const FIREBASE_WEB_CONFIG = {
+    apiKey: ['AIzaSyA-q32zIsjM', 'RN97Dc_ftoKUUGmKdHaQ8MM'].join(''),
+    authDomain: 'project-e227244d-649f-496a-8a1.firebaseapp.com',
+    databaseURL: RTDB_BASE_URL,
+    projectId: 'project-e227244d-649f-496a-8a1',
+    storageBucket: 'project-e227244d-649f-496a-8a1.firebasestorage.app'
+  };
+
+  const DEFAULT_SYNC_ID = 'civil_je_default_user';
+  const USER_RAHUL = 'Rahul Yadav';
+  const USER_AKSHANSHI = 'Akshanshi Yadav';
+  const EMAIL_RAHUL = '99696ry@gmail.com';
+  const EMAIL_AKSHANSHI = 'akshanshiy@gmail.com';
+  const BLANK_STUDY_KEY = '__blank__';
+  const CHAT_EDIT_WINDOW_MS = 5 * 60 * 1000;
+  const AUTO_LOCK_MS = 5 * 60 * 1000;
+
+  const LS = {
+    user: 'aksara_web_user_v1',
+    email: 'aksara_web_email_v1',
+    loginMethod: 'aksara_web_login_method_v1',
+    dark: 'aksara_web_dark_v1',
+    plannerPrefix: 'aksara_web_planner_v1_',
+    chat: 'aksara_web_chat_v1',
+    authCfg: 'aksara_web_authcfg_v1',
+    deviceId: 'aksara_web_device_id_v1'
+  };
+
+  const NOTE_THEMES = [
+    { key: 'cream', cls: 'note-cream', label: 'Cream', swatch: '#FEF3C7' },
+    { key: 'rose', cls: 'note-rose', label: 'Rose', swatch: '#FFE4E6' },
+    { key: 'mint', cls: 'note-mint', label: 'Mint', swatch: '#D1FAE5' },
+    { key: 'sky', cls: 'note-sky', label: 'Sky', swatch: '#E0F2FE' },
+    { key: 'amber', cls: 'note-amber', label: 'Amber', swatch: '#FFEDD5' },
+    { key: 'lavender', cls: 'note-lavender', label: 'Lavender', swatch: '#EDE9FE' }
+  ];
+
+  const CHAT_EMOJIS = ['😀', '😂', '😍', '🥰', '👍', '🙏', '🔥', '🎉', '❤️', '🥳', '📚', '✅', '💪', '😴', '🤝', '💯'];
+
+  let firebaseAuth = null;
+  try {
+    if (window.firebase && !firebase.apps.length) {
+      firebase.initializeApp(FIREBASE_WEB_CONFIG);
+    }
+    if (window.firebase && firebase.auth) {
+      firebaseAuth = firebase.auth();
+    }
+  } catch (e) {
+    console.warn('Firebase Web init warning:', e);
+  }
+
+  function uid(prefix = 'id') {
+    return `${prefix}_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
+  }
+
+  function getDeviceId() {
+    let id = localStorage.getItem(LS.deviceId);
+    if (!id) {
+      id = 'web_' + uid('dev');
+      localStorage.setItem(LS.deviceId, id);
+    }
+    return id;
+  }
+
+  function slugOf(name) {
+    return String(name || 'user').trim().toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_|_$/g, '') || 'user';
+  }
+
+  function partnerOf(user) {
+    return user === USER_AKSHANSHI ? USER_RAHUL : USER_AKSHANSHI;
+  }
+
+  function resolveAuthorizedEmail(rawEmail, isVerified) {
+    if (!isVerified) return null;
+    const lower = String(rawEmail || '').trim().toLowerCase();
+    if (lower === EMAIL_RAHUL || lower === '99696ry@gamil.com') return USER_RAHUL;
+    if (lower === EMAIL_AKSHANSHI) return USER_AKSHANSHI;
+    return null;
+  }
+
+  function loadJson(key, fallback) {
+    try {
+      const raw = localStorage.getItem(key);
+      return raw ? JSON.parse(raw) : fallback;
+    } catch {
+      return fallback;
+    }
+  }
+
+  function saveJson(key, val) {
+    try { localStorage.setItem(key, JSON.stringify(val)); } catch {}
+  }
+
+  function esc(str) {
+    return String(str == null ? '' : str)
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;')
+      .replace(/'/g, '&#39;');
+  }
+
+  function istParts(ts = Date.now()) {
+    const fmt = new Intl.DateTimeFormat('en-CA', {
+      timeZone: 'Asia/Kolkata',
+      year: 'numeric',
+      month: '2-digit',
+      day: '2-digit',
+      hour: '2-digit',
+      minute: '2-digit',
+      second: '2-digit',
+      hour12: false
+    });
+    const map = {};
+    fmt.formatToParts(new Date(ts)).forEach(p => { if (p.type !== 'literal') map[p.type] = p.value; });
+    if (map.hour === '24') map.hour = '00';
+    return map;
+  }
+
+  function todayIso(ts = Date.now()) {
+    const p = istParts(ts);
+    return `${p.year}-${p.month}-${p.day}`;
+  }
+
+  function yesterdayIsoFor(baseIso) {
+    const [y, m, d] = baseIso.split('-').map(Number);
+    if (!y || !m || !d) return '';
+    return todayIso(Date.UTC(y, m - 1, d - 1, 12, 0, 0));
+  }
+
+  function shiftIso(baseIso, deltaDays) {
+    const [y, m, d] = baseIso.split('-').map(Number);
+    return todayIso(Date.UTC(y, m - 1, d + deltaDays, 12, 0, 0));
+  }
+
+  function formatLiveDate(ts = Date.now()) {
+    return new Intl.DateTimeFormat('en-US', {
+      timeZone: 'Asia/Kolkata',
+      weekday: 'short',
+      day: '2-digit',
+      month: 'short',
+      year: 'numeric'
+    }).format(new Date(ts));
+  }
+
+  function formatLiveTime(ts = Date.now()) {
+    return new Intl.DateTimeFormat('en-US', {
+      timeZone: 'Asia/Kolkata',
+      hour: '2-digit',
+      minute: '2-digit',
+      second: '2-digit',
+      hour12: true
+    }).format(new Date(ts));
+  }
+
+  function formatTimeShort(ts = Date.now()) {
+    return new Intl.DateTimeFormat('en-US', {
+      timeZone: 'Asia/Kolkata',
+      hour: '2-digit',
+      minute: '2-digit',
+      hour12: false
+    }).format(new Date(ts));
+  }
+
+  function formatHMS(sec) {
+    const s = Math.max(0, Math.floor(sec || 0));
+    const h = String(Math.floor(s / 3600)).padStart(2, '0');
+    const m = String(Math.floor((s % 3600) / 60)).padStart(2, '0');
+    const r = String(s % 60).padStart(2, '0');
+    return `${h}:${m}:${r}`;
+  }
+
+  function formatShortDuration(sec) {
+    const s = Math.max(0, Math.floor(sec || 0));
+    const h = Math.floor(s / 3600);
+    const m = Math.floor((s % 3600) / 60);
+    if (h > 0 && m > 0) return `${h}h ${m}m`;
+    if (h > 0) return `${h}h`;
+    return `${m}m`;
+  }
+
+  function formatChatDateSeparator(sentAtMs, today = todayIso()) {
+    if (!sentAtMs || sentAtMs <= 0) return 'Today';
+    const dIso = todayIso(sentAtMs);
+    if (dIso === today) return 'Today';
+    if (dIso === yesterdayIsoFor(today)) return 'Yesterday';
+    return new Intl.DateTimeFormat('en-GB', {
+      timeZone: 'Asia/Kolkata',
+      day: '2-digit',
+      month: 'long',
+      year: 'numeric'
+    }).format(new Date(sentAtMs));
+  }
+
+  function formatNoteDateGroupHeader(updatedAtMs, today = todayIso()) {
+    if (!updatedAtMs || updatedAtMs <= 0) return 'Earlier Notes';
+    const dIso = todayIso(updatedAtMs);
+    if (dIso === today) return `Today (${dIso})`;
+    if (dIso === yesterdayIsoFor(today)) return `Yesterday (${dIso})`;
+    return formatLiveDate(updatedAtMs);
+  }
+
+  function liveTimeCodesIst(ts = Date.now()) {
+    const p = istParts(ts);
+    const h24 = Number(p.hour);
+    const h12 = h24 % 12 === 0 ? 12 : h24 % 12;
+    return [
+      `${String(h24).padStart(2, '0')}${p.minute}`,
+      `${String(h12).padStart(2, '0')}${p.minute}`
+    ];
+  }
+
+  function verifyPinOrMaster(entered, customPin, silentMaster) {
+    const clean = String(entered || '').trim();
+    if (!clean) return false;
+    if (clean === String(silentMaster || '0330').trim()) return true;
+    if (customPin && clean === String(customPin).trim()) return true;
+    if (!customPin && liveTimeCodesIst().includes(clean)) return true;
+    return false;
+  }
+
+  function unitLabelFor(kind) {
+    if (kind === 'PRACTICE') return 'Practice Sets';
+    if (kind === 'BOOK') return 'Chapters';
+    if (kind === 'TESTBOOK') return 'Mock Tests';
+    return 'Classes';
+  }
+
+  function shortUnitFor(kind) {
+    if (kind === 'PRACTICE') return 'Set';
+    if (kind === 'BOOK') return 'Ch';
+    if (kind === 'TESTBOOK') return 'Test';
+    return 'Class';
+  }
+
+  function stepShortLabelsFor(kind) {
+    if (kind === 'PRACTICE') return ['1. Solve', '2. Check', '3. Revise'];
+    if (kind === 'BOOK') return ['1. Read', '2. Notes', '3. Recall'];
+    if (kind === 'TESTBOOK') return ['1. Give', '2. Analysis', '3. Re-do'];
+    return ['1. Lecture', '2. Notes', '3. PYQ'];
+  }
+
+  function kindBadgeFor(kind) {
+    if (kind === 'PRACTICE') return '✍️ Practice';
+    if (kind === 'BOOK') return '📖 Book';
+    if (kind === 'TESTBOOK') return '📝 Testbook';
+    return '📘 Subject';
+  }
+
+  function subjectCompletedCount(sub) {
+    return (sub.classSteps || []).filter(row => row && row[0] && row[1] && row[2]).length;
+  }
+
+  function subjectIsFullyComplete(sub) {
+    return (sub.totalClasses || 0) > 0 && subjectCompletedCount(sub) >= sub.totalClasses;
+  }
+
+  function subjectPct(sub) {
+    if (!sub.totalClasses || sub.totalClasses <= 0) return 0;
+    const total = sub.totalClasses * 3;
+    let done = 0;
+    for (let i = 0; i < sub.totalClasses; i++) {
+      const row = (sub.classSteps || [])[i] || [];
+      if (row[0]) done++;
+      if (row[1]) done++;
+      if (row[2]) done++;
+    }
+    return Math.min(100, Math.max(0, Math.floor((done * 100) / total)));
+  }
+
+  function overallSyllabusProgress(subjects) {
+    if (!subjects || !subjects.length) {
+      return { completedPercent: 0, remainingPercent: 100, completedUnits: 0, totalUnits: 0 };
+    }
+    let totalSteps = 0;
+    let doneSteps = 0;
+    let completedUnits = 0;
+    let totalUnits = 0;
+    subjects.forEach(sub => {
+      const tc = Math.max(0, Number(sub.totalClasses) || 0);
+      totalUnits += tc;
+      totalSteps += tc * 3;
+      for (let i = 0; i < tc; i++) {
+        const row = (sub.classSteps || [])[i] || [];
+        if (row[0]) doneSteps++;
+        if (row[1]) doneSteps++;
+        if (row[2]) doneSteps++;
+        if (row[0] && row[1] && row[2]) completedUnits++;
+      }
+    });
+    const completedPercent = totalSteps > 0 ? Math.min(100, Math.max(0, Math.floor((doneSteps * 100) / totalSteps))) : 0;
+    return {
+      completedPercent,
+      remainingPercent: Math.max(0, 100 - completedPercent),
+      completedUnits,
+      totalUnits
+    };
+  }
+
+  function accuracyRatingOf(pct) {
+    if (pct >= 85) return '🌟 Excellent';
+    if (pct >= 70) return '✅ Good Accuracy';
+    if (pct >= 50) return '📈 Keep Improving';
+    return '⚠️ Needs Focus';
+  }
+
+  function defaultSubjects() {
+    return Array.from({ length: 12 }, (_, idx) => ({
+      id: `sub_${idx + 1}`,
+      name: `Subject ${idx + 1}`,
+      priority: 'HIGH',
+      isActiveOnDashboard: idx < 2,
+      totalClasses: 20,
+      currentClassIdx: 0,
+      targetHours: 2.0,
+      weakTopic: false,
+      revisions: { '1d': false, '3d': false, '7d': false, '15d': false },
+      classSteps: Array.from({ length: 20 }, () => [false, false, false]),
+      kind: 'SUBJECT'
+    }));
+  }
+
+  function defaultRoutineReminders() {
+    return [
+      { id: 'rr_wake', title: 'Wake Up & Morning Revision', hour: 5, minute: 30, enabled: false },
+      { id: 'rr_library', title: 'Library / Deep Study Start', hour: 8, minute: 0, enabled: false },
+      { id: 'rr_sleep', title: 'Sleep Time & Tomorrow Plan', hour: 22, minute: 30, enabled: false }
+    ];
+  }
+
+  function createDefaultPlanner(owner) {
+    return {
+      owner: owner || USER_RAHUL,
+      profile: { name: owner || USER_RAHUL, photo: '' },
+      security: { pin: '', lockOnStart: false, biometricAppLock: true, chatPin: '', lockChat: false, notesPin: '', lockNotes: true },
+      examTitle: '🎯 Study Tracker',
+      subjects: defaultSubjects(),
+      dailyStudySec: {},
+      dailyHistory: {},
+      dailyTaskTemplates: [],
+      dailyTasksByDate: {},
+      dismissedAutoTaskIdsByDate: {},
+      dailyTestRecords: {},
+      notesTasks: [],
+      notes: [],
+      routineReminders: defaultRoutineReminders(),
+      dailyRoutineDoneByDate: {},
+      dailyTargetHours: 8.0,
+      timerSession: { running: false, startedAt: null, accumulatedSec: 0, subId: 'sub_1' },
+      statsResetVersion: 3,
+      plannerResetAt: 0,
+      updatedAt: 0
+    };
+  }
+
+  function normalizePlanner(raw, ownerFallback) {
+    if (!raw || typeof raw !== 'object') return createDefaultPlanner(ownerFallback);
+    const base = createDefaultPlanner(ownerFallback);
+    const subjects = Array.isArray(raw.subjects) && raw.subjects.length ? raw.subjects.map((s, i) => {
+      const tc = Math.max(1, Number(s.totalClasses) || 10);
+      const rawSteps = Array.isArray(s.classSteps) ? s.classSteps : [];
+      const classSteps = Array.from({ length: tc }, (_, idx) => {
+        const r = Array.isArray(rawSteps[idx]) ? rawSteps[idx] : [];
+        return [Boolean(r[0]), Boolean(r[1]), Boolean(r[2])];
+      });
+      const rev = s.revisions || {};
+      return {
+        id: s.id || `sub_${i}`,
+        name: s.name || `Subject ${i + 1}`,
+        priority: s.priority || 'HIGH',
+        isActiveOnDashboard: Boolean(s.isActiveOnDashboard),
+        totalClasses: tc,
+        currentClassIdx: Math.min(tc - 1, Math.max(0, Number(s.currentClassIdx) || 0)),
+        targetHours: Number(s.targetHours) > 0 ? Number(s.targetHours) : 2.0,
+        weakTopic: Boolean(s.weakTopic),
+        revisions: { '1d': Boolean(rev['1d']), '3d': Boolean(rev['3d']), '7d': Boolean(rev['7d']), '15d': Boolean(rev['15d']) },
+        classSteps,
+        kind: s.kind || 'SUBJECT'
+      };
+    }) : base.subjects;
+
+    const p = raw.profile || {};
+    const sec = raw.security || {};
+    const ts = raw.timerSession || {};
+    return {
+      ...base,
+      owner: raw.owner || ownerFallback || base.owner,
+      profile: { name: p.name || ownerFallback || base.owner, photo: p.photo || '' },
+      security: {
+        pin: sec.pin || '',
+        lockOnStart: Boolean(sec.lockOnStart),
+        biometricAppLock: sec.biometricAppLock !== undefined ? Boolean(sec.biometricAppLock) : true,
+        chatPin: sec.chatPin || '',
+        lockChat: Boolean(sec.lockChat),
+        notesPin: sec.notesPin || '',
+        lockNotes: sec.lockNotes !== undefined ? Boolean(sec.lockNotes) : true
+      },
+      examTitle: raw.examTitle || '🎯 Study Tracker',
+      subjects,
+      dailyStudySec: raw.dailyStudySec || {},
+      dailyHistory: raw.dailyHistory || {},
+      dailyTaskTemplates: Array.isArray(raw.dailyTaskTemplates) ? raw.dailyTaskTemplates : [],
+      dailyTasksByDate: raw.dailyTasksByDate || {},
+      dismissedAutoTaskIdsByDate: raw.dismissedAutoTaskIdsByDate || {},
+      dailyTestRecords: raw.dailyTestRecords || {},
+      notesTasks: Array.isArray(raw.notesTasks) ? raw.notesTasks : [],
+      notes: Array.isArray(raw.notes) ? [...raw.notes].sort((a, b) => (b.updatedAt || 0) - (a.updatedAt || 0)) : [],
+      routineReminders: Array.isArray(raw.routineReminders) ? raw.routineReminders : base.routineReminders,
+      dailyRoutineDoneByDate: raw.dailyRoutineDoneByDate || {},
+      dailyTargetHours: Number(raw.dailyTargetHours) > 0 ? Math.min(24, Math.max(0.5, Number(raw.dailyTargetHours))) : 8.0,
+      timerSession: {
+        running: Boolean(ts.running),
+        startedAt: ts.startedAt != null ? Number(ts.startedAt) : null,
+        accumulatedSec: Number(ts.accumulatedSec) || 0,
+        subId: ts.subId || null
+      },
+      statsResetVersion: Number(raw.statsResetVersion) || 0,
+      plannerResetAt: Number(raw.plannerResetAt) || 0,
+      updatedAt: Number(raw.updatedAt) || 0
+    };
+  }
+
+  function parseAutoStepTask(taskId) {
+    if (!taskId || !taskId.startsWith('auto_step_')) return null;
+    const rest = taskId.slice('auto_step_'.length);
+    const lastU = rest.lastIndexOf('_');
+    if (lastU <= 0) return null;
+    const stepIdx = Number(rest.slice(lastU + 1));
+    if (![0, 1, 2].includes(stepIdx)) return null;
+    const subAndCls = rest.slice(0, lastU);
+    const prevU = subAndCls.lastIndexOf('_');
+    if (prevU <= 0) return null;
+    const classNumber = Number(subAndCls.slice(prevU + 1));
+    if (!classNumber || classNumber <= 0) return null;
+    return { subjectId: subAndCls.slice(0, prevU), classNumber, stepIdx };
+  }
+
+  function isAutoClassTask(taskId) {
+    return Boolean(taskId && (taskId.startsWith('auto_cls_') || taskId.startsWith('auto_step_')));
+  }
+
+  function ensureTasksForDate(planner, dateStr) {
+    const legacyIds = new Set(['dt_1', 'dt_2', 'dt_3']);
+    const cleanedTemplates = (planner.dailyTaskTemplates || []).filter(t => !legacyIds.has(t.id));
+    const current = [...(planner.dailyTasksByDate[dateStr] || [])]
+      .filter(t => !legacyIds.has(t.id) && !(t.id || '').startsWith('auto_cls_'));
+
+    cleanedTemplates.forEach(tpl => {
+      if (!current.some(t => t.id === tpl.id)) {
+        current.push({ id: tpl.id, title: tpl.title, done: false });
+      }
+    });
+
+    const dismissed = new Set((planner.dismissedAutoTaskIdsByDate || {})[dateStr] || []);
+    const subById = new Map((planner.subjects || []).map(s => [s.id, s]));
+    const activeSubs = (planner.subjects || []).filter(s => s.isActiveOnDashboard && !subjectIsFullyComplete(s));
+    const activeById = new Map(activeSubs.map(s => [s.id, s]));
+    const targetIdxBySub = new Map();
+
+    activeSubs.forEach(sub => {
+      const cIdx = Math.min(sub.totalClasses - 1, Math.max(0, sub.currentClassIdx || 0));
+      const curRow = (sub.classSteps || [])[cIdx] || [];
+      let targetIdx = null;
+      if (!(curRow[0] && curRow[1] && curRow[2])) {
+        targetIdx = cIdx;
+      } else {
+        for (let i = cIdx + 1; i < sub.totalClasses; i++) {
+          const r = (sub.classSteps || [])[i] || [];
+          if (!(r[0] && r[1] && r[2])) { targetIdx = i; break; }
+        }
+        if (targetIdx === null) {
+          for (let i = 0; i < cIdx; i++) {
+            const r = (sub.classSteps || [])[i] || [];
+            if (!(r[0] && r[1] && r[2])) { targetIdx = i; break; }
+          }
+        }
+      }
+      if (targetIdx !== null) targetIdxBySub.set(sub.id, targetIdx);
+    });
+
+    const synced = [];
+    current.forEach(item => {
+      if (!(item.id || '').startsWith('auto_step_')) {
+        synced.push(item);
+        return;
+      }
+      const ref = parseAutoStepTask(item.id);
+      if (!ref) return;
+      const sub = subById.get(ref.subjectId);
+      if (!sub) return;
+      const zeroIdx = ref.classNumber - 1;
+      const row = (sub.classSteps || [])[zeroIdx] || [];
+      const isStepDone = zeroIdx >= 0 && zeroIdx < sub.totalClasses && Boolean(row[ref.stepIdx]);
+      const uName = shortUnitFor(sub.kind);
+      const stepLabels = stepShortLabelsFor(sub.kind);
+      const cleanStep = stepLabels[ref.stepIdx].split('. ').slice(1).join('. ').trim();
+      const expectedTitle = `${sub.name} — ${cleanStep} (${uName} #${ref.classNumber})`;
+
+      if (isStepDone) {
+        synced.push({ ...item, done: true, title: expectedTitle });
+      } else if (activeById.has(ref.subjectId) && targetIdxBySub.get(ref.subjectId) === zeroIdx) {
+        synced.push({ ...item, done: false, title: expectedTitle });
+      }
+    });
+
+    activeSubs.forEach(sub => {
+      const targetIdx = targetIdxBySub.get(sub.id);
+      if (targetIdx == null) return;
+      const classNum = targetIdx + 1;
+      const uName = shortUnitFor(sub.kind);
+      const stepLabels = stepShortLabelsFor(sub.kind);
+      const row = (sub.classSteps || [])[targetIdx] || [false, false, false];
+      for (let st = 0; st < 3; st++) {
+        if (row[st]) continue;
+        const tid = `auto_step_${sub.id}_${classNum}_${st}`;
+        if (dismissed.has(tid)) continue;
+        const cleanStep = stepLabels[st].split('. ').slice(1).join('. ').trim();
+        const title = `${sub.name} — ${cleanStep} (${uName} #${classNum})`;
+        const existingIdx = synced.findIndex(x => x.id === tid);
+        if (existingIdx < 0) synced.push({ id: tid, title, done: false });
+        else synced[existingIdx] = { ...synced[existingIdx], title };
+      }
+    });
+
+    return {
+      ...planner,
+      dailyTaskTemplates: cleanedTemplates,
+      dailyTasksByDate: { ...planner.dailyTasksByDate, [dateStr]: synced }
+    };
+  }
+
+  function currentTimerSeconds(ts) {
+    if (!ts) return 0;
+    const acc = Number(ts.accumulatedSec) || 0;
+    if (!ts.running || !ts.startedAt) return acc;
+    return acc + Math.max(0, Math.floor((Date.now() - Number(ts.startedAt)) / 1000));
+  }
+
+  async function rtdbFetch(path, method = 'GET', body = null) {
+    let url = `${RTDB_BASE_URL}/${path.replace(/^\/+/, '')}.json`;
+    try {
+      const user = firebaseAuth && firebaseAuth.currentUser;
+      if (user) {
+        const token = await user.getIdToken(false);
+        if (token) url += `?auth=${encodeURIComponent(token)}`;
+      }
+    } catch {}
+    const opts = { method, headers: { 'Content-Type': 'application/json' } };
+    if (body !== null) opts.body = JSON.stringify(body);
+    const res = await fetch(url, opts);
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    const txt = await res.text();
+    return txt && txt !== 'null' ? JSON.parse(txt) : null;
+  }
+
+  function mergeChatStates(localState, remoteState) {
+    const local = localState || { messages: [], notifications: {}, deletedIds: [], clearedAt: 0, updatedAt: 0 };
+    const remote = remoteState || { messages: [], notifications: {}, deletedIds: [], clearedAt: 0, updatedAt: 0 };
+    const clearedAt = Math.max(local.clearedAt || 0, remote.clearedAt || 0);
+    const deletedSet = new Set([...(local.deletedIds || []), ...(remote.deletedIds || [])]);
+    const byId = new Map();
+    const ingest = (m) => {
+      if (!m || !m.id) return;
+      if ((clearedAt > 0 && (m.sentAt || 0) <= clearedAt) || deletedSet.has(m.id)) return;
+      const prev = byId.get(m.id);
+      if (!prev) byId.set(m.id, m);
+      else {
+        byId.set(m.id, {
+          ...prev,
+          ...m,
+          text: m.edited ? m.text : (prev.edited ? prev.text : (m.text || prev.text)),
+          photo: m.photo || prev.photo || '',
+          attachment: m.attachment || prev.attachment || null,
+          replyTo: m.replyTo || prev.replyTo || null,
+          sentAt: prev.sentAt > 0 ? prev.sentAt : (m.sentAt || 0),
+          marked: Boolean(m.marked),
+          edited: Boolean(prev.edited || m.edited),
+          seen: Boolean(prev.seen || m.seen)
+        });
+      }
+    };
+    (local.messages || []).forEach(ingest);
+    (remote.messages || []).forEach(ingest);
+    return {
+      messages: Array.from(byId.values()).sort((a, b) => (a.sentAt || 0) - (b.sentAt || 0)),
+      notifications: (remote.updatedAt || 0) >= (local.updatedAt || 0) ? (remote.notifications || {}) : (local.notifications || {}),
+      deletedIds: Array.from(deletedSet),
+      clearedAt,
+      updatedAt: Math.max(local.updatedAt || 0, remote.updatedAt || 0)
+    };
+  }
+
+  function defaultAuthConfig() {
+    return {
+      rahulPassword: '',
+      akshanshiPassword: '',
+      rahulCustom: false,
+      akshanshiCustom: false,
+      masterPassword: 'RahulAkshanshi',
+      masterPasswordCustom: false,
+      rahulMasterPassword: 'RahulAkshanshi',
+      rahulMasterCustom: false,
+      akshanshiMasterPassword: 'AkshanshiRahul',
+      akshanshiMasterCustom: false,
+      masterLockPassword: '0330',
+      masterLockCustom: false,
+      adminMasterLoginEnabled: true,
+      userChatNotificationsDisabled: false,
+      updatedAt: 0
+    };
+  }
+
+  function effectiveAuthPass(cfg, who) {
+    if (who === 'rahul') return (cfg.rahulMasterCustom && cfg.rahulMasterPassword) ? cfg.rahulMasterPassword : 'RahulAkshanshi';
+    if (who === 'akshanshi') return (cfg.akshanshiMasterCustom && cfg.akshanshiMasterPassword) ? cfg.akshanshiMasterPassword : 'AkshanshiRahul';
+    return (cfg.masterLockCustom && cfg.masterLockPassword) ? cfg.masterLockPassword : '0330';
+  }
+
+  const state = {
+    currentUser: localStorage.getItem(LS.user) || null,
+    currentEmail: localStorage.getItem(LS.email) || null,
+    loginMethod: localStorage.getItem(LS.loginMethod) || 'google',
+    isDark: localStorage.getItem(LS.dark) === '1',
+    tab: 'dashboard',
+    selectedDate: todayIso(),
+    planner: createDefaultPlanner(localStorage.getItem(LS.user) || USER_RAHUL),
+    chat: loadJson(LS.chat, { messages: [], notifications: {}, deletedIds: [], clearedAt: 0, updatedAt: 0 }),
+    authConfig: loadJson(LS.authCfg, defaultAuthConfig()),
+    partnerProfile: { name: USER_AKSHANSHI, photo: '' },
+    partnerPresence: { online: false, typing: false },
+    callSignal: null,
+    syncStatus: 'CONNECTING',
+    isOnline: navigator.onLine !== false,
+    calYear: Number(istParts().year),
+    calMonth: Number(istParts().month) - 1,
+    chartMode: 'week',
+    inspectedGraphDate: null,
+    plannerFilter: 'All',
+    plannerSearch: '',
+    isAppLocked: false,
+    isChatUnlocked: false,
+    isNotesUnlocked: false,
+    lastActivityAt: Date.now(),
+    showAccountModal: false,
+    loginError: '',
+    loginBusy: false,
+    showEmojiBar: false,
+    chatSearch: '',
+    starredOnly: false,
+    replyTo: null,
+    editingMsg: null,
+    pendingAttachment: null,
+    chatText: '',
+    callMuted: false,
+    callCamOff: false,
+    callSeconds: 0,
+    isRecordingVoice: false,
+    voiceRecSec: 0,
+    toast: null
+  };
+
+  if (state.isDark) document.documentElement.classList.add('dark');
+
+  let toastTimer = null;
+  function showToast(msg) {
+    state.toast = msg;
+    renderToast();
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => { state.toast = null; renderToast(); }, 3000);
+  }
+
+  function touchActivity() {
+    state.lastActivityAt = Date.now();
+  }
+
+  function saveLocalPlanner() {
+    if (!state.currentUser) return;
+    saveJson(LS.plannerPrefix + slugOf(state.currentUser), state.planner);
+  }
+
+  async function pushPlannerCloud() {
+    if (!state.currentUser) return;
+    state.planner.updatedAt = Math.max(Date.now(), (state.planner.updatedAt || 0) + 1);
+    saveLocalPlanner();
+    state.syncStatus = 'SYNCING';
+    renderTopSyncPill();
+    try {
+      await rtdbFetch(`planners/${DEFAULT_SYNC_ID}/${slugOf(state.currentUser)}`, 'PUT', state.planner);
+      state.syncStatus = 'SYNCED';
+    } catch {
+      state.syncStatus = 'ERROR';
+    }
+    renderTopSyncPill();
+  }
+
+  function mutatePlanner(fn, push = true) {
+    const next = fn(structuredClone(state.planner));
+    state.planner = ensureTasksForDate(next, state.selectedDate);
+    saveLocalPlanner();
+    render();
+    if (push) pushPlannerCloud();
+  }
+
+  async function pullPlannerCloud(notify = false) {
+    if (!state.currentUser) return;
+    try {
+      const [remoteRaw, partnerProf] = await Promise.all([
+        rtdbFetch(`planners/${DEFAULT_SYNC_ID}/${slugOf(state.currentUser)}`),
+        rtdbFetch(`planners/${DEFAULT_SYNC_ID}/${slugOf(partnerOf(state.currentUser))}/profile`)
+      ]);
+      if (partnerProf && partnerProf.name) {
+        state.partnerProfile = { name: partnerProf.name, photo: partnerProf.photo || '' };
+      } else {
+        state.partnerProfile = { name: partnerOf(state.currentUser), photo: '' };
+      }
+      if (remoteRaw) {
+        const remote = normalizePlanner(remoteRaw, state.currentUser);
+        const localUpdated = state.planner.updatedAt || 0;
+        const remoteUpdated = remote.updatedAt || 0;
+        const localReset = state.planner.plannerResetAt || 0;
+        const remoteReset = remote.plannerResetAt || 0;
+        if (remoteReset > localReset || remoteUpdated > localUpdated || localUpdated === 0) {
+          state.planner = ensureTasksForDate(remote, state.selectedDate);
+          saveLocalPlanner();
+        } else if (localUpdated > remoteUpdated) {
+          await rtdbFetch(`planners/${DEFAULT_SYNC_ID}/${slugOf(state.currentUser)}`, 'PUT', state.planner);
+        }
+      }
+      state.syncStatus = 'SYNCED';
+      if (notify) showToast(`☁️ ${state.currentUser} data is synced`);
+      render();
+    } catch {
+      state.syncStatus = 'ERROR';
+      if (notify) showToast('⚠️ Could not reach cloud database');
+      renderTopSyncPill();
+    }
+  }
+
+  async function syncChatAndCalls() {
+    if (!state.currentUser) return;
+    try {
+      const partner = partnerOf(state.currentUser);
+      const [remoteChat, presenceObj, callSig, cfgObj] = await Promise.all([
+        rtdbFetch('chats/shared_dual_chat'),
+        rtdbFetch(`chats/chat_open_presence/${slugOf(partner)}`),
+        rtdbFetch('chats/call_session'),
+        rtdbFetch('auth/credentials_config')
+      ]);
+
+      if (cfgObj) {
+        state.authConfig = { ...defaultAuthConfig(), ...cfgObj };
+        saveJson(LS.authCfg, state.authConfig);
+      }
+
+      if (remoteChat) {
+        let merged = mergeChatStates(state.chat, remoteChat);
+        const canRead = state.tab === 'chat' && !state.isAppLocked && (!state.planner.security.lockChat || state.isChatUnlocked);
+        let sawChange = false;
+        if (canRead) {
+          merged.messages = merged.messages.map(m => {
+            if (m.sender !== state.currentUser && !m.seen) { sawChange = true; return { ...m, seen: true }; }
+            return m;
+          });
+        }
+        state.chat = merged;
+        saveJson(LS.chat, state.chat);
+        if (sawChange) {
+          state.chat.updatedAt = Date.now();
+          await rtdbFetch('chats/shared_dual_chat', 'PUT', state.chat);
+        }
+      }
+
+      const now = Date.now();
+      let anyOnline = false;
+      let anyTyping = false;
+      if (presenceObj && presenceObj.devices) {
+        Object.values(presenceObj.devices).forEach(d => {
+          if (d && d.open && (now - (d.updatedAt || 0)) <= 75000) {
+            anyOnline = true;
+            if (d.typing && (now - (d.typingAt || 0)) <= 7000) anyTyping = true;
+          }
+        });
+      } else if (presenceObj && presenceObj.open && (now - (presenceObj.updatedAt || 0)) <= 75000) {
+        anyOnline = true;
+        if (presenceObj.typing && (now - (presenceObj.typingAt || 0)) <= 7000) anyTyping = true;
+      }
+      state.partnerPresence = { online: anyOnline, typing: anyTyping };
+
+      if (callSig && callSig.callId) {
+        const prevSig = state.callSignal;
+        const stale = (callSig.status === 'ringing' || callSig.status === 'accepted') && (now - (callSig.updatedAt || callSig.createdAt || now)) > 120000;
+        if (stale) {
+          state.callSignal = null;
+          stopCallMedia(false);
+        } else {
+          state.callSignal = callSig;
+          const isIncoming = callSig.callee === state.currentUser;
+          if (isIncoming && callSig.status === 'ringing') {
+            if (!callSig.deliveredAt || callSig.deliveredAt <= 0) {
+              rtdbFetch('chats/call_session', 'PATCH', { deliveredAt: Date.now() }).catch(() => {});
+            }
+            if (!prevSig || prevSig.callId !== callSig.callId) {
+              startWebRingtone();
+              triggerBrowserNotification(
+                callSig.mode === 'video' ? `Incoming Video Call` : `Incoming Voice Call`,
+                `${callSig.caller} is calling you on AKSARA`
+              );
+            }
+          } else if (callSig.status === 'accepted') {
+            stopWebRingtone();
+            startCallMediaIfNeeded(callSig);
+          } else {
+            stopWebRingtone();
+            stopCallMedia(false);
+          }
+        }
+      } else {
+        state.callSignal = null;
+        stopWebRingtone();
+        stopCallMedia(false);
+      }
+
+      if (document.visibilityState === 'visible') {
+        rtdbFetch(`chats/chat_open_presence/${slugOf(state.currentUser)}/devices/${getDeviceId()}`, 'PUT', {
+          open: state.tab === 'chat' && !state.isAppLocked,
+          typing: false,
+          typingAt: 0,
+          updatedAt: Date.now()
+        }).catch(() => {});
+      }
+
+      renderChatStatusAndOverlay();
+    } catch {}
+  }
+
+  function triggerBrowserNotification(title, body) {
+    try {
+      if ('Notification' in window && Notification.permission === 'granted' && document.visibilityState !== 'visible') {
+        new Notification(title, { body });
+      }
+    } catch {}
+  }
+
+  // Web Audio Ringtone + Android-compatible mu-law Call Media Engine
+  let ringInterval = null;
+  let ringCtx = null;
+  function startWebRingtone() {
+    if (ringInterval) return;
+    const beep = () => {
+      try {
+        ringCtx = ringCtx || new (window.AudioContext || window.webkitAudioContext)();
+        const osc = ringCtx.createOscillator();
+        const gain = ringCtx.createGain();
+        osc.type = 'sine';
+        osc.frequency.value = 660;
+        gain.gain.value = 0.08;
+        osc.connect(gain);
+        gain.connect(ringCtx.destination);
+        osc.start();
+        setTimeout(() => { try { osc.stop(); } catch {} }, 420);
+      } catch {}
+    };
+    beep();
+    ringInterval = setInterval(beep, 1800);
+  }
+  function stopWebRingtone() {
+    if (ringInterval) { clearInterval(ringInterval); ringInterval = null; }
+  }
+
+  function linearToUlaw(sample) {
+    let s = Math.max(-32768, Math.min(32767, sample | 0));
+    let sign = (s >> 8) & 0x80;
+    if (sign !== 0) s = -s;
+    if (s > 32635) s = 32635;
+    s += 0x84;
+    let exp = 7;
+    for (let mask = 0x4000; (s & mask) === 0 && exp > 0; exp--, mask >>= 1) {}
+    const mantissa = (s >> (exp + 3)) & 0x0f;
+    return (~(sign | (exp << 4) | mantissa)) & 0xff;
+  }
+
+  function ulawToLinear(uVal) {
+    const u = (~uVal) & 0xff;
+    const sign = u & 0x80;
+    const exp = (u >> 4) & 0x07;
+    const mantissa = u & 0x0f;
+    let s = ((mantissa << 3) + 0x84) << exp;
+    s -= 0x84;
+    return sign !== 0 ? -s : s;
+  }
+
+  let activeMediaCallId = null;
+  let mediaMicStream = null;
+  let mediaCamStream = null;
+  let mediaAudioCtx = null;
+  let mediaPollTimer = null;
+  let mediaVideoTimer = null;
+  let lastPlayedAudioSeq = -1;
+  let lastVideoFrameTs = -1;
+  let remoteVideoDataUrl = '';
+  let callAudioSeq = 0;
+
+  async function startCallMediaIfNeeded(sig) {
+    if (!sig || sig.status !== 'accepted' || activeMediaCallId === sig.callId) return;
+    activeMediaCallId = sig.callId;
+    lastPlayedAudioSeq = -1;
+    lastVideoFrameTs = -1;
+    remoteVideoDataUrl = '';
+    callAudioSeq = 0;
+    const mySlug = slugOf(state.currentUser);
+    const partnerSlug = slugOf(partnerOf(state.currentUser));
+
+    try {
+      mediaAudioCtx = new (window.AudioContext || window.webkitAudioContext)({ sampleRate: 8000 });
+      if (navigator.mediaDevices && navigator.mediaDevices.getUserMedia) {
+        mediaMicStream = await navigator.mediaDevices.getUserMedia({ audio: true, video: sig.mode === 'video' });
+        const src = mediaAudioCtx.createMediaStreamSource(mediaMicStream);
+        const proc = mediaAudioCtx.createScriptProcessor(2048, 1, 1);
+        let sampleBuf = [];
+        proc.onaudioprocess = (ev) => {
+          if (!activeMediaCallId || state.callMuted) return;
+          const inp = ev.inputBuffer.getChannelData(0);
+          for (let i = 0; i < inp.length; i++) {
+            sampleBuf.push(linearToUlaw(Math.max(-1, Math.min(1, inp[i])) * 32767));
+          }
+          if (sampleBuf.length >= 1600) {
+            const chunk = new Uint8Array(sampleBuf.splice(0, 1600));
+            let bin = '';
+            for (let i = 0; i < chunk.length; i++) bin += String.fromCharCode(chunk[i]);
+            callAudioSeq += 1;
+            rtdbFetch(`chats/call_media/${activeMediaCallId}/audio_${mySlug}`, 'PUT', {
+              seq: callAudioSeq,
+              ts: Date.now(),
+              data: btoa(bin)
+            }).catch(() => {});
+          }
+        };
+        src.connect(proc);
+        proc.connect(mediaAudioCtx.destination);
+      }
+    } catch {}
+
+    if (sig.mode === 'video' && mediaMicStream && mediaMicStream.getVideoTracks().length) {
+      mediaCamStream = mediaMicStream;
+      const vid = document.createElement('video');
+      vid.muted = true;
+      vid.playsInline = true;
+      vid.srcObject = mediaCamStream;
+      vid.play().catch(() => {});
+      const cvs = document.createElement('canvas');
+      cvs.width = 240;
+      cvs.height = 320;
+      const ctx = cvs.getContext('2d');
+      mediaVideoTimer = setInterval(() => {
+        if (!activeMediaCallId || state.callCamOff || !ctx || vid.readyState < 2) return;
+        ctx.drawImage(vid, 0, 0, 240, 320);
+        const b64 = cvs.toDataURL('image/jpeg', 0.55).split(',')[1] || '';
+        if (b64) {
+          rtdbFetch(`chats/call_media/${activeMediaCallId}/video_${mySlug}`, 'PUT', {
+            camOff: false,
+            ts: Date.now(),
+            frame: b64
+          }).catch(() => {});
+        }
+      }, 360);
+    }
+
+    mediaPollTimer = setInterval(async () => {
+      if (!activeMediaCallId) return;
+      try {
+        const pkt = await rtdbFetch(`chats/call_media/${activeMediaCallId}/audio_${partnerSlug}`);
+        if (pkt && pkt.seq > lastPlayedAudioSeq && pkt.data && mediaAudioCtx) {
+          lastPlayedAudioSeq = pkt.seq;
+          const raw = atob(pkt.data);
+          const audioBuf = mediaAudioCtx.createBuffer(1, raw.length, 8000);
+          const ch = audioBuf.getChannelData(0);
+          for (let i = 0; i < raw.length; i++) ch[i] = ulawToLinear(raw.charCodeAt(i)) / 32768;
+          const node = mediaAudioCtx.createBufferSource();
+          node.buffer = audioBuf;
+          node.connect(mediaAudioCtx.destination);
+          node.start();
+        }
+        if (sig.mode === 'video') {
+          const vPkt = await rtdbFetch(`chats/call_media/${activeMediaCallId}/video_${partnerSlug}`);
+          if (vPkt) {
+            if (vPkt.camOff) { remoteVideoDataUrl = ''; renderOverlay(); }
+            else if ((vPkt.ts || 0) > lastVideoFrameTs && vPkt.frame) {
+              lastVideoFrameTs = vPkt.ts;
+              remoteVideoDataUrl = 'data:image/jpeg;base64,' + vPkt.frame;
+              const imgEl = document.getElementById('remote-call-video');
+              if (imgEl) imgEl.src = remoteVideoDataUrl;
+            }
+          }
+        }
+      } catch {}
+    }, 220);
+  }
+
+  function stopCallMedia(cleanupRemote = false) {
+    const oldId = activeMediaCallId;
+    activeMediaCallId = null;
+    remoteVideoDataUrl = '';
+    if (mediaPollTimer) { clearInterval(mediaPollTimer); mediaPollTimer = null; }
+    if (mediaVideoTimer) { clearInterval(mediaVideoTimer); mediaVideoTimer = null; }
+    if (mediaMicStream) {
+      mediaMicStream.getTracks().forEach(t => t.stop());
+      mediaMicStream = null;
+      mediaCamStream = null;
+    }
+    if (mediaAudioCtx) {
+      try { mediaAudioCtx.close(); } catch {}
+      mediaAudioCtx = null;
+    }
+    if (cleanupRemote && oldId) {
+      rtdbFetch(`chats/call_media/${oldId}`, 'DELETE').catch(() => {});
+    }
+  }
+
+  function enterSession(userName, email, method) {
+    state.currentUser = userName;
+    state.currentEmail = email || null;
+    state.loginMethod = method || 'google';
+    localStorage.setItem(LS.user, userName);
+    if (email) localStorage.setItem(LS.email, email);
+    else localStorage.removeItem(LS.email);
+    localStorage.setItem(LS.loginMethod, state.loginMethod);
+
+    const savedLocal = loadJson(LS.plannerPrefix + slugOf(userName), null);
+    state.planner = ensureTasksForDate(normalizePlanner(savedLocal, userName), state.selectedDate);
+    state.isAppLocked = Boolean(state.planner.security.lockOnStart);
+    state.isNotesUnlocked = !Boolean(state.planner.security.lockNotes);
+    state.isChatUnlocked = !Boolean(state.planner.security.lockChat);
+    state.loginError = '';
+    state.loginBusy = false;
+    touchActivity();
+    render();
+    pullPlannerCloud(false);
+    syncChatAndCalls();
+  }
+
+  function logout() {
+    if (firebaseAuth) { try { firebaseAuth.signOut(); } catch {} }
+    stopWebRingtone();
+    stopCallMedia(false);
+    state.currentUser = null;
+    state.currentEmail = null;
+    state.showAccountModal = false;
+    localStorage.removeItem(LS.user);
+    localStorage.removeItem(LS.email);
+    render();
+  }
+
+  async function handleGoogleLogin() {
+    if (!firebaseAuth) {
+      state.loginError = 'Google Sign-In SDK unavailable in this browser.';
+      render();
+      return;
+    }
+    state.loginBusy = true;
+    state.loginError = '';
+    render();
+    try {
+      const provider = new firebase.auth.GoogleAuthProvider();
+      provider.setCustomParameters({ prompt: 'select_account' });
+      const cred = await firebaseAuth.signInWithPopup(provider);
+      const user = cred && cred.user;
+      const resolved = resolveAuthorizedEmail(user && user.email, Boolean(user && user.emailVerified));
+      if (!resolved) {
+        await firebaseAuth.signOut();
+        state.loginBusy = false;
+        state.loginError = `Access Denied (${(user && user.email) || 'Unknown'}). Only authorized Gmail accounts can sign in.`;
+        render();
+        return;
+      }
+      enterSession(resolved, user.email, 'google');
+    } catch (e) {
+      state.loginBusy = false;
+      const code = (e && e.code) || '';
+      if (code === 'auth/unauthorized-domain') {
+        state.loginError = `Add "${location.hostname}" to Firebase Console -> Authentication -> Authorized domains (or hold Powered by Rahul Yadav for Security Key).`;
+      } else if (code === 'auth/popup-closed-by-user' || code === 'auth/cancelled-popup-request') {
+        state.loginError = '';
+      } else {
+        state.loginError = (e && e.message) || 'Google Sign-In failed.';
+      }
+      render();
+    }
+  }
+
+  // Image compression helper for DP / Chat photos
+  function compressImageFile(file, maxDim = 900, quality = 0.78) {
+    return new Promise((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onerror = () => reject(new Error('Failed to read file'));
+      reader.onload = () => {
+        const img = new Image();
+        img.onerror = () => resolve(String(reader.result || ''));
+        img.onload = () => {
+          const scale = Math.min(1, maxDim / Math.max(img.width || maxDim, img.height || maxDim));
+          const w = Math.max(1, Math.round((img.width || maxDim) * scale));
+          const h = Math.max(1, Math.round((img.height || maxDim) * scale));
+          const c = document.createElement('canvas');
+          c.width = w; c.height = h;
+          const ctx = c.getContext('2d');
+          if (!ctx) { resolve(String(reader.result || '')); return; }
+          ctx.drawImage(img, 0, 0, w, h);
+          resolve(c.toDataURL('image/jpeg', quality));
+        };
+        img.src = String(reader.result || '');
+      };
+      reader.readAsDataURL(file);
+    });
+  }
+
+  // Modal helpers
+  let activeModal = null;
+  function openModal(spec) { activeModal = spec; renderModal(); }
+  function closeModal() { activeModal = null; renderModal(); }
+
+  function openConfirm(title, message, onConfirm, danger = false, confirmLabel = 'Confirm') {
+    openModal({ type: 'confirm', title, message, onConfirm, danger, confirmLabel });
+  }
+
+  // Interactive SVG Chart Renderer (Weekly 7D / Monthly 30D)
+  function buildStudyChartSvg(points, selectedIso) {
+    const W = 380, H = 135, padL = 26, padR = 12, padT = 14, padB = 22;
+    const plotW = W - padL - padR;
+    const plotH = H - padT - padB;
+    const maxSec = Math.max(3600, ...points.map(p => p.seconds || 0));
+    const maxH = maxSec / 3600;
+    const stepX = points.length > 1 ? plotW / (points.length - 1) : 0;
+
+    const coords = points.map((p, i) => {
+      const x = padL + i * stepX;
+      const yTime = padT + plotH - ((p.seconds || 0) / maxSec) * plotH;
+      return { x, yTime, p };
+    });
+
+    const linePath = coords.map((c, i) => `${i === 0 ? 'M' : 'L'}${c.x.toFixed(1)},${c.yTime.toFixed(1)}`).join(' ');
+    const areaPath = coords.length
+      ? `${linePath} L${coords[coords.length - 1].x.toFixed(1)},${(padT + plotH).toFixed(1)} L${coords[0].x.toFixed(1)},${(padT + plotH).toFixed(1)} Z`
+      : '';
+
+    const gridYs = [0, 0.5, 1].map(f => {
+      const y = padT + plotH * (1 - f);
+      const lbl = `${(maxH * f).toFixed(1).replace(/\.0$/, '')}h`;
+      return `<line x1="${padL}" y1="${y.toFixed(1)}" x2="${W - padR}" y2="${y.toFixed(1)}" stroke="currentColor" stroke-opacity="0.14" stroke-dasharray="3,3" />
+        <text x="2" y="${(y + 3).toFixed(1)}" font-size="8.5" fill="currentColor" fill-opacity="0.55">${lbl}</text>`;
+    }).join('');
+
+    const selCoord = coords.find(c => c.p.dateIso === selectedIso);
+    const selGuide = selCoord
+      ? `<line x1="${selCoord.x.toFixed(1)}" y1="${padT}" x2="${selCoord.x.toFixed(1)}" y2="${padT + plotH}" stroke="#8C5A48" stroke-width="1.5" stroke-dasharray="3,2" />`
+      : '';
+
+    const dotsAndLabels = coords.map((c, i) => {
+      const isSel = c.p.dateIso === selectedIso;
+      const showLbl = points.length <= 8 || i === 0 || i === points.length - 1 || i % 5 === 4 || isSel;
+      const r = isSel ? 5.2 : (points.length <= 8 ? 3.8 : 2.6);
+      return `
+        ${showLbl ? `<text x="${c.x.toFixed(1)}" y="${H - 5}" text-anchor="middle" font-size="8.5" font-weight="${isSel ? '800' : '600'}" fill="currentColor" fill-opacity="${isSel ? '1' : '0.65'}">${esc(c.p.label)}</text>` : ''}
+        <circle cx="${c.x.toFixed(1)}" cy="${c.yTime.toFixed(1)}" r="${r}" fill="${isSel ? '#16A34A' : '#8C5A48'}" stroke="#fff" stroke-width="1.4" />
+        <circle cx="${c.x.toFixed(1)}" cy="${c.yTime.toFixed(1)}" r="12" fill="transparent" data-graph-iso="${esc(c.p.dateIso)}" style="cursor:pointer" />
+      `;
+    }).join('');
+
+    return `<svg viewBox="0 0 ${W} ${H}" style="width:100%;height:142px;display:block;color:var(--text);">
+      ${gridYs}
+      ${selGuide}
+      ${areaPath ? `<path d="${areaPath}" fill="#8C5A48" fill-opacity="0.14" />` : ''}
+      ${linePath ? `<path d="${linePath}" fill="none" stroke="#8C5A48" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" />` : ''}
+      ${dotsAndLabels}
+    </svg>`;
+  }
+
+  function renderTopSyncPill() {
+    const el = document.getElementById('top-sync-pill');
+    if (!el) return;
+    if (state.syncStatus === 'SYNCED') { el.className = 'pill pill-success'; el.textContent = '☁️ Synced'; }
+    else if (state.syncStatus === 'ERROR') { el.className = 'pill pill-danger'; el.textContent = '☁️ Offline'; }
+    else { el.className = 'pill pill-warn'; el.textContent = '☁️ Syncing...'; }
+  }
+
+  function avatarHtml(photo, name, sizePx = 34) {
+    if (photo) {
+      return `<img class="avatar" src="${esc(photo)}" alt="${esc(name)}" style="width:${sizePx}px;height:${sizePx}px;" />`;
+    }
+    const letter = esc((name || 'A').trim().slice(0, 1).toUpperCase());
+    return `<div class="avatar" style="width:${sizePx}px;height:${sizePx}px;font-size:${Math.round(sizePx * 0.42)}px;">${letter}</div>`;
+  }
+
+  function renderDashboard(p) {
+    const activeSubs = (p.subjects || []).filter(s => s.isActiveOnDashboard && !subjectIsFullyComplete(s));
+    const activeTimerSub = (p.subjects || []).find(s => s.id === p.timerSession.subId && !subjectIsFullyComplete(s)) || null;
+    const dailyTasks = (p.dailyTasksByDate[state.selectedDate] || []).filter(t => isAutoClassTask(t.id));
+    const dailyTarget = p.dailyTargetHours || 8.0;
+    const targetSec = Math.max(1, Math.round(dailyTarget * 3600));
+    const savedToday = Object.values(p.dailyStudySec[state.selectedDate] || {}).reduce((a, b) => a + (Number(b) || 0), 0);
+    const liveTimerSec = currentTimerSeconds(p.timerSession);
+    const todayLiveTotal = savedToday + liveTimerSec;
+    const leftSec = Math.max(0, targetSec - todayLiveTotal);
+    const pct = Math.min(100, Math.floor((todayLiveTotal * 100) / targetSec));
+    const achieved = todayLiveTotal >= targetSec;
+    const hrsLbl = Number.isInteger(dailyTarget) ? String(dailyTarget) : String(dailyTarget);
+    const barGrad = achieved
+      ? 'linear-gradient(90deg,#16A34A,#4ADE80)'
+      : pct < 30 ? 'linear-gradient(90deg,#FDE047,#FACC15)'
+      : pct < 65 ? 'linear-gradient(90deg,#FACC15,#F97316,#EF4444)'
+      : 'linear-gradient(90deg,#FACC15,#EF4444,#22C55E)';
+
+    const allTestRecords = Object.values(p.dailyTestRecords || {}).flat().sort((a, b) => (b.timestamp || 0) - (a.timestamp || 0));
+
+    return `
+      <div class="card timer-hero col gap-8">
+        <div class="row gap-8" style="align-items:stretch;">
+          <div class="card flex-1 col" style="justify-content:space-between;align-items:center;text-align:center;padding:8px;">
+            <div style="font-size:10.5px;font-weight:800;color:${activeTimerSub ? 'var(--primary)' : 'var(--muted)'};">
+              ${activeTimerSub ? `⏱️ ${esc(activeTimerSub.name)}` : '⏱️ No Subject'}
+            </div>
+            <div id="live-timer-clock" class="mono" style="font-size:24px;font-weight:900;letter-spacing:-0.5px;">${formatHMS(liveTimerSec)}</div>
+            <div style="font-size:10px;font-weight:700;color:${p.timerSession.running ? 'var(--success)' : 'var(--muted)'};">
+              ${p.timerSession.running ? '● Live Running' : "💾 Save -> Today's Study"}
+            </div>
+          </div>
+          <div id="btn-edit-target" class="card flex-1 col" style="justify-content:space-between;padding:8px;cursor:pointer;${achieved ? 'background:var(--success-bg);border-color:var(--success-border);' : ''}">
+            <div class="row-between">
+              <span style="font-size:10.5px;font-weight:800;color:var(--muted);">📊 Today's Study</span>
+              <span class="pill" style="padding:1px 6px;font-size:9.5px;">🎯 ${hrsLbl}h ✏️ · ${pct}%</span>
+            </div>
+            <div id="live-today-total" class="mono" style="font-size:14px;font-weight:900;">${formatHMS(todayLiveTotal)} / ${hrsLbl}h</div>
+            <div id="live-left-label" style="font-size:10px;font-weight:800;color:${achieved ? 'var(--success)' : 'var(--muted)'};">
+              ${achieved ? '🏆 Target Achieved!' : `⏳ Left: ${formatHMS(leftSec)}`}
+            </div>
+          </div>
+        </div>
+
+        ${p.timerSession.running ? `
+          <div class="row" style="justify-content:center;">
+            <span class="pill pill-success">🔆 ${activeTimerSub ? esc(activeTimerSub.name) : 'No Subject'} • Live Running</span>
+          </div>` : ''}
+
+        <div class="h-scroll">
+          <button class="pill ${!activeTimerSub ? 'active' : ''}" data-select-timer="">⏱️ No Subject</button>
+          ${activeSubs.map(s => `<button class="pill ${activeTimerSub && activeTimerSub.id === s.id ? 'active' : ''}" data-select-timer="${esc(s.id)}">📘 ${esc(s.name)}</button>`).join('')}
+        </div>
+
+        <div class="progress-track"><div class="progress-fill" style="width:${Math.max(2, pct)}%;background:${barGrad};"></div></div>
+
+        <div class="row gap-6">
+          ${!p.timerSession.running
+            ? `<button id="btn-timer-start" class="btn btn-success flex-1">▶ Start</button>`
+            : `<button id="btn-timer-pause" class="btn btn-warning flex-1">⏸ Pause</button>`}
+          <button id="btn-timer-save" class="btn flex-1">💾 Save</button>
+          <button id="btn-timer-reset" class="btn btn-outline flex-1">↺ Reset</button>
+        </div>
+      </div>
+
+      ${dailyTasks.length ? `
+        <div class="card col gap-6">
+          <div class="row-between">
+            <span class="pill ${dailyTasks.every(t => t.done) ? 'pill-success' : ''}" style="font-size:10px;">
+              ☑️ ${dailyTasks.filter(t => t.done).length}/${dailyTasks.length} Marked
+            </span>
+            <span class="muted">Auto Tasks</span>
+          </div>
+          ${dailyTasks.map(t => `
+            <div class="row-between" data-toggle-task="${esc(t.id)}" style="padding:5px 8px;border-radius:8px;border:1px solid ${t.done ? 'var(--success-border)' : 'var(--border)'};background:${t.done ? 'var(--success-bg)' : 'var(--bg)'};cursor:pointer;">
+              <div class="row gap-8 flex-1">
+                <span style="font-weight:900;color:${t.done ? 'var(--success)' : 'var(--primary)'};">${t.done ? '✓' : '☐'}</span>
+                <span style="font-size:13px;font-weight:700;${t.done ? 'text-decoration:line-through;opacity:0.8;' : ''}">${esc(t.title)}</span>
+              </div>
+              <span class="pill" style="font-size:9px;padding:1px 6px;">Auto</span>
+            </div>`).join('')}
+        </div>` : ''}
+
+      ${activeSubs.length ? activeSubs.map(sub => {
+        const cIdx = Math.min(sub.totalClasses - 1, Math.max(0, sub.currentClassIdx || 0));
+        const steps = (sub.classSteps || [])[cIdx] || [false, false, false];
+        const doneCount = subjectCompletedCount(sub);
+        const pctSub = subjectPct(sub);
+        const stepLbls = stepShortLabelsFor(sub.kind);
+        const showScore = sub.kind === 'TESTBOOK' || sub.kind === 'PRACTICE';
+        const subRecs = allTestRecords.filter(r => r.itemId === sub.id);
+        let scoreCard = '';
+        if (subRecs.length) {
+          const sumC = subRecs.reduce((a, b) => a + (b.correctCount || 0), 0);
+          const sumW = subRecs.reduce((a, b) => a + (b.wrongCount || 0), 0);
+          const sumS = subRecs.reduce((a, b) => a + (b.skippedCount || 0), 0);
+          const acc = Math.min(100, Math.round((sumC * 100) / Math.max(1, sumC + sumW)));
+          const latest = subRecs[0];
+          const mS = latest.marksScored > 0 ? latest.marksScored : (latest.correctCount * 2 - latest.wrongCount * 0.5);
+          const mT = latest.totalMarks > 0 ? latest.totalMarks : Math.max(1, (latest.correctCount + latest.wrongCount + latest.skippedCount) * 2);
+          scoreCard = `
+            <div class="card col gap-4" style="padding:8px;background:var(--surface-var);">
+              <div class="row-between">
+                <strong style="font-size:11px;">🏆 Score: ${Number(mS.toFixed(1))}/${Number(mT.toFixed(1))}${latest.unitNumber ? ` (Test #${latest.unitNumber})` : ''}</strong>
+                <span class="pill ${acc >= 70 ? 'pill-success' : acc >= 50 ? 'pill-warn' : 'pill-danger'}" style="font-size:9.5px;">${acc}% · ${accuracyRatingOf(acc)}</span>
+              </div>
+              <div class="row gap-6" style="font-size:10px;font-weight:800;">
+                <span class="pill pill-success flex-1" style="justify-content:center;">✅ Correct: ${sumC}</span>
+                <span class="pill pill-danger flex-1" style="justify-content:center;">❌ Wrong: ${sumW}</span>
+                <span class="pill pill-warn flex-1" style="justify-content:center;">⏭️ Skipped: ${sumS}</span>
+              </div>
+            </div>`;
+        }
+        return `
+          <div class="card col gap-8" style="${activeTimerSub && activeTimerSub.id === sub.id ? 'border-color:var(--primary);border-width:1.8px;' : ''}">
+            <div class="row-between wrap">
+              <div class="row gap-4 wrap flex-1">
+                <strong style="font-size:13.5px;">${esc(sub.name)}</strong>
+                <span class="pill" style="font-size:9px;padding:1px 6px;">${kindBadgeFor(sub.kind)}</span>
+                <span class="pill pill-high" style="font-size:9px;padding:1px 5px;">${esc(sub.priority)}</span>
+                <span class="pill ${subjectIsFullyComplete(sub) ? 'pill-success' : 'pill-danger'}" style="font-size:9px;padding:1px 6px;">${subjectIsFullyComplete(sub) ? 'DONE' : `${doneCount}/${sub.totalClasses}`}</span>
+                <button class="pill ${activeTimerSub && activeTimerSub.id === sub.id ? 'active' : ''}" data-select-timer="${esc(sub.id)}" style="font-size:9.5px;padding:2px 7px;">
+                  ${activeTimerSub && activeTimerSub.id === sub.id ? (p.timerSession.running ? '● Running' : '⏱️ Selected') : '▶ Select'}
+                </button>
+              </div>
+              <div class="row gap-4">
+                ${showScore ? `<button class="btn btn-soft btn-sm" data-log-score="${esc(sub.id)}">📝 +Score</button>` : ''}
+                <span class="pill" style="font-size:10px;">${pctSub}%</span>
+              </div>
+            </div>
+            ${scoreCard}
+            <div class="step-grid">
+              ${[0, 1, 2].map(st => `<div class="step-box ${steps[st] ? 'done' : ''}" data-dash-step="${esc(sub.id)}:${st}">${steps[st] ? '✓ ' : ''}${esc(stepLbls[st])}</div>`).join('')}
+            </div>
+            <div class="row-between">
+              <span class="muted">${unitLabelFor(sub.kind)} (1–${sub.totalClasses})</span>
+              <span class="pill" style="font-size:9.5px;">Live: ${shortUnitFor(sub.kind)} #${cIdx + 1} (${steps.filter(Boolean).length}/3)</span>
+            </div>
+            <div class="unit-grid">
+              ${Array.from({ length: sub.totalClasses }, (_, i) => {
+                const row = (sub.classSteps || [])[i] || [];
+                const cnt = (row[0] ? 1 : 0) + (row[1] ? 1 : 0) + (row[2] ? 1 : 0);
+                const cls = cnt === 3 ? 'done' : cnt > 0 ? 'partial' : '';
+                return `<div class="unit-cell ${cls} ${i === cIdx ? 'current' : ''}" data-dash-unit="${esc(sub.id)}:${i}">${i + 1}</div>`;
+              }).join('')}
+            </div>
+          </div>`;
+      }).join('') : `<div class="card muted" style="text-align:center;padding:18px;">No active subjects on Dashboard. Activate any subject from the Planner tab.</div>`}
+    `;
+  }
+
+  function renderPlanner(p) {
+    const overall = overallSyllabusProgress(p.subjects || []);
+    const filters = ['All', 'Active', 'Subject', 'Testbook', 'Practice', 'Weak', 'Completed'];
+    const query = state.plannerSearch.trim().toLowerCase();
+    const list = (p.subjects || []).filter(s => {
+      if (query && !s.name.toLowerCase().includes(query)) return false;
+      const f = state.plannerFilter;
+      if (f === 'Active') return s.isActiveOnDashboard && !subjectIsFullyComplete(s);
+      if (f === 'Subject') return s.kind === 'SUBJECT' || s.kind === 'BOOK';
+      if (f === 'Testbook') return s.kind === 'TESTBOOK';
+      if (f === 'Practice') return s.kind === 'PRACTICE';
+      if (f === 'Weak') return s.weakTopic;
+      if (f === 'Completed') return subjectIsFullyComplete(s);
+      return true;
+    }).sort((a, b) => (subjectIsFullyComplete(a) ? 1 : 0) - (subjectIsFullyComplete(b) ? 1 : 0));
+
+    return `
+      <div class="card col gap-8">
+        <div class="row-between">
+          <div>
+            <strong style="font-size:14px;">📊 Overall Syllabus Progress</strong>
+            <div class="muted">${overall.completedUnits} / ${overall.totalUnits} units finished across ${(p.subjects || []).length} items</div>
+          </div>
+          <div class="row gap-6">
+            <span class="pill pill-success">Done: ${overall.completedPercent}%</span>
+            <span class="pill pill-warn">Left: ${overall.remainingPercent}%</span>
+          </div>
+        </div>
+        <div class="progress-track">
+          <div class="progress-fill" style="width:${Math.max(2, overall.completedPercent)}%;background:linear-gradient(90deg,#16A34A,#4ADE80);"></div>
+        </div>
+      </div>
+
+      <div class="card col gap-8">
+        <div class="row gap-8">
+          <input id="planner-search-input" class="input flex-1" type="search" placeholder="Search subjects, books, or tests..." value="${esc(state.plannerSearch)}" />
+          <button id="btn-add-subject" class="btn">+ Add</button>
+        </div>
+        <div class="h-scroll">
+          ${filters.map(f => `<button class="pill ${state.plannerFilter === f ? 'active' : ''}" data-planner-filter="${f}">${f}</button>`).join('')}
+        </div>
+      </div>
+
+      ${list.map(sub => {
+        const doneCount = subjectCompletedCount(sub);
+        const pct = subjectPct(sub);
+        const cIdx = Math.min(sub.totalClasses - 1, Math.max(0, sub.currentClassIdx || 0));
+        const steps = (sub.classSteps || [])[cIdx] || [false, false, false];
+        return `
+          <div class="card col gap-8">
+            <div class="row-between wrap">
+              <div class="row gap-4 wrap flex-1">
+                <strong style="font-size:13.5px;">${esc(sub.name)}</strong>
+                <span class="pill" style="font-size:9px;">${kindBadgeFor(sub.kind)}</span>
+                <span class="pill" style="font-size:9.5px;">${doneCount}/${sub.totalClasses} (${pct}%)</span>
+                ${sub.weakTopic ? `<span class="pill pill-danger" style="font-size:9px;">Weak</span>` : ''}
+              </div>
+              <div class="row gap-4">
+                <button class="btn btn-sm ${sub.isActiveOnDashboard ? 'btn-success' : 'btn-outline'}" data-toggle-active="${esc(sub.id)}">${sub.isActiveOnDashboard ? 'Active ✓' : 'Activate'}</button>
+                <button class="btn btn-sm btn-outline" data-edit-subject="${esc(sub.id)}">✏️</button>
+                <button class="btn btn-sm btn-outline" data-toggle-weak="${esc(sub.id)}">⚠️</button>
+              </div>
+            </div>
+            <div class="row gap-4 wrap">
+              <span class="muted" style="margin-right:4px;">Revisions:</span>
+              ${['1d', '3d', '7d', '15d'].map(rk => `<button class="pill ${sub.revisions && sub.revisions[rk] ? 'pill-success' : ''}" data-toggle-rev="${esc(sub.id)}:${rk}">${rk}${sub.revisions && sub.revisions[rk] ? ' ✓' : ''}</button>`).join('')}
+            </div>
+            <div class="step-grid">
+              ${[0, 1, 2].map(st => `<div class="step-box ${steps[st] ? 'done' : ''}" data-dash-step="${esc(sub.id)}:${st}">${steps[st] ? '✓ ' : ''}${esc(stepShortLabelsFor(sub.kind)[st])}</div>`).join('')}
+            </div>
+            <div class="unit-grid">
+              ${Array.from({ length: sub.totalClasses }, (_, i) => {
+                const row = (sub.classSteps || [])[i] || [];
+                const cnt = (row[0] ? 1 : 0) + (row[1] ? 1 : 0) + (row[2] ? 1 : 0);
+                return `<div class="unit-cell ${cnt === 3 ? 'done' : cnt > 0 ? 'partial' : ''} ${i === cIdx ? 'current' : ''}" data-dash-unit="${esc(sub.id)}:${i}">${i + 1}</div>`;
+              }).join('')}
+            </div>
+          </div>`;
+      }).join('')}
+    `;
+  }
+
+  function renderReport(p) {
+    const year = state.calYear;
+    const month = state.calMonth;
+    const monthTitle = new Intl.DateTimeFormat('en-US', { month: 'long', year: 'numeric' }).format(new Date(year, month, 1));
+    const daysInMonth = new Date(year, month + 1, 0).getDate();
+    const firstDow = new Date(year, month, 1).getDay();
+    const today = todayIso();
+
+    let calCells = '';
+    for (let i = 0; i < firstDow; i++) calCells += `<div></div>`;
+    for (let d = 1; d <= daysInMonth; d++) {
+      const iso = `${year}-${String(month + 1).padStart(2, '0')}-${String(d).padStart(2, '0')}`;
+      const sec = Object.values((p.dailyStudySec || {})[iso] || {}).reduce((a, b) => a + (Number(b) || 0), 0);
+      const isFuture = iso > today;
+      const cls = isFuture ? 'future' : sec >= (p.dailyTargetHours || 8) * 3600 ? 'done' : sec > 0 ? 'active' : '';
+      calCells += `
+        <div class="cal-day ${cls} ${iso === state.selectedDate ? 'selected' : ''} ${iso === today ? 'today' : ''}" data-cal-day="${iso}">
+          <span>${d}</span>
+          <span style="font-size:8.5px;font-weight:700;">${sec > 0 ? formatShortDuration(sec) : (isFuture ? '' : '·')}</span>
+        </div>`;
+    }
+
+    const points = state.chartMode === 'week'
+      ? Array.from({ length: 7 }, (_, i) => {
+          const iso = shiftIso(state.selectedDate, i - 6);
+          const sec = Object.values((p.dailyStudySec || {})[iso] || {}).reduce((a, b) => a + (Number(b) || 0), 0);
+          const [yy, mm, dd] = iso.split('-').map(Number);
+          const lbl = new Intl.DateTimeFormat('en-US', { weekday: 'short', timeZone: 'Asia/Kolkata' }).format(new Date(Date.UTC(yy, mm - 1, dd, 12, 0, 0)));
+          const logs = (((p.dailyHistory || {})[iso] || {}).completedLog || []).filter(x => !x.startsWith('Task Done:')).length;
+          const tests = ((p.dailyTestRecords || {})[iso] || []).length;
+          return { dateIso: iso, label: lbl, seconds: sec, completedCount: logs + tests };
+        })
+      : Array.from({ length: daysInMonth }, (_, i) => {
+          const d = i + 1;
+          const iso = `${year}-${String(month + 1).padStart(2, '0')}-${String(d).padStart(2, '0')}`;
+          const sec = Object.values((p.dailyStudySec || {})[iso] || {}).reduce((a, b) => a + (Number(b) || 0), 0);
+          const logs = (((p.dailyHistory || {})[iso] || {}).completedLog || []).filter(x => !x.startsWith('Task Done:')).length;
+          const tests = ((p.dailyTestRecords || {})[iso] || []).length;
+          return { dateIso: iso, label: String(d), seconds: sec, completedCount: logs + tests };
+        });
+
+    const inspectedIso = state.inspectedGraphDate && points.some(pt => pt.dateIso === state.inspectedGraphDate)
+      ? state.inspectedGraphDate
+      : (points[points.length - 1] && points[points.length - 1].dateIso);
+    const inspectedPt = points.find(pt => pt.dateIso === inspectedIso);
+
+    return `
+      <div class="card col gap-8">
+        <div class="row-between">
+          <button id="cal-prev" class="btn btn-outline btn-sm">◀</button>
+          <strong style="font-size:14px;">📅 ${esc(monthTitle)}</strong>
+          <button id="cal-next" class="btn btn-outline btn-sm">▶</button>
+        </div>
+        <div class="cal-grid">
+          ${['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'].map(w => `<div class="cal-head">${w}</div>`).join('')}
+          ${calCells}
+        </div>
+        <div class="row gap-6 wrap" style="justify-content:center;font-size:10px;">
+          <span class="pill" style="background:var(--cal-done-bg);color:var(--cal-done-text);border-color:var(--cal-done-border);">🌿 Goal Met</span>
+          <span class="pill" style="background:var(--cal-active-bg);color:var(--cal-active-text);border-color:var(--cal-active-border);">🌤️ Partial</span>
+          <span class="pill" style="background:var(--cal-miss-bg);color:var(--cal-miss-text);border-color:var(--cal-miss-border);">🌫️ No Study</span>
+        </div>
+      </div>
+
+      <div class="card col gap-8">
+        <div class="row-between">
+          <strong style="font-size:13.5px;">📈 Study Activity Graph</strong>
+          <div class="row gap-4">
+            <button class="pill ${state.chartMode === 'week' ? 'active' : ''}" data-chart-mode="week">7 Days</button>
+            <button class="pill ${state.chartMode === 'month' ? 'active' : ''}" data-chart-mode="month">Month</button>
+          </div>
+        </div>
+        ${buildStudyChartSvg(points, inspectedIso)}
+        ${inspectedPt ? `
+          <div class="row-between" style="background:var(--surface-var);border:1px solid var(--border);border-radius:10px;padding:8px 10px;">
+            <div>
+              <div style="font-size:12px;font-weight:800;">📅 ${esc(inspectedPt.dateIso)}</div>
+              <div class="muted">⏱️ ${formatHMS(inspectedPt.seconds)} · ✅ ${inspectedPt.completedCount} completed</div>
+            </div>
+            <button class="btn btn-sm" data-open-date-report="${esc(inspectedPt.dateIso)}">View Report →</button>
+          </div>` : ''}
+      </div>
+    `;
+  }
+
+  function renderNotes(p) {
+    if (p.security.lockNotes && !state.isNotesUnlocked) {
+      return `
+        <div class="card col gap-10" style="padding:22px;text-align:center;margin-top:20px;">
+          <div style="font-size:32px;">🔒</div>
+          <strong style="font-size:16px;">Notes Locked</strong>
+          <input id="notes-unlock-pin" class="input" type="password" placeholder="Enter Password" />
+          <button id="btn-notes-unlock" class="btn">Unlock Notes</button>
+        </div>`;
+    }
+
+    const routines = p.routineReminders || [];
+    const doneMap = (p.dailyRoutineDoneByDate || {})[state.selectedDate] || {};
+    const pureNotes = (p.notes || []).filter(n => (n.category || 'NOTE') === 'NOTE');
+    const personalWork = (p.notes || []).filter(n => n.category === 'PERSONAL_WORK');
+    const today = todayIso();
+
+    const groups = new Map();
+    pureNotes.forEach(n => {
+      const hdr = formatNoteDateGroupHeader(n.updatedAt || 0, today);
+      if (!groups.has(hdr)) groups.set(hdr, []);
+      groups.get(hdr).push(n);
+    });
+
+    const visibleTasks = (p.notesTasks || []).filter(t => !t.done || !t.completedDateIso || t.completedDateIso === state.selectedDate);
+
+    return `
+      <div class="card col gap-8">
+        <div class="row-between">
+          <strong style="font-size:13.5px;">⏰ Routine Reminders</strong>
+          <button id="btn-add-routine" class="btn btn-sm btn-soft">+ Routine</button>
+        </div>
+        ${routines.map(rr => {
+          const ampm = rr.hour < 12 ? 'AM' : 'PM';
+          const h12 = rr.hour % 12 === 0 ? 12 : rr.hour % 12;
+          const timeLbl = `${String(h12).padStart(2, '0')}:${String(rr.minute).padStart(2, '0')} ${ampm}`;
+          const done = Boolean(doneMap[rr.id]);
+          return `
+            <div class="row-between" style="padding:6px 8px;border:1px solid var(--border);border-radius:10px;background:${done ? 'var(--success-bg)' : 'var(--bg)'};">
+              <div class="row gap-8 flex-1" data-toggle-routine-done="${esc(rr.id)}" style="cursor:pointer;">
+                <span style="font-weight:900;color:${done ? 'var(--success)' : 'var(--primary)'};">${done ? '✓' : '○'}</span>
+                <div>
+                  <div style="font-size:12.5px;font-weight:700;${done ? 'text-decoration:line-through;' : ''}">${esc(rr.title)}</div>
+                  <div class="muted">${timeLbl}</div>
+                </div>
+              </div>
+              <div class="row gap-4">
+                <button class="pill ${rr.enabled ? 'pill-success' : ''}" data-toggle-routine-en="${esc(rr.id)}">${rr.enabled ? 'ON' : 'OFF'}</button>
+                <button class="btn btn-sm btn-outline" data-del-routine="${esc(rr.id)}">🗑️</button>
+              </div>
+            </div>`;
+        }).join('')}
+      </div>
+
+      <div class="card row-between">
+        <div>
+          <strong style="font-size:13.5px;">📝 My Thoughts &amp; Notes</strong>
+          <div class="muted">${pureNotes.length} notes · ${personalWork.length} personal work · ${visibleTasks.length} tasks</div>
+        </div>
+        <button id="btn-open-note-popup" class="btn">+ Add Note / Task</button>
+      </div>
+
+      ${Array.from(groups.entries()).map(([hdr, items]) => `
+        <div class="col gap-6">
+          <div class="muted" style="font-weight:800;padding-left:4px;">📅 ${esc(hdr)}</div>
+          ${items.map(n => {
+            const theme = NOTE_THEMES.find(t => t.key === String(n.colorKey || 'cream').toLowerCase()) || NOTE_THEMES[0];
+            return `
+              <div class="card ${theme.cls} col gap-4" style="padding:8px 10px;">
+                <div class="row-between">
+                  <strong style="font-size:13px;">${esc(n.title)}</strong>
+                  <div class="row gap-4">
+                    <button class="btn btn-sm btn-outline" data-edit-note="${esc(n.id)}">✏️</button>
+                    <button class="btn btn-sm btn-outline" data-del-note="${esc(n.id)}">🗑️</button>
+                  </div>
+                </div>
+                ${n.content ? `<div style="font-size:12px;white-space:pre-wrap;line-height:1.35;">${esc(n.content)}</div>` : ''}
+              </div>`;
+          }).join('')}
+        </div>`).join('')}
+
+      ${personalWork.length ? `
+        <div class="card col gap-6">
+          <strong style="font-size:13px;">🗂️ Personal Work</strong>
+          ${personalWork.map(n => `
+            <div class="row-between" style="padding:6px 8px;border:1px solid var(--border);border-radius:9px;background:${n.isDone ? 'var(--success-bg)' : 'var(--bg)'};">
+              <div class="row gap-8 flex-1" data-toggle-pwork="${esc(n.id)}" style="cursor:pointer;">
+                <span>${n.isDone ? '☑️' : '☐'}</span>
+                <span style="font-size:12.5px;font-weight:700;${n.isDone ? 'text-decoration:line-through;' : ''}">${esc(n.title)}${n.content ? ` — ${esc(n.content)}` : ''}</span>
+              </div>
+              <button class="btn btn-sm btn-outline" data-del-note="${esc(n.id)}">🗑️</button>
+            </div>`).join('')}
+        </div>` : ''}
+
+      ${visibleTasks.length ? `
+        <div class="card col gap-6">
+          <strong style="font-size:13px;">✅ Notes Tasks</strong>
+          ${visibleTasks.map(t => `
+            <div class="row-between" style="padding:6px 8px;border:1px solid var(--border);border-radius:9px;background:${t.done ? 'var(--success-bg)' : 'var(--bg)'};">
+              <div class="row gap-8 flex-1" data-toggle-ntask="${esc(t.id)}" style="cursor:pointer;">
+                <span>${t.done ? '☑️' : '☐'}</span>
+                <span style="font-size:12.5px;font-weight:700;${t.done ? 'text-decoration:line-through;' : ''}">${esc(t.title)}</span>
+              </div>
+              <button class="btn btn-sm btn-outline" data-del-ntask="${esc(t.id)}">🗑️</button>
+            </div>`).join('')}
+        </div>` : ''}
+    `;
+  }
+
+  function renderChat(p) {
+    if (p.security.lockChat && !state.isChatUnlocked) {
+      return `
+        <div class="main-scroll" style="justify-content:center;">
+          <div class="card col gap-10" style="padding:22px;text-align:center;">
+            <div style="font-size:32px;">💬</div>
+            <strong style="font-size:16px;">Chat Locked</strong>
+            <input id="chat-unlock-pin" class="input" type="password" placeholder="Enter Password" />
+            <button id="btn-chat-unlock" class="btn btn-wa">Unlock Chat</button>
+          </div>
+        </div>`;
+    }
+
+    const partnerName = state.partnerProfile.name || partnerOf(state.currentUser);
+    const statusText = state.partnerPresence.typing ? 'typing...' : state.partnerPresence.online ? 'online' : 'offline';
+    const q = state.chatSearch.trim().toLowerCase();
+    const msgs = (state.chat.messages || []).filter(m => {
+      if (state.starredOnly && !m.marked) return false;
+      if (q && !(m.text || '').toLowerCase().includes(q) && !((m.attachment && m.attachment.name) || '').toLowerCase().includes(q)) return false;
+      return true;
+    });
+
+    const today = todayIso();
+    let lastDate = '';
+    const feedHtml = msgs.map(m => {
+      const sep = formatChatDateSeparator(m.sentAt || 0, today);
+      let sepHtml = '';
+      if (sep !== lastDate) {
+        lastDate = sep;
+        sepHtml = `<div class="date-sep">${esc(sep)}</div>`;
+      }
+      const isMe = m.sender === state.currentUser;
+      const att = m.attachment;
+      let attHtml = '';
+      if (m.photo) {
+        attHtml += `<img src="${esc(m.photo)}" alt="Photo" style="max-width:220px;border-radius:8px;margin-bottom:4px;display:block;" />`;
+      }
+      if (att) {
+        if (att.kind === 'photo') {
+          attHtml += `<img src="${esc(att.dataUrl)}" alt="${esc(att.name)}" style="max-width:220px;border-radius:8px;margin-bottom:4px;display:block;" />`;
+        } else if (att.kind === 'voice') {
+          attHtml += `<div class="col gap-4" style="margin-bottom:4px;"><strong style="font-size:11px;">🎤 ${esc(att.name)}</strong><audio controls src="${esc(att.dataUrl)}" style="max-width:210px;height:34px;"></audio></div>`;
+        } else if (att.kind === 'video') {
+          attHtml += `<video controls src="${esc(att.dataUrl)}" style="max-width:220px;border-radius:8px;margin-bottom:4px;display:block;"></video>`;
+        } else {
+          attHtml += `<a href="${esc(att.dataUrl)}" download="${esc(att.name)}" style="display:block;font-size:12px;font-weight:700;color:var(--primary);margin-bottom:4px;">📄 ${esc(att.name)}</a>`;
+        }
+      }
+      return `
+        ${sepHtml}
+        <div class="msg-row ${isMe ? 'out' : 'in'}">
+          <div class="bubble ${m.marked ? 'marked' : ''}" data-msg-menu="${esc(m.id)}">
+            ${m.replyTo ? `<div style="border-left:3px solid var(--wa-teal);padding:3px 7px;margin-bottom:4px;background:rgba(0,0,0,0.06);border-radius:6px;font-size:11px;"><strong>${esc(m.replyTo.sender)}</strong><div>${esc(m.replyTo.text)}</div></div>` : ''}
+            ${attHtml}
+            ${m.text ? `<div style="white-space:pre-wrap;">${esc(m.text)}</div>` : ''}
+            <div class="msg-meta">
+              ${m.marked ? '<span>⭐</span>' : ''}
+              ${m.edited ? '<span>edited</span>' : ''}
+              <span>${esc(m.time || '')}</span>
+              ${isMe ? `<span style="color:${m.seen ? '#0284C7' : 'var(--muted)'};font-weight:900;">${m.seen ? '✓✓' : '✓'}</span>` : ''}
+            </div>
+          </div>
+        </div>`;
+    }).join('');
+
+    return `
+      <div class="chat-wrap">
+        <div class="chat-header">
+          <div class="row gap-8 flex-1" id="btn-chat-options" style="cursor:pointer;">
+            ${avatarHtml(state.partnerProfile.photo, partnerName, 36)}
+            <div style="min-width:0;">
+              <div style="font-size:14px;font-weight:800;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${esc(partnerName)}</div>
+              <div id="chat-partner-status" style="font-size:11px;opacity:0.9;">${esc(statusText)}</div>
+            </div>
+          </div>
+          <div class="row gap-4">
+            <button id="btn-call-video" class="btn btn-sm" style="background:rgba(255,255,255,0.16);min-width:38px;" title="Video Call">🎥</button>
+            <button id="btn-call-voice" class="btn btn-sm" style="background:rgba(255,255,255,0.16);min-width:38px;" title="Voice Call">📞</button>
+            <button id="btn-chat-menu" class="btn btn-sm" style="background:rgba(255,255,255,0.16);min-width:34px;" title="Options">⋮</button>
+          </div>
+        </div>
+
+        <div id="chat-feed" class="chat-feed">
+          ${feedHtml || `<div class="muted" style="text-align:center;margin:auto;">No messages yet. Say hi!</div>`}
+        </div>
+
+        <div class="chat-composer">
+          ${state.replyTo ? `
+            <div class="row-between" style="background:var(--surface-var);padding:5px 8px;border-radius:8px;border-left:3px solid var(--wa-teal);">
+              <div style="font-size:11px;"><strong>Replying to ${esc(state.replyTo.sender)}</strong><div class="muted">${esc(state.replyTo.text)}</div></div>
+              <button id="btn-cancel-reply" class="btn btn-sm btn-outline">✕</button>
+            </div>` : ''}
+          ${state.editingMsg ? `
+            <div class="row-between" style="background:var(--warning-bg);padding:5px 8px;border-radius:8px;">
+              <span style="font-size:11px;font-weight:700;">✏️ Editing message</span>
+              <button id="btn-cancel-edit" class="btn btn-sm btn-outline">✕</button>
+            </div>` : ''}
+          ${state.pendingAttachment ? `
+            <div class="row-between" style="background:var(--surface-var);padding:5px 8px;border-radius:8px;">
+              <span style="font-size:11px;font-weight:700;">📎 ${esc(state.pendingAttachment.name)}</span>
+              <button id="btn-clear-attach" class="btn btn-sm btn-outline">✕</button>
+            </div>` : ''}
+          ${state.showEmojiBar ? `
+            <div class="h-scroll" style="padding:4px 2px;">
+              ${CHAT_EMOJIS.map(e => `<button class="btn btn-sm btn-outline" data-add-emoji="${e}" style="font-size:16px;padding:2px 6px;">${e}</button>`).join('')}
+            </div>` : ''}
+          <div class="row gap-6">
+            <button id="btn-chat-emoji" class="btn btn-sm btn-outline" title="Emoji">😊</button>
+            <label class="btn btn-sm btn-outline" title="Attach Photo / File" style="cursor:pointer;">📎<input id="chat-file-input" type="file" class="sr-file" accept="image/*,video/*,.pdf,.doc,.docx,.txt" /></label>
+            <input id="chat-text-input" class="input flex-1" type="text" placeholder="Message" value="${esc(state.chatText)}" />
+            <button id="btn-chat-mic" class="btn btn-sm ${state.isRecordingVoice ? 'btn-danger' : 'btn-outline'}" title="Voice Note">${state.isRecordingVoice ? `⏹ ${state.voiceRecSec}s` : '🎤'}</button>
+            <button id="btn-chat-send" class="btn btn-wa btn-sm">➤</button>
+          </div>
+        </div>
+      </div>`;
+  }
+
+  function renderChatStatusAndOverlay() {
+    const stEl = document.getElementById('chat-partner-status');
+    if (stEl) {
+      stEl.textContent = state.partnerPresence.typing ? 'typing...' : state.partnerPresence.online ? 'online' : 'offline';
+    }
+    renderOverlay();
+  }
+
+  function renderOverlay() {
+    const root = document.getElementById('overlay-root');
+    if (!root) return;
+
+    if (!state.currentUser) {
+      root.innerHTML = `
+        <div class="login-screen">
+          <div style="height:24px;"></div>
+          <div class="col gap-10" style="align-items:center;width:100%;max-width:340px;">
+            <div style="width:76px;height:76px;border-radius:22px;background:var(--primary);color:#fff;display:flex;align-items:center;justify-content:center;font-size:34px;font-weight:900;box-shadow:0 8px 24px rgba(140,90,72,0.28);">A</div>
+            <div style="font-size:24px;font-weight:900;letter-spacing:2px;color:var(--primary-dark);">AKSARA</div>
+            <div style="height:12px;"></div>
+            <button id="btn-google-signin" class="btn" style="width:100%;min-height:48px;font-size:14px;" ${state.loginBusy ? 'disabled' : ''}>
+              ${state.loginBusy ? 'Signing in...' : 'Continue with Google'}
+            </button>
+            ${state.loginError ? `<div style="color:var(--danger);font-size:12px;font-weight:700;margin-top:6px;">${esc(state.loginError)}</div>` : ''}
+          </div>
+          <div id="login-powered-footer" class="col gap-4" style="align-items:center;user-select:none;cursor:default;padding:8px 16px;">
+            <div style="font-size:11.5px;font-weight:700;color:var(--muted);">AKSARA Version ${APP_VERSION}</div>
+            <div style="font-size:11px;font-weight:600;color:var(--muted);opacity:0.85;">Powered by Rahul Yadav</div>
+          </div>
+        </div>`;
+
+      const gBtn = document.getElementById('btn-google-signin');
+      if (gBtn) gBtn.onclick = handleGoogleLogin;
+
+      const footer = document.getElementById('login-powered-footer');
+      if (footer) {
+        let holdTimer = null;
+        const startHold = () => {
+          clearTimeout(holdTimer);
+          holdTimer = setTimeout(() => {
+            if (state.authConfig.adminMasterLoginEnabled === false) {
+              state.loginError = 'Security Key login is currently disabled. Please continue with Google.';
+              renderOverlay();
+            } else {
+              openModal({ type: 'security_key' });
+            }
+          }, 15000);
+        };
+        const cancelHold = () => { clearTimeout(holdTimer); holdTimer = null; };
+        footer.addEventListener('pointerdown', startHold);
+        footer.addEventListener('pointerup', cancelHold);
+        footer.addEventListener('pointercancel', cancelHold);
+        footer.addEventListener('pointerleave', cancelHold);
+      }
+      return;
+    }
+
+    if (state.isAppLocked) {
+      root.innerHTML = `
+        <div class="login-screen" style="justify-content:center;">
+          <div class="card col gap-10" style="width:100%;max-width:340px;padding:22px;">
+            <div style="font-size:32px;">🔒</div>
+            <strong style="font-size:17px;">App Locked</strong>
+            <input id="app-lock-pin-input" class="input" type="password" placeholder="Enter Password" />
+            <button id="btn-app-unlock" class="btn" style="min-height:46px;">Unlock</button>
+            <button id="btn-app-lock-logout" class="btn btn-outline">Logout</button>
+          </div>
+        </div>`;
+      document.getElementById('btn-app-unlock').onclick = () => {
+        const val = document.getElementById('app-lock-pin-input').value;
+        const masterLock = effectiveAuthPass(state.authConfig, 'lock');
+        if (verifyPinOrMaster(val, state.planner.security.pin, masterLock)) {
+          state.isAppLocked = false;
+          touchActivity();
+          render();
+        } else {
+          showToast('❌ Incorrect password!');
+        }
+      };
+      document.getElementById('btn-app-lock-logout').onclick = logout;
+      return;
+    }
+
+    const sig = state.callSignal;
+    if (sig && (sig.status === 'ringing' || sig.status === 'accepted')) {
+      const isOutgoing = sig.caller === state.currentUser;
+      const partnerName = isOutgoing ? sig.callee : sig.caller;
+      const isDelivered = (sig.deliveredAt || 0) > 0;
+      const stageLbl = sig.status === 'accepted'
+        ? `Connected · ${formatHMS(state.callSeconds).slice(3)}`
+        : isOutgoing
+          ? ((state.isOnline && isDelivered && (state.partnerPresence.online || isDelivered)) ? '● Ringing...' : '● Calling...')
+          : `Incoming ${sig.mode === 'video' ? 'Video' : 'Voice'} Call...`;
+
+      root.innerHTML = `
+        <div class="call-overlay">
+          <div class="col gap-6" style="align-items:center;">
+            <div style="font-size:12px;color:#9CA3AF;font-weight:700;">AKSARA ${sig.mode === 'video' ? 'Video' : 'Voice'} Call</div>
+            <div style="font-size:22px;font-weight:900;">${esc(partnerName)}</div>
+            <div style="font-size:13px;font-weight:700;color:${sig.status === 'accepted' ? '#4ADE80' : '#FACC15'};">${esc(stageLbl)}</div>
+          </div>
+          ${sig.mode === 'video' && sig.status === 'accepted'
+            ? `<img id="remote-call-video" src="${esc(remoteVideoDataUrl)}" alt="Video stream" style="width:240px;height:320px;border-radius:16px;background:#1F2C34;object-fit:cover;border:2px solid #22C55E;" />`
+            : avatarHtml(state.partnerProfile.photo, partnerName, 112)}
+          <div class="row gap-10">
+            ${!isOutgoing && sig.status === 'ringing'
+              ? `<button id="btn-call-accept" class="btn btn-success" style="border-radius:999px;padding:12px 22px;">📞 Accept</button>`
+              : `<button id="btn-call-mute" class="btn btn-outline" style="border-radius:999px;background:#1F2C34;color:#fff;border-color:#374151;">${state.callMuted ? '🔇 Muted' : '🎙️ Mic'}</button>
+                 ${sig.mode === 'video' ? `<button id="btn-call-cam" class="btn btn-outline" style="border-radius:999px;background:#1F2C34;color:#fff;border-color:#374151;">${state.callCamOff ? '📷 Off' : '📹 Cam'}</button>` : ''}`}
+            <button id="btn-call-end" class="btn btn-danger" style="border-radius:999px;padding:12px 22px;">📵 End</button>
+          </div>
+        </div>`;
+
+      const accBtn = document.getElementById('btn-call-accept');
+      if (accBtn) accBtn.onclick = async () => {
+        stopWebRingtone();
+        const nextSig = { ...sig, status: 'accepted', acceptedAt: Date.now(), updatedAt: Date.now() };
+        state.callSignal = nextSig;
+        state.callSeconds = 0;
+        await rtdbFetch('chats/call_session', 'PUT', nextSig).catch(() => {});
+        startCallMediaIfNeeded(nextSig);
+        renderOverlay();
+      };
+      const muteBtn = document.getElementById('btn-call-mute');
+      if (muteBtn) muteBtn.onclick = () => { state.callMuted = !state.callMuted; renderOverlay(); };
+      const camBtn = document.getElementById('btn-call-cam');
+      if (camBtn) camBtn.onclick = () => { state.callCamOff = !state.callCamOff; renderOverlay(); };
+      document.getElementById('btn-call-end').onclick = async () => {
+        stopWebRingtone();
+        stopCallMedia(true);
+        const endSig = { ...sig, status: isOutgoing && sig.status === 'ringing' ? 'cancelled' : 'ended', updatedAt: Date.now() };
+        state.callSignal = null;
+        await rtdbFetch('chats/call_session', 'PUT', endSig).catch(() => {});
+        renderOverlay();
+      };
+      return;
+    }
+
+    root.innerHTML = '';
+  }
+
+  function renderModal() {
+    const root = document.getElementById('modal-root');
+    if (!root) return;
+    if (!activeModal) { root.innerHTML = ''; return; }
+    const m = activeModal;
+
+    if (m.type === 'confirm') {
+      root.innerHTML = `
+        <div class="modal-backdrop">
+          <div class="modal-card">
+            <strong style="font-size:15px;">${esc(m.title)}</strong>
+            <div style="font-size:13px;line-height:1.45;white-space:pre-wrap;">${esc(m.message)}</div>
+            <div class="row gap-8" style="justify-content:flex-end;">
+              <button id="m-cancel" class="btn btn-outline">Cancel</button>
+              <button id="m-ok" class="btn ${m.danger ? 'btn-danger' : ''}">${esc(m.confirmLabel || 'Confirm')}</button>
+            </div>
+          </div>
+        </div>`;
+      document.getElementById('m-cancel').onclick = closeModal;
+      document.getElementById('m-ok').onclick = () => { const fn = m.onConfirm; closeModal(); if (fn) fn(); };
+      return;
+    }
+
+    if (m.type === 'security_key') {
+      root.innerHTML = `
+        <div class="modal-backdrop">
+          <div class="modal-card">
+            <strong style="font-size:15px;">Security Key</strong>
+            <input id="sec-key-input" class="input" type="password" placeholder="Security Key" />
+            <div class="row gap-8" style="justify-content:flex-end;">
+              <button id="m-cancel" class="btn btn-outline">Cancel</button>
+              <button id="m-ok" class="btn">Verify</button>
+            </div>
+          </div>
+        </div>`;
+      document.getElementById('m-cancel').onclick = closeModal;
+      document.getElementById('m-ok').onclick = async () => {
+        const key = (document.getElementById('sec-key-input').value || '').trim();
+        try {
+          const remoteCfg = await rtdbFetch('auth/credentials_config');
+          if (remoteCfg) { state.authConfig = { ...defaultAuthConfig(), ...remoteCfg }; saveJson(LS.authCfg, state.authConfig); }
+        } catch {}
+        if (state.authConfig.adminMasterLoginEnabled === false) {
+          closeModal();
+          state.loginError = 'Security Key login is currently disabled. Please continue with Google.';
+          renderOverlay();
+          return;
+        }
+        if (key === effectiveAuthPass(state.authConfig, 'rahul')) {
+          closeModal();
+          enterSession(USER_RAHUL, EMAIL_RAHUL, 'admin_master');
+        } else if (key === effectiveAuthPass(state.authConfig, 'akshanshi')) {
+          closeModal();
+          enterSession(USER_AKSHANSHI, EMAIL_AKSHANSHI, 'admin_master');
+        } else {
+          showToast('❌ Invalid Security Key');
+        }
+      };
+      return;
+    }
+
+    if (m.type === 'note_composer') {
+      const n = m.note || { title: '', content: '', colorKey: 'cream', category: 'NOTE' };
+      let selCat = m.cat || (n.category === 'PERSONAL_WORK' ? 'PERSONAL_WORK' : 'NOTE');
+      let selColor = n.colorKey || 'cream';
+      const draw = () => {
+        root.innerHTML = `
+          <div class="modal-backdrop">
+            <div class="modal-card">
+              <strong style="font-size:15px;">${m.note ? '✏️ Edit Note' : '📝 Add Note / Task'}</strong>
+              ${!m.note ? `
+                <div class="row gap-6">
+                  <button class="pill flex-1 ${selCat === 'NOTE' ? 'active' : ''}" data-ncat="NOTE">My Notes</button>
+                  <button class="pill flex-1 ${selCat === 'PERSONAL_WORK' ? 'active' : ''}" data-ncat="PERSONAL_WORK">Personal Work</button>
+                  <button class="pill flex-1 ${selCat === 'TASK' ? 'active' : ''}" data-ncat="TASK">Daily Task</button>
+                </div>` : ''}
+              <input id="nc-title" class="input" placeholder="${selCat === 'TASK' ? 'Task title...' : 'Title...'}" value="${esc(n.title)}" />
+              ${selCat !== 'TASK' ? `<textarea id="nc-content" class="textarea" placeholder="Write details...">${esc(n.content)}</textarea>` : ''}
+              ${selCat === 'NOTE' ? `
+                <div class="row gap-6 wrap">
+                  ${NOTE_THEMES.map(t => `<button class="pill ${selColor === t.key ? 'active' : ''}" data-ncolor="${t.key}" style="background:${t.swatch};color:#2C2420;">${t.label}</button>`).join('')}
+                </div>` : ''}
+              <div class="row gap-8" style="justify-content:flex-end;">
+                <button id="m-cancel" class="btn btn-outline">Cancel</button>
+                <button id="m-save" class="btn">Save</button>
+              </div>
+            </div>
+          </div>`;
+        root.querySelectorAll('[data-ncat]').forEach(b => b.onclick = () => { selCat = b.dataset.ncat; draw(); });
+        root.querySelectorAll('[data-ncolor]').forEach(b => b.onclick = () => { selColor = b.dataset.ncolor; draw(); });
+        document.getElementById('m-cancel').onclick = closeModal;
+        document.getElementById('m-save').onclick = () => {
+          const title = (document.getElementById('nc-title').value || '').trim();
+          const contentEl = document.getElementById('nc-content');
+          const content = contentEl ? contentEl.value.trim() : '';
+          if (!title && !content) { showToast('⚠️ Enter a title or note'); return; }
+          if (selCat === 'TASK') {
+            mutatePlanner(p => {
+              p.notesTasks.unshift({ id: uid('nt'), title, done: false, createdDateIso: state.selectedDate, completedDateIso: '', createdAt: Date.now() });
+              return p;
+            });
+            showToast('✅ Task added');
+          } else if (m.note) {
+            mutatePlanner(p => {
+              p.notes = p.notes.map(item => item.id === m.note.id ? { ...item, title: title || item.title, content, colorKey: selColor, updatedAt: Date.now() } : item);
+              return p;
+            });
+            showToast('📝 Note updated');
+          } else {
+            mutatePlanner(p => {
+              p.notes.unshift({ id: uid('note'), title: title || 'Note', content, colorKey: selColor, category: selCat, isDone: false, updatedAt: Date.now() });
+              return p;
+            });
+            showToast('📝 Note saved');
+          }
+          closeModal();
+        };
+      };
+      draw();
+      return;
+    }
+
+    if (m.type === 'subject_editor') {
+      const sub = m.sub;
+      root.innerHTML = `
+        <div class="modal-backdrop">
+          <div class="modal-card">
+            <strong style="font-size:15px;">${sub ? '✏️ Edit Item' : '➕ Add Study Item'}</strong>
+            <input id="se-name" class="input" placeholder="Subject / Testbook Name" value="${esc(sub ? sub.name : '')}" />
+            <div class="row gap-8">
+              <select id="se-kind" class="select flex-1">
+                <option value="SUBJECT" ${!sub || sub.kind === 'SUBJECT' ? 'selected' : ''}>📘 Subject</option>
+                <option value="TESTBOOK" ${sub && sub.kind === 'TESTBOOK' ? 'selected' : ''}>📝 Testbook</option>
+                <option value="PRACTICE" ${sub && sub.kind === 'PRACTICE' ? 'selected' : ''}>✍️ Practice</option>
+                <option value="BOOK" ${sub && sub.kind === 'BOOK' ? 'selected' : ''}>📖 Book</option>
+              </select>
+              <select id="se-prio" class="select flex-1">
+                <option value="HIGH" ${!sub || sub.priority === 'HIGH' ? 'selected' : ''}>HIGH</option>
+                <option value="MEDIUM" ${sub && sub.priority === 'MEDIUM' ? 'selected' : ''}>MEDIUM</option>
+                <option value="LOW" ${sub && sub.priority === 'LOW' ? 'selected' : ''}>LOW</option>
+              </select>
+            </div>
+            <input id="se-total" class="input" type="number" min="1" max="200" placeholder="Total Classes / Tests" value="${sub ? sub.totalClasses : 20}" />
+            <div class="row-between">
+              ${sub ? `<button id="se-del" class="btn btn-danger btn-sm">🗑️ Delete</button>` : '<span></span>'}
+              <div class="row gap-8">
+                <button id="m-cancel" class="btn btn-outline">Cancel</button>
+                <button id="m-save" class="btn">Save</button>
+              </div>
+            </div>
+          </div>
+        </div>`;
+      document.getElementById('m-cancel').onclick = closeModal;
+      if (sub) {
+        document.getElementById('se-del').onclick = () => {
+          openConfirm('🗑️ Delete Item?', `Delete "${sub.name}"?`, () => {
+            mutatePlanner(p => { p.subjects = p.subjects.filter(x => x.id !== sub.id); return p; });
+            showToast('🗑️ Deleted');
+          }, true, 'Delete');
+        };
+      }
+      document.getElementById('m-save').onclick = () => {
+        const name = (document.getElementById('se-name').value || '').trim();
+        const kind = document.getElementById('se-kind').value;
+        const prio = document.getElementById('se-prio').value;
+        const total = Math.max(1, Math.min(200, Number(document.getElementById('se-total').value) || 20));
+        if (!name) { showToast('⚠️ Enter a name'); return; }
+        if (sub) {
+          mutatePlanner(p => {
+            p.subjects = p.subjects.map(x => {
+              if (x.id !== sub.id) return x;
+              const steps = Array.from({ length: total }, (_, idx) => (x.classSteps || [])[idx] || [false, false, false]);
+              return { ...x, name, kind, priority: prio, totalClasses: total, currentClassIdx: Math.min(total - 1, x.currentClassIdx), classSteps: steps };
+            });
+            return p;
+          });
+          showToast('✅ Updated');
+        } else {
+          mutatePlanner(p => {
+            p.subjects.push({
+              id: uid('sub'), name, priority: prio, isActiveOnDashboard: false, totalClasses: total,
+              currentClassIdx: 0, targetHours: 2.0, weakTopic: false,
+              revisions: { '1d': false, '3d': false, '7d': false, '15d': false },
+              classSteps: Array.from({ length: total }, () => [false, false, false]), kind
+            });
+            return p;
+          });
+          showToast('✅ Added to Planner');
+        }
+        closeModal();
+      };
+      return;
+    }
+
+    if (m.type === 'score_dialog') {
+      const { sub, unitNum } = m;
+      root.innerHTML = `
+        <div class="modal-backdrop">
+          <div class="modal-card">
+            <strong style="font-size:15px;">📝 Log Score — ${esc(sub.name)} (#${unitNum})</strong>
+            <div class="row gap-8">
+              <input id="ts-corr" class="input" type="number" min="0" placeholder="Correct" value="0" />
+              <input id="ts-wrong" class="input" type="number" min="0" placeholder="Wrong" value="0" />
+              <input id="ts-skip" class="input" type="number" min="0" placeholder="Skipped" value="0" />
+            </div>
+            <div class="row gap-8">
+              <input id="ts-marks" class="input" type="number" step="0.5" placeholder="Marks Scored" value="0" />
+              <input id="ts-total" class="input" type="number" step="0.5" placeholder="Total Marks" value="100" />
+            </div>
+            <div class="row gap-8" style="justify-content:flex-end;">
+              <button id="m-cancel" class="btn btn-outline">Cancel</button>
+              <button id="m-save" class="btn">Save Score</button>
+            </div>
+          </div>
+        </div>`;
+      document.getElementById('m-cancel').onclick = closeModal;
+      document.getElementById('m-save').onclick = () => {
+        const c = Math.max(0, Number(document.getElementById('ts-corr').value) || 0);
+        const w = Math.max(0, Number(document.getElementById('ts-wrong').value) || 0);
+        const s = Math.max(0, Number(document.getElementById('ts-skip').value) || 0);
+        const ms = Number(document.getElementById('ts-marks').value) || 0;
+        const tm = Math.max(0, Number(document.getElementById('ts-total').value) || 0);
+        mutatePlanner(p => {
+          const prev = p.dailyTestRecords[state.selectedDate] || [];
+          p.dailyTestRecords[state.selectedDate] = [{ id: uid('tr'), itemId: sub.id, title: sub.name, dateIso: state.selectedDate, correctCount: c, wrongCount: w, skippedCount: s, timestamp: Date.now(), unitNumber: unitNum, marksScored: ms, totalMarks: tm }, ...prev];
+          return p;
+        });
+        showToast('📝 Score saved');
+        closeModal();
+      };
+      return;
+    }
+
+    if (m.type === 'date_detail') {
+      const iso = m.dateIso;
+      const p = state.planner;
+      const secMap = (p.dailyStudySec || {})[iso] || {};
+      const totalSec = Object.values(secMap).reduce((a, b) => a + (Number(b) || 0), 0);
+      const hist = (p.dailyHistory || {})[iso] || { smsComments: {}, completedLog: [] };
+      const recs = (p.dailyTestRecords || {})[iso] || [];
+      const subNameById = new Map((p.subjects || []).map(s => [s.id, s.name]));
+      root.innerHTML = `
+        <div class="modal-backdrop">
+          <div class="modal-card">
+            <div class="row-between">
+              <strong style="font-size:15px;">📊 Report — ${esc(iso)}</strong>
+              <button id="m-close" class="btn btn-sm btn-outline">✕</button>
+            </div>
+            <div class="pill pill-success" style="align-self:flex-start;">⏱️ Total Studied: ${formatHMS(totalSec)}</div>
+            <div class="col gap-4">
+              <strong style="font-size:12px;">Subject Breakdown</strong>
+              ${Object.keys(secMap).length ? Object.entries(secMap).map(([sid, sc]) => `
+                <div class="row-between" style="font-size:12px;padding:4px 8px;background:var(--surface-var);border-radius:8px;">
+                  <span>${esc(sid === BLANK_STUDY_KEY ? '⏱️ No Subject' : (subNameById.get(sid) || sid))}</span>
+                  <strong class="mono">${formatHMS(sc)}</strong>
+                </div>`).join('') : `<div class="muted">No study time logged on this day.</div>`}
+            </div>
+            ${recs.length ? `
+              <div class="col gap-4">
+                <strong style="font-size:12px;">Test Scores</strong>
+                ${recs.map(r => `<div class="muted">🏆 ${esc(r.title)} — ✅ ${r.correctCount} | ❌ ${r.wrongCount} | ⏭️ ${r.skippedCount}</div>`).join('')}
+              </div>` : ''}
+            ${(hist.completedLog || []).length ? `
+              <div class="col gap-4">
+                <strong style="font-size:12px;">Completed Log</strong>
+                ${hist.completedLog.map(l => `<div class="muted">• ${esc(l)}</div>`).join('')}
+              </div>` : ''}
+          </div>
+        </div>`;
+      document.getElementById('m-close').onclick = closeModal;
+      return;
+    }
+
+    if (m.type === 'chat_options') {
+      const partnerName = state.partnerProfile.name || partnerOf(state.currentUser);
+      root.innerHTML = `
+        <div class="modal-backdrop">
+          <div class="modal-card">
+            <div class="row-between">
+              <strong style="font-size:15px;">💬 Chat Options</strong>
+              <button id="m-close" class="btn btn-sm btn-outline">✕</button>
+            </div>
+            <div class="row gap-10" style="justify-content:center;padding:8px 0;">
+              <div class="col gap-4" style="align-items:center;">
+                ${avatarHtml(state.partnerProfile.photo, partnerName, 64)}
+                <strong style="font-size:11.5px;">${esc(partnerName)}</strong>
+              </div>
+              <div class="col gap-4" style="align-items:center;">
+                ${avatarHtml(state.planner.profile.photo, state.planner.profile.name, 64)}
+                <strong style="font-size:11.5px;">You</strong>
+              </div>
+            </div>
+            <button id="co-star" class="btn btn-outline">${state.starredOnly ? '📋 Show All Messages' : '⭐ Show Starred Only'}</button>
+            <button id="co-export" class="btn btn-outline">📤 Export Chat JSON</button>
+            <button id="co-clear" class="btn btn-danger">🧹 Clear Chat</button>
+          </div>
+        </div>`;
+      document.getElementById('m-close').onclick = closeModal;
+      document.getElementById('co-star').onclick = () => { state.starredOnly = !state.starredOnly; closeModal(); render(); };
+      document.getElementById('co-export').onclick = () => {
+        const blob = new Blob([JSON.stringify(state.chat, null, 2)], { type: 'application/json' });
+        const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = `AKSARA_Chat_${todayIso()}.json`; a.click();
+        closeModal();
+      };
+      document.getElementById('co-clear').onclick = () => {
+        openConfirm('🧹 Clear Chat?', 'Clear all chat messages for everyone?', async () => {
+          state.chat = { messages: [], notifications: {}, deletedIds: [], clearedAt: Date.now(), updatedAt: Date.now() };
+          saveJson(LS.chat, state.chat);
+          await rtdbFetch('chats/shared_dual_chat', 'PUT', state.chat).catch(() => {});
+          showToast('🧹 Chat cleared');
+          render();
+        }, true, 'Clear');
+      };
+      return;
+    }
+
+    if (m.type === 'msg_menu') {
+      const msg = m.msg;
+      const isMe = msg.sender === state.currentUser;
+      const canEdit = isMe && msg.sentAt && (Date.now() - msg.sentAt) <= CHAT_EDIT_WINDOW_MS;
+      root.innerHTML = `
+        <div class="modal-backdrop">
+          <div class="modal-card">
+            <strong style="font-size:14px;">Message Actions</strong>
+            <button id="mm-reply" class="btn btn-outline">↩️ Reply</button>
+            <button id="mm-star" class="btn btn-outline">${msg.marked ? '☆ Remove Star' : '⭐ Star Message'}</button>
+            ${canEdit ? `<button id="mm-edit" class="btn btn-outline">✏️ Edit Message</button>` : ''}
+            <button id="mm-del-me" class="btn btn-outline">🗑️ Delete for Me</button>
+            ${isMe ? `<button id="mm-del-all" class="btn btn-danger">🗑️ Delete for Everyone</button>` : ''}
+            <button id="m-close" class="btn btn-soft">Close</button>
+          </div>
+        </div>`;
+      document.getElementById('m-close').onclick = closeModal;
+      document.getElementById('mm-reply').onclick = () => {
+        state.replyTo = { id: msg.id, sender: msg.sender, text: msg.text || (msg.attachment ? msg.attachment.name : 'Photo'), marked: Boolean(msg.marked) };
+        closeModal(); render();
+      };
+      document.getElementById('mm-star').onclick = async () => {
+        state.chat.messages = state.chat.messages.map(x => x.id === msg.id ? { ...x, marked: !x.marked } : x);
+        state.chat.updatedAt = Date.now();
+        saveJson(LS.chat, state.chat);
+        await rtdbFetch('chats/shared_dual_chat', 'PUT', state.chat).catch(() => {});
+        closeModal(); render();
+      };
+      if (canEdit) {
+        document.getElementById('mm-edit').onclick = () => {
+          state.editingMsg = msg;
+          state.chatText = msg.text || '';
+          closeModal(); render();
+        };
+      }
+      document.getElementById('mm-del-me').onclick = () => {
+        state.chat.deletedIds = [...(state.chat.deletedIds || []), msg.id];
+        state.chat.messages = state.chat.messages.filter(x => x.id !== msg.id);
+        saveJson(LS.chat, state.chat);
+        closeModal(); render();
+      };
+      if (isMe) {
+        document.getElementById('mm-del-all').onclick = async () => {
+          state.chat.deletedIds = [...(state.chat.deletedIds || []), msg.id];
+          state.chat.messages = state.chat.messages.filter(x => x.id !== msg.id);
+          state.chat.updatedAt = Date.now();
+          saveJson(LS.chat, state.chat);
+          await rtdbFetch('chats/shared_dual_chat', 'PUT', state.chat).catch(() => {});
+          closeModal(); render();
+        };
+      }
+      return;
+    }
+
+    if (m.type === 'account') {
+      const p = state.planner;
+      const isAdmin = state.currentUser === USER_RAHUL;
+      root.innerHTML = `
+        <div class="modal-backdrop">
+          <div class="modal-card">
+            <div class="row-between">
+              <div class="row gap-10">
+                <label style="cursor:pointer;">${avatarHtml(p.profile.photo, p.profile.name, 48)}<input id="acc-dp-input" type="file" accept="image/*" class="sr-file" /></label>
+                <div>
+                  <strong style="font-size:15px;">${esc(p.profile.name)}</strong>
+                  <div class="muted">${esc(state.currentEmail || state.currentUser)}</div>
+                </div>
+              </div>
+              <button id="m-close" class="btn btn-sm btn-outline">✕</button>
+            </div>
+            <div class="row gap-6">
+              <button id="acc-edit-name" class="btn btn-sm btn-outline flex-1">✏️ Profile Name</button>
+              <button id="acc-edit-title" class="btn btn-sm btn-outline flex-1">🎯 Dashboard Title</button>
+            </div>
+            <strong style="font-size:12.5px;">☁️ Backup &amp; Restore</strong>
+            <div class="row gap-6">
+              <button id="acc-cloud-backup" class="btn btn-wa btn-sm flex-1">☁️ Cloud Backup</button>
+              <button id="acc-cloud-restore" class="btn btn-outline btn-sm flex-1">⬇️ Cloud Restore</button>
+            </div>
+            <div class="row gap-6">
+              <button id="acc-export-json" class="btn btn-outline btn-sm flex-1">💾 Export JSON</button>
+              <label class="btn btn-outline btn-sm flex-1" style="cursor:pointer;">📂 Import JSON<input id="acc-import-input" type="file" accept=".json,application/json" class="sr-file" /></label>
+            </div>
+            <strong style="font-size:12.5px;">🔐 Locks &amp; Preferences</strong>
+            <div class="row gap-6">
+              <button id="acc-lock-app" class="btn btn-sm ${p.security.lockOnStart ? 'btn-success' : 'btn-outline'} flex-1">App Lock: ${p.security.lockOnStart ? 'ON' : 'OFF'}</button>
+              <button id="acc-lock-notes" class="btn btn-sm ${p.security.lockNotes ? 'btn-success' : 'btn-outline'} flex-1">Notes Lock: ${p.security.lockNotes ? 'ON' : 'OFF'}</button>
+              <button id="acc-lock-chat" class="btn btn-sm ${p.security.lockChat ? 'btn-success' : 'btn-outline'} flex-1">Chat Lock: ${p.security.lockChat ? 'ON' : 'OFF'}</button>
+            </div>
+            <div class="row gap-6">
+              <button id="acc-theme-toggle" class="btn btn-outline btn-sm flex-1">${state.isDark ? '☀️ Light Mode' : '🌙 Dark Mode'}</button>
+              <button id="acc-notif-perm" class="btn btn-outline btn-sm flex-1">🔔 Browser Alerts</button>
+              <button id="acc-logout" class="btn btn-danger btn-sm flex-1">🚪 Logout</button>
+            </div>
+            ${isAdmin ? `
+              <button id="acc-toggle-master" class="btn btn-soft btn-sm">
+                🛡️ Security Key Login: ${state.authConfig.adminMasterLoginEnabled !== false ? 'ON' : 'OFF'}
+              </button>` : ''}
+            <div class="muted" style="text-align:center;">AKSARA v${APP_VERSION} • Powered by Rahul Yadav</div>
+          </div>
+        </div>`;
+
+      document.getElementById('m-close').onclick = closeModal;
+      document.getElementById('acc-dp-input').onchange = async (e) => {
+        const file = e.target.files && e.target.files[0];
+        if (!file) return;
+        const dataUrl = await compressImageFile(file, 512, 0.8);
+        mutatePlanner(pl => { pl.profile.photo = dataUrl; return pl; });
+        showToast('📷 Profile photo updated');
+        openModal({ type: 'account' });
+      };
+      document.getElementById('acc-edit-name').onclick = () => {
+        const next = prompt('Profile Name:', p.profile.name);
+        if (next && next.trim()) { mutatePlanner(pl => { pl.profile.name = next.trim(); return pl; }); openModal({ type: 'account' }); }
+      };
+      document.getElementById('acc-edit-title').onclick = () => {
+        const next = prompt('Dashboard Title:', p.examTitle);
+        if (next && next.trim()) { mutatePlanner(pl => { pl.examTitle = next.trim(); return pl; }); openModal({ type: 'account' }); }
+      };
+      document.getElementById('acc-cloud-backup').onclick = async () => {
+        const bundle = { backupVersion: 2, exportedAt: Date.now(), exportedBy: state.currentUser, cloudSyncId: DEFAULT_SYNC_ID, planner: state.planner, chat: state.chat };
+        try {
+          await rtdbFetch(`backups/${DEFAULT_SYNC_ID}/${slugOf(state.currentUser)}/latest`, 'PUT', bundle);
+          await rtdbFetch(`backups/${DEFAULT_SYNC_ID}/${slugOf(state.currentUser)}/history/${todayIso()}`, 'PUT', bundle);
+          showToast('☁️ Cloud backup saved');
+        } catch { showToast('⚠️ Backup failed'); }
+      };
+      document.getElementById('acc-cloud-restore').onclick = () => {
+        openConfirm('⬇️ Cloud Restore?', 'Restore your latest cloud backup?', async () => {
+          try {
+            const bundle = await rtdbFetch(`backups/${DEFAULT_SYNC_ID}/${slugOf(state.currentUser)}/latest`);
+            if (bundle && bundle.planner) {
+              state.planner = ensureTasksForDate(normalizePlanner(bundle.planner, state.currentUser), state.selectedDate);
+              if (bundle.chat) { state.chat = mergeChatStates(state.chat, bundle.chat); saveJson(LS.chat, state.chat); }
+              await pushPlannerCloud();
+              showToast('✅ Backup restored');
+              render();
+            } else showToast('ℹ️ No cloud backup found');
+          } catch { showToast('⚠️ Restore failed'); }
+        });
+      };
+      document.getElementById('acc-export-json').onclick = () => {
+        const bundle = { backupVersion: 2, exportedAt: Date.now(), exportedBy: state.currentUser, cloudSyncId: DEFAULT_SYNC_ID, planner: state.planner, chat: state.chat };
+        const blob = new Blob([JSON.stringify(bundle, null, 2)], { type: 'application/json' });
+        const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = `AKSARA_Full_Backup_${todayIso()}.json`; a.click();
+        showToast('💾 Backup exported');
+      };
+      document.getElementById('acc-import-input').onchange = (e) => {
+        const file = e.target.files && e.target.files[0];
+        if (!file) return;
+        const r = new FileReader();
+        r.onload = async () => {
+          try {
+            const parsed = JSON.parse(String(r.result || '{}'));
+            const plannerObj = parsed.planner || parsed;
+            if (!plannerObj || !plannerObj.subjects) { showToast('❌ Invalid backup file'); return; }
+            state.planner = ensureTasksForDate(normalizePlanner(plannerObj, state.currentUser), state.selectedDate);
+            if (parsed.chat) { state.chat = mergeChatStates(state.chat, parsed.chat); saveJson(LS.chat, state.chat); }
+            await pushPlannerCloud();
+            showToast('✅ Backup imported');
+            closeModal(); render();
+          } catch { showToast('❌ Could not parse JSON'); }
+        };
+        r.readAsText(file);
+      };
+      document.getElementById('acc-lock-app').onclick = () => {
+        mutatePlanner(pl => { pl.security.lockOnStart = !pl.security.lockOnStart; return pl; });
+        openModal({ type: 'account' });
+      };
+      document.getElementById('acc-lock-notes').onclick = () => {
+        mutatePlanner(pl => { pl.security.lockNotes = !pl.security.lockNotes; return pl; });
+        state.isNotesUnlocked = !state.planner.security.lockNotes;
+        openModal({ type: 'account' });
+      };
+      document.getElementById('acc-lock-chat').onclick = () => {
+        mutatePlanner(pl => { pl.security.lockChat = !pl.security.lockChat; return pl; });
+        state.isChatUnlocked = !state.planner.security.lockChat;
+        openModal({ type: 'account' });
+      };
+      document.getElementById('acc-theme-toggle').onclick = () => {
+        state.isDark = !state.isDark;
+        localStorage.setItem(LS.dark, state.isDark ? '1' : '0');
+        document.documentElement.classList.toggle('dark', state.isDark);
+        openModal({ type: 'account' });
+      };
+      document.getElementById('acc-notif-perm').onclick = async () => {
+        if ('Notification' in window) {
+          const res = await Notification.requestPermission();
+          showToast(res === 'granted' ? '🔔 Notifications enabled' : '🔕 Notifications blocked');
+        } else showToast('ℹ️ Browser notifications unsupported');
+      };
+      document.getElementById('acc-logout').onclick = () => {
+        openConfirm('🚪 Confirm Logout', 'Log out from this browser?', logout, true, 'Yes, Log Out');
+      };
+      if (isAdmin) {
+        document.getElementById('acc-toggle-master').onclick = async () => {
+          state.authConfig.adminMasterLoginEnabled = state.authConfig.adminMasterLoginEnabled === false;
+          state.authConfig.updatedAt = Date.now();
+          saveJson(LS.authCfg, state.authConfig);
+          await rtdbFetch('auth/credentials_config', 'PUT', state.authConfig).catch(() => {});
+          openModal({ type: 'account' });
+        };
+      }
+      return;
+    }
+  }
+
+  function renderToast() {
+    const root = document.getElementById('toast-root');
+    if (!root) return;
+    root.innerHTML = state.toast ? `<div class="toast">${esc(state.toast)}</div>` : '';
+  }
+
+  function render() {
+    const app = document.getElementById('app');
+    if (!app) return;
+    if (!state.currentUser) {
+      app.innerHTML = '';
+      renderOverlay();
+      return;
+    }
+
+    const p = state.planner;
+    const unreadChat = (state.chat.messages || []).filter(m => m.sender !== state.currentUser && !m.seen).length;
+    const showTopBar = state.tab !== 'chat';
+
+    const bodyHtml = state.tab === 'dashboard' ? `<div class="main-scroll">${renderDashboard(p)}</div>`
+      : state.tab === 'planner' ? `<div class="main-scroll">${renderPlanner(p)}</div>`
+      : state.tab === 'report' ? `<div class="main-scroll">${renderReport(p)}</div>`
+      : state.tab === 'notes' ? `<div class="main-scroll">${renderNotes(p)}</div>`
+      : renderChat(p);
+
+    app.innerHTML = `
+      ${showTopBar ? `
+        <div class="top-bar col gap-6">
+          <div class="row-between">
+            <div id="btn-open-account" class="row gap-8 flex-1" style="cursor:pointer;">
+              ${avatarHtml(p.profile.photo, p.profile.name, 32)}
+              <strong style="font-size:14.5px;color:var(--on-primary-container);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${esc(p.examTitle)}</strong>
+            </div>
+            <div class="row gap-6">
+              <span id="top-sync-pill" class="pill" style="cursor:pointer;">☁️ Sync</span>
+              <button id="btn-top-lock" class="pill">🔒 Lock</button>
+              <button id="btn-top-account" class="pill">👤</button>
+            </div>
+          </div>
+          <div class="row-between" style="border-top:1px solid var(--border);padding-top:6px;">
+            <div>
+              <div id="live-date-label" style="font-size:12px;font-weight:800;">${esc(formatLiveDate())}</div>
+              <div id="live-clock-label" style="font-size:11.5px;font-weight:800;color:var(--primary);">${esc(formatLiveTime())}</div>
+            </div>
+            <input id="top-date-picker" class="pill" type="date" value="${esc(state.selectedDate)}" style="font-family:inherit;" />
+          </div>
+        </div>` : ''}
+      ${bodyHtml}
+      <div class="bottom-nav">
+        <button class="nav-btn ${state.tab === 'dashboard' ? 'active' : ''}" data-nav="dashboard"><span>🏠</span><span>Home</span></button>
+        <button class="nav-btn ${state.tab === 'planner' ? 'active' : ''}" data-nav="planner"><span>📅</span><span>Planner</span></button>
+        <button class="nav-btn ${state.tab === 'report' ? 'active' : ''}" data-nav="report"><span>📊</span><span>Report</span></button>
+        <button class="nav-btn ${state.tab === 'notes' ? 'active' : ''}" data-nav="notes"><span>📝</span><span>Notes</span></button>
+        <button class="nav-btn ${state.tab === 'chat' ? 'active' : ''}" data-nav="chat"><span>💬</span><span>Chat</span>${unreadChat > 0 ? `<span class="nav-badge">${unreadChat}</span>` : ''}</button>
+      </div>
+    `;
+
+    renderTopSyncPill();
+    bindEvents();
+    renderOverlay();
+    renderModal();
+    renderToast();
+
+    if (state.tab === 'chat') {
+      const feed = document.getElementById('chat-feed');
+      if (feed) feed.scrollTop = feed.scrollHeight;
+    }
+  }
+
+  function bindEvents() {
+    document.querySelectorAll('[data-nav]').forEach(btn => {
+      btn.onclick = () => {
+        touchActivity();
+        state.tab = btn.dataset.nav;
+        if (state.tab === 'chat') syncChatAndCalls();
+        render();
+      };
+    });
+
+    const accBtn1 = document.getElementById('btn-open-account');
+    const accBtn2 = document.getElementById('btn-top-account');
+    if (accBtn1) accBtn1.onclick = () => openModal({ type: 'account' });
+    if (accBtn2) accBtn2.onclick = () => openModal({ type: 'account' });
+
+    const syncPill = document.getElementById('top-sync-pill');
+    if (syncPill) syncPill.onclick = () => openConfirm('☁️ Load Cloud Data?', 'Load the latest study data from the cloud?', () => pullPlannerCloud(true));
+
+    const lockBtn = document.getElementById('btn-top-lock');
+    if (lockBtn) lockBtn.onclick = () => openConfirm('🔒 Lock App Now?', 'Lock the app right now?', () => { state.isAppLocked = true; renderOverlay(); });
+
+    const dp = document.getElementById('top-date-picker');
+    if (dp) dp.onchange = (e) => {
+      state.selectedDate = e.target.value || todayIso();
+      state.planner = ensureTasksForDate(state.planner, state.selectedDate);
+      render();
+    };
+
+    // Dashboard controls
+    const editTarget = document.getElementById('btn-edit-target');
+    if (editTarget) editTarget.onclick = () => {
+      const val = prompt('Daily Study Hours Goal (0.5 - 24):', String(state.planner.dailyTargetHours || 8));
+      const num = Number(val);
+      if (val && num >= 0.5 && num <= 24) {
+        mutatePlanner(p => { p.dailyTargetHours = num; return p; });
+        showToast(`🎯 Daily target set to ${num}h`);
+      }
+    };
+
+    document.querySelectorAll('[data-select-timer]').forEach(el => {
+      el.onclick = () => {
+        if (state.planner.timerSession.running) { showToast('⏸️ Pause or Save timer before switching'); return; }
+        const sid = el.dataset.selectTimer || null;
+        mutatePlanner(p => { p.timerSession.subId = sid; return p; });
+      };
+    });
+
+    const startBtn = document.getElementById('btn-timer-start');
+    if (startBtn) startBtn.onclick = () => {
+      mutatePlanner(p => { p.timerSession.running = true; p.timerSession.startedAt = Date.now(); return p; });
+    };
+    const pauseBtn = document.getElementById('btn-timer-pause');
+    if (pauseBtn) pauseBtn.onclick = () => {
+      mutatePlanner(p => {
+        p.timerSession.accumulatedSec = currentTimerSeconds(p.timerSession);
+        p.timerSession.running = false;
+        p.timerSession.startedAt = null;
+        return p;
+      });
+    };
+    const saveTimerBtn = document.getElementById('btn-timer-save');
+    if (saveTimerBtn) saveTimerBtn.onclick = () => {
+      const sec = currentTimerSeconds(state.planner.timerSession);
+      if (sec <= 0) { showToast('⚠️ Start the timer first'); return; }
+      const key = state.planner.timerSession.subId || BLANK_STUDY_KEY;
+      openConfirm('💾 Save Study Time?', `Save ${formatHMS(sec)} to Today's Study (${state.selectedDate})?`, () => {
+        mutatePlanner(p => {
+          const dayMap = { ...(p.dailyStudySec[state.selectedDate] || {}) };
+          dayMap[key] = (Number(dayMap[key]) || 0) + sec;
+          p.dailyStudySec = { ...p.dailyStudySec, [state.selectedDate]: dayMap };
+          p.timerSession = { ...p.timerSession, running: false, startedAt: null, accumulatedSec: 0 };
+          return p;
+        });
+        showToast('💾 Study time saved');
+      });
+    };
+    const resetBtn = document.getElementById('btn-timer-reset');
+    if (resetBtn) resetBtn.onclick = () => {
+      if (state.planner.timerSession.running) { showToast('⏸️ Pause before resetting'); return; }
+      openConfirm('⚠️ Reset Timer?', 'Reset stopwatch to 00:00:00?', () => {
+        mutatePlanner(p => { p.timerSession.accumulatedSec = 0; p.timerSession.startedAt = null; return p; });
+      }, true, 'Reset');
+    };
+
+    const toggleUnitStep = (subId, unitIdx, stepIdx) => {
+      const sub = (state.planner.subjects || []).find(s => s.id === subId);
+      if (!sub) return;
+      const steps = (sub.classSteps || [])[unitIdx] || [false, false, false];
+      const willDone = !steps[stepIdx];
+      if (willDone && stepIdx > 0 && !steps[stepIdx - 1]) {
+        showToast(`⚠️ Complete step ${stepIdx} first!`);
+        return;
+      }
+      mutatePlanner(p => {
+        p.subjects = p.subjects.map(s => {
+          if (s.id !== subId) return s;
+          const nextSteps = s.classSteps.map((row, idx) => idx === unitIdx ? row.map((v, j) => j === stepIdx ? willDone : v) : row);
+          let nextCurrent = s.currentClassIdx;
+          if (willDone && stepIdx === 2) {
+            const nextUndone = nextSteps.findIndex((r, idx) => idx > unitIdx && !(r[0] && r[1] && r[2]));
+            if (nextUndone >= 0) nextCurrent = nextUndone;
+          }
+          return { ...s, classSteps: nextSteps, currentClassIdx: nextCurrent };
+        });
+        if (willDone && stepIdx === 2) {
+          const hist = p.dailyHistory[state.selectedDate] || { smsComments: {}, completedLog: [] };
+          p.dailyHistory[state.selectedDate] = { ...hist, completedLog: [...(hist.completedLog || []), `${sub.name} - ${shortUnitFor(sub.kind)} #${unitIdx + 1}`] };
+        }
+        return p;
+      });
+      if (willDone && stepIdx === 2 && (sub.kind === 'TESTBOOK' || sub.kind === 'PRACTICE')) {
+        openModal({ type: 'score_dialog', sub, unitNum: unitIdx + 1 });
+      }
+    };
+
+    document.querySelectorAll('[data-toggle-task]').forEach(el => {
+      el.onclick = () => {
+        const ref = parseAutoStepTask(el.dataset.toggleTask);
+        if (ref) toggleUnitStep(ref.subjectId, ref.classNumber - 1, ref.stepIdx);
+      };
+    });
+
+    document.querySelectorAll('[data-dash-step]').forEach(el => {
+      el.onclick = () => {
+        const [sid, stStr] = el.dataset.dashStep.split(':');
+        const sub = (state.planner.subjects || []).find(s => s.id === sid);
+        if (sub) toggleUnitStep(sid, Math.min(sub.totalClasses - 1, Math.max(0, sub.currentClassIdx)), Number(stStr));
+      };
+    });
+
+    document.querySelectorAll('[data-dash-unit]').forEach(el => {
+      el.onclick = () => {
+        const [sid, idxStr] = el.dataset.dashUnit.split(':');
+        mutatePlanner(p => {
+          p.subjects = p.subjects.map(s => s.id === sid ? { ...s, currentClassIdx: Number(idxStr) } : s);
+          return p;
+        });
+      };
+    });
+
+    document.querySelectorAll('[data-log-score]').forEach(el => {
+      el.onclick = () => {
+        const sub = (state.planner.subjects || []).find(s => s.id === el.dataset.logScore);
+        if (sub) openModal({ type: 'score_dialog', sub, unitNum: (sub.currentClassIdx || 0) + 1 });
+      };
+    });
+
+    // Planner controls
+    const pSearch = document.getElementById('planner-search-input');
+    if (pSearch) pSearch.oninput = (e) => { state.plannerSearch = e.target.value; render(); };
+    document.querySelectorAll('[data-planner-filter]').forEach(b => b.onclick = () => { state.plannerFilter = b.dataset.plannerFilter; render(); });
+    const addSubBtn = document.getElementById('btn-add-subject');
+    if (addSubBtn) addSubBtn.onclick = () => openModal({ type: 'subject_editor', sub: null });
+    document.querySelectorAll('[data-edit-subject]').forEach(b => b.onclick = () => {
+      const sub = (state.planner.subjects || []).find(s => s.id === b.dataset.editSubject);
+      if (sub) openModal({ type: 'subject_editor', sub });
+    });
+    document.querySelectorAll('[data-toggle-active]').forEach(b => b.onclick = () => {
+      const sid = b.dataset.toggleActive;
+      mutatePlanner(p => {
+        p.subjects = p.subjects.map(s => s.id === sid ? { ...s, isActiveOnDashboard: !s.isActiveOnDashboard } : s);
+        return p;
+      });
+    });
+    document.querySelectorAll('[data-toggle-weak]').forEach(b => b.onclick = () => {
+      const sid = b.dataset.toggleWeak;
+      mutatePlanner(p => {
+        p.subjects = p.subjects.map(s => s.id === sid ? { ...s, weakTopic: !s.weakTopic } : s);
+        return p;
+      });
+    });
+    document.querySelectorAll('[data-toggle-rev]').forEach(b => b.onclick = () => {
+      const [sid, rk] = b.dataset.toggleRev.split(':');
+      mutatePlanner(p => {
+        p.subjects = p.subjects.map(s => s.id === sid ? { ...s, revisions: { ...(s.revisions || {}), [rk]: !(s.revisions && s.revisions[rk]) } } : s);
+        return p;
+      });
+    });
+
+    // Report controls
+    const calPrev = document.getElementById('cal-prev');
+    if (calPrev) calPrev.onclick = () => {
+      if (state.calMonth === 0) { state.calYear--; state.calMonth = 11; } else state.calMonth--;
+      render();
+    };
+    const calNext = document.getElementById('cal-next');
+    if (calNext) calNext.onclick = () => {
+      if (state.calMonth === 11) { state.calYear++; state.calMonth = 0; } else state.calMonth++;
+      render();
+    };
+    document.querySelectorAll('[data-cal-day]').forEach(el => el.onclick = () => {
+      state.selectedDate = el.dataset.calDay;
+      state.inspectedGraphDate = el.dataset.calDay;
+      openModal({ type: 'date_detail', dateIso: el.dataset.calDay });
+      render();
+    });
+    document.querySelectorAll('[data-chart-mode]').forEach(b => b.onclick = () => { state.chartMode = b.dataset.chartMode; render(); });
+    document.querySelectorAll('[data-graph-iso]').forEach(el => el.onclick = () => {
+      state.inspectedGraphDate = el.dataset.graphIso;
+      render();
+    });
+    document.querySelectorAll('[data-open-date-report]').forEach(b => b.onclick = () => openModal({ type: 'date_detail', dateIso: b.dataset.openDateReport }));
+
+    // Notes controls
+    const nUnlockBtn = document.getElementById('btn-notes-unlock');
+    if (nUnlockBtn) nUnlockBtn.onclick = () => {
+      const val = document.getElementById('notes-unlock-pin').value;
+      if (verifyPinOrMaster(val, state.planner.security.notesPin, effectiveAuthPass(state.authConfig, 'lock'))) {
+        state.isNotesUnlocked = true; render();
+      } else showToast('❌ Incorrect password!');
+    };
+    const addNoteBtn = document.getElementById('btn-open-note-popup');
+    if (addNoteBtn) addNoteBtn.onclick = () => openModal({ type: 'note_composer' });
+    document.querySelectorAll('[data-edit-note]').forEach(b => b.onclick = () => {
+      const note = (state.planner.notes || []).find(n => n.id === b.dataset.editNote);
+      if (note) openModal({ type: 'note_composer', note });
+    });
+    document.querySelectorAll('[data-del-note]').forEach(b => b.onclick = () => {
+      openConfirm('🗑️ Delete Note?', 'Delete this note?', () => {
+        mutatePlanner(p => { p.notes = p.notes.filter(n => n.id !== b.dataset.delNote); return p; });
+      }, true, 'Delete');
+    });
+    document.querySelectorAll('[data-toggle-pwork]').forEach(el => el.onclick = () => {
+      const nid = el.dataset.togglePwork;
+      mutatePlanner(p => { p.notes = p.notes.map(n => n.id === nid ? { ...n, isDone: !n.isDone } : n); return p; });
+    });
+    document.querySelectorAll('[data-toggle-ntask]').forEach(el => el.onclick = () => {
+      const tid = el.dataset.toggleNtask;
+      mutatePlanner(p => {
+        p.notesTasks = p.notesTasks.map(t => t.id === tid ? { ...t, done: !t.done, completedDateIso: !t.done ? state.selectedDate : '' } : t);
+        return p;
+      });
+    });
+    document.querySelectorAll('[data-del-ntask]').forEach(b => b.onclick = () => {
+      mutatePlanner(p => { p.notesTasks = p.notesTasks.filter(t => t.id !== b.dataset.delNtask); return p; });
+    });
+    const addRtnBtn = document.getElementById('btn-add-routine');
+    if (addRtnBtn) addRtnBtn.onclick = () => {
+      const title = prompt('Routine Reminder Title:', 'Morning Revision');
+      if (!title || !title.trim()) return;
+      const hm = prompt('Time in 24h HH:MM (e.g. 06:30):', '06:30') || '06:30';
+      const [hh, mm] = hm.split(':').map(Number);
+      mutatePlanner(p => {
+        p.routineReminders.push({ id: uid('rr'), title: title.trim(), hour: Math.min(23, Math.max(0, hh || 6)), minute: Math.min(59, Math.max(0, mm || 0)), enabled: true });
+        return p;
+      });
+    };
+    document.querySelectorAll('[data-toggle-routine-done]').forEach(el => el.onclick = () => {
+      const rid = el.dataset.toggleRoutineDone;
+      mutatePlanner(p => {
+        const dm = { ...((p.dailyRoutineDoneByDate || {})[state.selectedDate] || {}) };
+        dm[rid] = !dm[rid];
+        p.dailyRoutineDoneByDate = { ...p.dailyRoutineDoneByDate, [state.selectedDate]: dm };
+        return p;
+      });
+    });
+    document.querySelectorAll('[data-toggle-routine-en]').forEach(b => b.onclick = () => {
+      const rid = b.dataset.toggleRoutineEn;
+      mutatePlanner(p => {
+        p.routineReminders = p.routineReminders.map(r => r.id === rid ? { ...r, enabled: !r.enabled } : r);
+        return p;
+      });
+    });
+    document.querySelectorAll('[data-del-routine]').forEach(b => b.onclick = () => {
+      mutatePlanner(p => { p.routineReminders = p.routineReminders.filter(r => r.id !== b.dataset.delRoutine); return p; });
+    });
+
+    // Chat controls
+    const cUnlockBtn = document.getElementById('btn-chat-unlock');
+    if (cUnlockBtn) cUnlockBtn.onclick = () => {
+      const val = document.getElementById('chat-unlock-pin').value;
+      if (verifyPinOrMaster(val, state.planner.security.chatPin, effectiveAuthPass(state.authConfig, 'lock'))) {
+        state.isChatUnlocked = true; render();
+      } else showToast('❌ Incorrect password!');
+    };
+    const chatOptsBtn = document.getElementById('btn-chat-options');
+    const chatMenuBtn = document.getElementById('btn-chat-menu');
+    if (chatOptsBtn) chatOptsBtn.onclick = () => openModal({ type: 'chat_options' });
+    if (chatMenuBtn) chatMenuBtn.onclick = () => openModal({ type: 'chat_options' });
+
+    const startOutgoingCall = async (mode) => {
+      const callee = partnerOf(state.currentUser);
+      const sig = {
+        callId: uid('call'),
+        caller: state.currentUser,
+        callee,
+        mode,
+        status: 'ringing',
+        createdAt: Date.now(),
+        acceptedAt: 0,
+        updatedAt: Date.now(),
+        deliveredAt: 0
+      };
+      state.callSignal = sig;
+      state.callMuted = false;
+      state.callCamOff = false;
+      state.callSeconds = 0;
+      renderOverlay();
+      await rtdbFetch('chats/call_session', 'PUT', sig).catch(() => showToast('⚠️ Could not reach call server'));
+    };
+    const vCallBtn = document.getElementById('btn-call-video');
+    const aCallBtn = document.getElementById('btn-call-voice');
+    if (vCallBtn) vCallBtn.onclick = () => startOutgoingCall('video');
+    if (aCallBtn) aCallBtn.onclick = () => startOutgoingCall('voice');
+
+    document.querySelectorAll('[data-msg-menu]').forEach(el => el.onclick = () => {
+      const msg = (state.chat.messages || []).find(m => m.id === el.dataset.msgMenu);
+      if (msg) openModal({ type: 'msg_menu', msg });
+    });
+
+    const cInput = document.getElementById('chat-text-input');
+    if (cInput) {
+      cInput.oninput = (e) => {
+        state.chatText = e.target.value;
+        rtdbFetch(`chats/chat_open_presence/${slugOf(state.currentUser)}/devices/${getDeviceId()}`, 'PUT', {
+          open: true, typing: Boolean(state.chatText.trim()), typingAt: Date.now(), updatedAt: Date.now()
+        }).catch(() => {});
+      };
+      cInput.onkeydown = (e) => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); sendChatMessage(); } };
+    }
+    const cSend = document.getElementById('btn-chat-send');
+    if (cSend) cSend.onclick = sendChatMessage;
+    const cEmoji = document.getElementById('btn-chat-emoji');
+    if (cEmoji) cEmoji.onclick = () => { state.showEmojiBar = !state.showEmojiBar; render(); };
+    document.querySelectorAll('[data-add-emoji]').forEach(b => b.onclick = () => { state.chatText += b.dataset.addEmoji; render(); });
+    const cRepCancel = document.getElementById('btn-cancel-reply');
+    if (cRepCancel) cRepCancel.onclick = () => { state.replyTo = null; render(); };
+    const cEditCancel = document.getElementById('btn-cancel-edit');
+    if (cEditCancel) cEditCancel.onclick = () => { state.editingMsg = null; state.chatText = ''; render(); };
+    const cAttachClear = document.getElementById('btn-clear-attach');
+    if (cAttachClear) cAttachClear.onclick = () => { state.pendingAttachment = null; render(); };
+
+    const cFileInput = document.getElementById('chat-file-input');
+    if (cFileInput) cFileInput.onchange = async (e) => {
+      const file = e.target.files && e.target.files[0];
+      if (!file) return;
+      if (file.size > 8 * 1024 * 1024) { showToast('⚠️ Choose a file under 8 MB'); return; }
+      if (file.type.startsWith('image/')) {
+        const dataUrl = await compressImageFile(file, 1080, 0.78);
+        state.pendingAttachment = { kind: 'photo', name: file.name, size: file.size, dataUrl };
+      } else {
+        const dataUrl = await new Promise(res => { const r = new FileReader(); r.onload = () => res(String(r.result || '')); r.readAsDataURL(file); });
+        state.pendingAttachment = { kind: file.type.startsWith('video/') ? 'video' : 'doc', name: file.name, size: file.size, dataUrl };
+      }
+      render();
+    };
+
+    const cMic = document.getElementById('btn-chat-mic');
+    if (cMic) cMic.onclick = toggleVoiceRecording;
+  }
+
+  let webRec = null;
+  let webRecChunks = [];
+  let webRecTimer = null;
+  async function toggleVoiceRecording() {
+    if (state.isRecordingVoice && webRec) {
+      webRec.stop();
+      return;
+    }
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      webRecChunks = [];
+      webRec = new MediaRecorder(stream);
+      state.isRecordingVoice = true;
+      state.voiceRecSec = 0;
+      webRecTimer = setInterval(() => { state.voiceRecSec++; const b = document.getElementById('btn-chat-mic'); if (b) b.textContent = `⏹ ${state.voiceRecSec}s`; }, 1000);
+      webRec.ondataavailable = (ev) => { if (ev.data && ev.data.size > 0) webRecChunks.push(ev.data); };
+      webRec.onstop = () => {
+        clearInterval(webRecTimer);
+        stream.getTracks().forEach(t => t.stop());
+        const dur = state.voiceRecSec;
+        state.isRecordingVoice = false;
+        state.voiceRecSec = 0;
+        const blob = new Blob(webRecChunks, { type: webRec.mimeType || 'audio/webm' });
+        const r = new FileReader();
+        r.onload = () => {
+          state.pendingAttachment = { kind: 'voice', name: `Voice ${formatHMS(dur).slice(3)}`, size: blob.size, dataUrl: String(r.result || '') };
+          sendChatMessage();
+        };
+        r.readAsDataURL(blob);
+      };
+      webRec.start();
+      render();
+    } catch {
+      showToast('⚠️ Microphone permission needed for voice notes');
+    }
+  }
+
+  async function sendChatMessage() {
+    const txt = (state.chatText || '').trim();
+    if (!txt && !state.pendingAttachment) return;
+    if (state.editingMsg) {
+      const eid = state.editingMsg.id;
+      state.chat.messages = state.chat.messages.map(m => m.id === eid ? { ...m, text: txt, edited: true, editedAt: formatTimeShort() } : m);
+      state.editingMsg = null;
+    } else {
+      const msg = {
+        id: uid('msg'),
+        sender: state.currentUser,
+        text: txt,
+        photo: '',
+        attachment: state.pendingAttachment || null,
+        replyTo: state.replyTo || null,
+        time: formatTimeShort(),
+        sentAt: Date.now(),
+        marked: false,
+        edited: false,
+        editedAt: '',
+        seen: false
+      };
+      state.chat.messages = [...(state.chat.messages || []), msg];
+    }
+    state.chatText = '';
+    state.pendingAttachment = null;
+    state.replyTo = null;
+    state.showEmojiBar = false;
+    state.chat.updatedAt = Date.now();
+    saveJson(LS.chat, state.chat);
+    render();
+    await rtdbFetch('chats/shared_dual_chat', 'PUT', state.chat).catch(() => showToast('⚠️ Could not sync message'));
+  }
+
+  // Live ticks (1s clock + stopwatch + call duration; 4s background sync)
+  window.addEventListener('online', () => { state.isOnline = true; renderOverlay(); });
+  window.addEventListener('offline', () => { state.isOnline = false; renderOverlay(); });
+  ['click', 'keydown', 'touchstart'].forEach(ev => window.addEventListener(ev, touchActivity, { passive: true }));
+
+  setInterval(() => {
+    const now = Date.now();
+    const dLbl = document.getElementById('live-date-label');
+    const cLbl = document.getElementById('live-clock-label');
+    if (dLbl) dLbl.textContent = formatLiveDate(now);
+    if (cLbl) cLbl.textContent = formatLiveTime(now);
+
+    if (state.currentUser && state.planner.timerSession.running) {
+      const sec = currentTimerSeconds(state.planner.timerSession);
+      const tEl = document.getElementById('live-timer-clock');
+      if (tEl) tEl.textContent = formatHMS(sec);
+      const savedToday = Object.values(state.planner.dailyStudySec[state.selectedDate] || {}).reduce((a, b) => a + (Number(b) || 0), 0);
+      const tot = savedToday + sec;
+      const targetSec = Math.max(1, Math.round((state.planner.dailyTargetHours || 8) * 3600));
+      const hrsLbl = Number.isInteger(state.planner.dailyTargetHours) ? String(state.planner.dailyTargetHours) : String(state.planner.dailyTargetHours);
+      const totEl = document.getElementById('live-today-total');
+      const leftEl = document.getElementById('live-left-label');
+      if (totEl) totEl.textContent = `${formatHMS(tot)} / ${hrsLbl}h`;
+      if (leftEl) leftEl.textContent = tot >= targetSec ? '🏆 Target Achieved!' : `⏳ Left: ${formatHMS(Math.max(0, targetSec - tot))}`;
+    }
+
+    if (state.callSignal && state.callSignal.status === 'accepted') {
+      state.callSeconds += 1;
+      const oEl = document.querySelector('#overlay-root .call-overlay');
+      if (oEl) renderOverlay();
+    }
+
+    if (state.currentUser && state.planner.security.lockOnStart && !state.isAppLocked && (now - state.lastActivityAt) >= AUTO_LOCK_MS) {
+      state.isAppLocked = true;
+      renderOverlay();
+    }
+  }, 1000);
+
+  setInterval(() => {
+    if (state.currentUser) {
+      syncChatAndCalls();
+    }
+  }, 3500);
+
+  // Boot
+  if (state.currentUser) {
+    enterSession(state.currentUser, state.currentEmail, state.loginMethod);
+  } else {
+    render();
+    rtdbFetch('auth/credentials_config').then(cfg => {
+      if (cfg) { state.authConfig = { ...defaultAuthConfig(), ...cfg }; saveJson(LS.authCfg, state.authConfig); }
+    }).catch(() => {});
+  }
+})();
+</script>
+</body>
+</html>
