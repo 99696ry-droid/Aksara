@@ -7,6 +7,8 @@
 <meta name="apple-mobile-web-app-capable" content="yes" />
 <meta name="apple-mobile-web-app-status-bar-style" content="default" />
 <meta name="apple-mobile-web-app-title" content="AKSARA" />
+<link rel="icon" type="image/png" href="./aksara_logo.png" />
+<link rel="apple-touch-icon" href="./aksara_logo.png" />
 <link rel="manifest" href="./manifest.webmanifest" />
 <title>AKSARA</title>
 <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-app-compat.js"></script>
@@ -574,6 +576,65 @@
   .muted { color: var(--muted); font-size: 11px; }
   .mono { font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace; }
   .sr-file { position: absolute; width: 1px; height: 1px; opacity: 0; overflow: hidden; pointer-events: none; }
+
+  .logo-frame {
+    background: #FFFFFF;
+    border-radius: 26px;
+    border: 1.5px solid var(--border);
+    box-shadow: 0 8px 22px rgba(44, 36, 32, 0.14);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 8px;
+    overflow: hidden;
+  }
+  .logo-frame img {
+    width: 100%;
+    height: 100%;
+    object-fit: contain;
+    display: block;
+  }
+
+  .online-dot {
+    width: 10px;
+    height: 10px;
+    border-radius: 50%;
+    background: #22C55E;
+    border: 2px solid var(--wa-teal);
+    display: inline-block;
+    flex-shrink: 0;
+  }
+
+  .chat-banner {
+    position: fixed;
+    top: max(10px, env(safe-area-inset-top));
+    left: 50%;
+    transform: translateX(-50%);
+    z-index: 125;
+    width: calc(100% - 24px);
+    max-width: 440px;
+    background: #0F172A;
+    color: #fff;
+    border: 1px solid rgba(255,255,255,0.16);
+    border-radius: 14px;
+    padding: 10px 12px;
+    box-shadow: 0 10px 28px rgba(0,0,0,0.34);
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    cursor: pointer;
+  }
+
+  .search-strip {
+    background: var(--card);
+    border-bottom: 1px solid var(--border);
+    padding: 6px 10px;
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    flex-shrink: 0;
+  }
 </style>
 </head>
 <body>
@@ -582,12 +643,15 @@
 </div>
 <div id="modal-root"></div>
 <div id="overlay-root"></div>
+<div id="banner-root"></div>
 <div id="toast-root"></div>
 <script>
 (() => {
   'use strict';
 
   const APP_VERSION = '1.0.15';
+  const WEB_VERSION_CODE = 15;
+  const RELEASE_URL = 'https://github.com/99696ry-droid/Aksara/releases/latest';
   const RTDB_BASE_URL = 'https://project-e227244d-649f-496a-8a1-default-rtdb.asia-southeast1.firebasedatabase.app';
   const FIREBASE_WEB_CONFIG = {
     apiKey: ['AIzaSyA-q32zIsjM', 'RN97Dc_ftoKUUGmKdHaQ8MM'].join(''),
@@ -1127,7 +1191,7 @@
     return acc + Math.max(0, Math.floor((Date.now() - Number(ts.startedAt)) / 1000));
   }
 
-  async function rtdbFetch(path, method = 'GET', body = null) {
+  async function rtdbFetch(path, method = 'GET', body = null, forceFresh = false) {
     let url = `${RTDB_BASE_URL}/${path.replace(/^\/+/, '')}.json`;
     try {
       const user = firebaseAuth && firebaseAuth.currentUser;
@@ -1136,7 +1200,14 @@
         if (token) url += `?auth=${encodeURIComponent(token)}`;
       }
     } catch {}
-    const opts = { method, headers: { 'Content-Type': 'application/json' } };
+    const opts = {
+      method,
+      headers: { 'Content-Type': 'application/json' }
+    };
+    if (forceFresh) {
+      opts.cache = 'no-store';
+      opts.headers['Cache-Control'] = 'no-cache';
+    }
     if (body !== null) opts.body = JSON.stringify(body);
     const res = await fetch(url, opts);
     if (!res.ok) throw new Error(`HTTP ${res.status}`);
@@ -1247,6 +1318,10 @@
     callSeconds: 0,
     isRecordingVoice: false,
     voiceRecSec: 0,
+    showChatSearch: false,
+    updateGate: null,
+    chatBanner: null,
+    lastAlertMsgId: '',
     toast: null
   };
 
@@ -1258,6 +1333,133 @@
     renderToast();
     clearTimeout(toastTimer);
     toastTimer = setTimeout(() => { state.toast = null; renderToast(); }, 3000);
+  }
+
+  let chatBannerTimer = null;
+  function renderChatBanner() {
+    const root = document.getElementById('banner-root');
+    if (!root) return;
+    const b = state.chatBanner;
+    if (!b) { root.innerHTML = ''; return; }
+    root.innerHTML = `
+      <div class="chat-banner" id="in-app-chat-banner">
+        <div class="col gap-4" style="min-width:0;flex:1;">
+          <strong style="font-size:12.5px;">💬 ${esc(b.sender)}</strong>
+          <div style="font-size:12px;opacity:0.9;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${esc(b.text)}</div>
+        </div>
+        <span class="pill" style="background:var(--wa-teal);color:#fff;border-color:transparent;font-size:10px;">Open</span>
+      </div>`;
+    const el = document.getElementById('in-app-chat-banner');
+    if (el) {
+      el.onclick = () => {
+        state.chatBanner = null;
+        renderChatBanner();
+        state.tab = 'chat';
+        render();
+        syncChatAndCalls();
+      };
+    }
+  }
+
+  function showChatBanner(sender, text) {
+    state.chatBanner = { sender, text };
+    renderChatBanner();
+    clearTimeout(chatBannerTimer);
+    chatBannerTimer = setTimeout(() => { state.chatBanner = null; renderChatBanner(); }, 4500);
+  }
+
+  function playWebMessageChime() {
+    try {
+      const ctx = new (window.AudioContext || window.webkitAudioContext)();
+      const now = ctx.currentTime;
+      const playTone = (freq, start, dur) => {
+        const osc = ctx.createOscillator();
+        const gain = ctx.createGain();
+        osc.type = 'sine';
+        osc.frequency.setValueAtTime(freq, start);
+        gain.gain.setValueAtTime(0.001, start);
+        gain.gain.exponentialRampToValueAtTime(0.08, start + 0.02);
+        gain.gain.exponentialRampToValueAtTime(0.001, start + dur);
+        osc.connect(gain);
+        gain.connect(ctx.destination);
+        osc.start(start);
+        osc.stop(start + dur);
+      };
+      playTone(698, now, 0.14);
+      playTone(880, now + 0.11, 0.18);
+      setTimeout(() => { try { ctx.close(); } catch {} }, 500);
+    } catch {}
+  }
+
+  function parseVersionSegments(rawTag) {
+    return String(rawTag || '').trim().replace(/^v/i, '').split(/[.\-_]/).map(seg => {
+      const m = seg.match(/^\d+/);
+      return m ? Number(m[0]) : null;
+    }).filter(x => x !== null);
+  }
+
+  function compareVersionTags(a, b) {
+    const sa = parseVersionSegments(a);
+    const sb = parseVersionSegments(b);
+    if (!sa.length && !sb.length) return 0;
+    const maxLen = Math.max(sa.length, sb.length);
+    for (let i = 0; i < maxLen; i++) {
+      const va = sa[i] || 0;
+      const vb = sb[i] || 0;
+      if (va !== vb) return va < vb ? -1 : 1;
+    }
+    return 0;
+  }
+
+  function isWebUpdateRequired(gate) {
+    if (!gate) return false;
+    if ((Number(gate.minSupportedVersionCode) || 0) > WEB_VERSION_CODE) return true;
+    if (gate.forceUpdate && (Number(gate.latestVersionCode) || 0) > WEB_VERSION_CODE) return true;
+    if (gate.latestVersionName && compareVersionTags(gate.latestVersionName, APP_VERSION) > 0) return true;
+    return false;
+  }
+
+  async function checkWebUpdateGate() {
+    try {
+      const [rtdbGate, ghRes] = await Promise.all([
+        rtdbFetch('app_config/version_gate', 'GET', null, true).catch(() => null),
+        fetch('https://api.github.com/repos/99696ry-droid/Aksara/releases/latest', {
+          cache: 'no-store',
+          headers: { 'Accept': 'application/vnd.github+json' }
+        }).then(r => r.ok ? r.json() : null).catch(() => null)
+      ]);
+      let effectiveGate = null;
+      if (rtdbGate && typeof rtdbGate === 'object') {
+        effectiveGate = {
+          minSupportedVersionCode: Number(rtdbGate.minSupportedVersionCode) || 0,
+          latestVersionCode: Number(rtdbGate.latestVersionCode) || 0,
+          latestVersionName: String(rtdbGate.latestVersionName || ''),
+          downloadUrl: String(rtdbGate.downloadUrl || RELEASE_URL),
+          message: String(rtdbGate.message || ''),
+          forceUpdate: Boolean(rtdbGate.forceUpdate)
+        };
+      }
+      if (ghRes && ghRes.tag_name) {
+        const apkAsset = Array.isArray(ghRes.assets) ? ghRes.assets.find(a => a && String(a.name || '').toLowerCase().endsWith('.apk') && a.browser_download_url) : null;
+        const ghGate = {
+          minSupportedVersionCode: 0,
+          latestVersionCode: 0,
+          latestVersionName: String(ghRes.tag_name || ''),
+          downloadUrl: (apkAsset && apkAsset.browser_download_url) || ghRes.html_url || RELEASE_URL,
+          message: String(ghRes.body || '').trim().slice(0, 240),
+          forceUpdate: true
+        };
+        if (isWebUpdateRequired(ghGate) && (!effectiveGate || !isWebUpdateRequired(effectiveGate) || compareVersionTags(ghGate.latestVersionName, effectiveGate.latestVersionName) > 0)) {
+          effectiveGate = { ...(effectiveGate || {}), ...ghGate, minSupportedVersionCode: Math.max((effectiveGate && effectiveGate.minSupportedVersionCode) || 0, 0) };
+        }
+      }
+      if (effectiveGate && isWebUpdateRequired(effectiveGate)) {
+        state.updateGate = effectiveGate;
+        renderOverlay();
+      } else {
+        state.updateGate = null;
+      }
+    } catch {}
   }
 
   function touchActivity() {
@@ -1344,8 +1546,10 @@
       }
 
       if (remoteChat) {
+        const prevIds = new Set((state.chat.messages || []).map(m => m.id));
         let merged = mergeChatStates(state.chat, remoteChat);
         const canRead = state.tab === 'chat' && !state.isAppLocked && (!state.planner.security.lockChat || state.isChatUnlocked);
+        const incomingNew = merged.messages.filter(m => !prevIds.has(m.id) && m.sender !== state.currentUser && !m.seen);
         let sawChange = false;
         if (canRead) {
           merged.messages = merged.messages.map(m => {
@@ -1355,6 +1559,18 @@
         }
         state.chat = merged;
         saveJson(LS.chat, state.chat);
+        if (incomingNew.length > 0 && state.authConfig.userChatNotificationsDisabled !== true) {
+          const latestMsg = incomingNew[incomingNew.length - 1];
+          if (latestMsg && latestMsg.id !== state.lastAlertMsgId) {
+            state.lastAlertMsgId = latestMsg.id;
+            const preview = latestMsg.text || (latestMsg.attachment ? `📎 ${latestMsg.attachment.name}` : '📷 Photo');
+            playWebMessageChime();
+            if (!canRead) {
+              showChatBanner(state.partnerProfile.name || partner, preview);
+            }
+            triggerBrowserNotification(`💬 ${state.partnerProfile.name || partner}`, preview);
+          }
+        }
         if (sawChange) {
           state.chat.updatedAt = Date.now();
           await rtdbFetch('chats/shared_dual_chat', 'PUT', state.chat);
@@ -1668,7 +1884,7 @@
       state.loginBusy = false;
       const code = (e && e.code) || '';
       if (code === 'auth/unauthorized-domain') {
-        state.loginError = `Add "${location.hostname}" to Firebase Console -> Authentication -> Authorized domains (or hold Powered by Rahul Yadav for Security Key).`;
+        state.loginError = `Add "${location.hostname}" to Firebase Console -> Authentication -> Authorized domains.`;
       } else if (code === 'auth/popup-closed-by-user' || code === 'auth/cancelled-popup-request') {
         state.loginError = '';
       } else {
@@ -1712,31 +1928,52 @@
     openModal({ type: 'confirm', title, message, onConfirm, danger, confirmLabel });
   }
 
-  // Interactive SVG Chart Renderer (Weekly 7D / Monthly 30D)
+  // Dual-Axis SVG Chart Renderer (Weekly 7D / Monthly 30D)
+  function computeTimeAxisSpec(maxRawSec) {
+    if (maxRawSec <= 60) return { axisMaxSec: 60, tickSecs: [0, 30, 60], format: s => `${s}s` };
+    if (maxRawSec <= 3600) {
+      const stepMin = maxRawSec <= 600 ? 2 : maxRawSec <= 1800 ? 10 : 15;
+      const topMin = Math.max(stepMin, Math.ceil(maxRawSec / 60 / stepMin) * stepMin);
+      const midMin = Math.round(topMin / 2);
+      return { axisMaxSec: topMin * 60, tickSecs: [0, midMin * 60, topMin * 60], format: s => `${Math.round(s / 60)}m` };
+    }
+    const maxHours = Math.max(1, Math.ceil(maxRawSec / 3600));
+    const stepH = maxHours <= 4 ? 1 : maxHours <= 8 ? 2 : Math.ceil(maxHours / 4);
+    const topH = Math.ceil(maxHours / stepH) * stepH;
+    const midH = Math.round(topH / 2);
+    return { axisMaxSec: topH * 3600, tickSecs: [0, midH * 3600, topH * 3600], format: s => `${Math.round(s / 3600)}h` };
+  }
+
   function buildStudyChartSvg(points, selectedIso) {
-    const W = 380, H = 135, padL = 26, padR = 12, padT = 14, padB = 22;
+    const W = 380, H = 152, padL = 32, padR = 26, padT = 16, padB = 22;
     const plotW = W - padL - padR;
     const plotH = H - padT - padB;
-    const maxSec = Math.max(3600, ...points.map(p => p.seconds || 0));
-    const maxH = maxSec / 3600;
+    const maxRawSec = Math.max(0, ...points.map(p => p.seconds || 0));
+    const timeSpec = computeTimeAxisSpec(maxRawSec);
+    const maxSec = Math.max(1, timeSpec.axisMaxSec);
+    const maxCount = Math.max(2, ...points.map(p => p.completedCount || 0));
     const stepX = points.length > 1 ? plotW / (points.length - 1) : 0;
 
     const coords = points.map((p, i) => {
-      const x = padL + i * stepX;
-      const yTime = padT + plotH - ((p.seconds || 0) / maxSec) * plotH;
-      return { x, yTime, p };
+      const x = points.length > 1 ? padL + i * stepX : padL + plotW / 2;
+      const yTime = padT + plotH - (Math.min(maxSec, p.seconds || 0) / maxSec) * plotH;
+      const yDone = padT + plotH - (Math.min(maxCount, p.completedCount || 0) / maxCount) * plotH;
+      return { x, yTime, yDone, p };
     });
 
     const linePath = coords.map((c, i) => `${i === 0 ? 'M' : 'L'}${c.x.toFixed(1)},${c.yTime.toFixed(1)}`).join(' ');
     const areaPath = coords.length
       ? `${linePath} L${coords[coords.length - 1].x.toFixed(1)},${(padT + plotH).toFixed(1)} L${coords[0].x.toFixed(1)},${(padT + plotH).toFixed(1)} Z`
       : '';
+    const donePath = coords.map((c, i) => `${i === 0 ? 'M' : 'L'}${c.x.toFixed(1)},${c.yDone.toFixed(1)}`).join(' ');
 
-    const gridYs = [0, 0.5, 1].map(f => {
+    const gridYs = timeSpec.tickSecs.map(ts => {
+      const f = ts / maxSec;
       const y = padT + plotH * (1 - f);
-      const lbl = `${(maxH * f).toFixed(1).replace(/\.0$/, '')}h`;
+      const countAtF = Math.round(maxCount * f);
       return `<line x1="${padL}" y1="${y.toFixed(1)}" x2="${W - padR}" y2="${y.toFixed(1)}" stroke="currentColor" stroke-opacity="0.14" stroke-dasharray="3,3" />
-        <text x="2" y="${(y + 3).toFixed(1)}" font-size="8.5" fill="currentColor" fill-opacity="0.55">${lbl}</text>`;
+        <text x="${padL - 4}" y="${(y + 3).toFixed(1)}" text-anchor="end" font-size="8.5" fill="currentColor" fill-opacity="0.62">${esc(timeSpec.format(ts))}</text>
+        <text x="${W - padR + 4}" y="${(y + 3).toFixed(1)}" text-anchor="start" font-size="8.5" fill="#16A34A" fill-opacity="0.82">${countAtF}</text>`;
     }).join('');
 
     const selCoord = coords.find(c => c.p.dateIso === selectedIso);
@@ -1747,21 +1984,70 @@
     const dotsAndLabels = coords.map((c, i) => {
       const isSel = c.p.dateIso === selectedIso;
       const showLbl = points.length <= 8 || i === 0 || i === points.length - 1 || i % 5 === 4 || isSel;
-      const r = isSel ? 5.2 : (points.length <= 8 ? 3.8 : 2.6);
+      const rT = isSel ? 5.0 : (points.length <= 8 ? 3.8 : 2.5);
+      const rD = isSel ? 4.2 : (points.length <= 8 ? 3.0 : 2.0);
       return `
-        ${showLbl ? `<text x="${c.x.toFixed(1)}" y="${H - 5}" text-anchor="middle" font-size="8.5" font-weight="${isSel ? '800' : '600'}" fill="currentColor" fill-opacity="${isSel ? '1' : '0.65'}">${esc(c.p.label)}</text>` : ''}
-        <circle cx="${c.x.toFixed(1)}" cy="${c.yTime.toFixed(1)}" r="${r}" fill="${isSel ? '#16A34A' : '#8C5A48'}" stroke="#fff" stroke-width="1.4" />
-        <circle cx="${c.x.toFixed(1)}" cy="${c.yTime.toFixed(1)}" r="12" fill="transparent" data-graph-iso="${esc(c.p.dateIso)}" style="cursor:pointer" />
+        ${showLbl ? `<text x="${c.x.toFixed(1)}" y="${H - 5}" text-anchor="middle" font-size="8.5" font-weight="${isSel ? '800' : '600'}" fill="currentColor" fill-opacity="${isSel ? '1' : '0.68'}">${esc(c.p.label)}</text>` : ''}
+        <circle cx="${c.x.toFixed(1)}" cy="${c.yDone.toFixed(1)}" r="${rD}" fill="#16A34A" stroke="#fff" stroke-width="1.2" />
+        <circle cx="${c.x.toFixed(1)}" cy="${c.yTime.toFixed(1)}" r="${rT}" fill="${isSel ? '#6B4233' : '#8C5A48'}" stroke="#fff" stroke-width="1.4" />
+        <circle cx="${c.x.toFixed(1)}" cy="${c.yTime.toFixed(1)}" r="13" fill="transparent" data-graph-iso="${esc(c.p.dateIso)}" style="cursor:pointer" />
       `;
     }).join('');
 
-    return `<svg viewBox="0 0 ${W} ${H}" style="width:100%;height:142px;display:block;color:var(--text);">
-      ${gridYs}
-      ${selGuide}
-      ${areaPath ? `<path d="${areaPath}" fill="#8C5A48" fill-opacity="0.14" />` : ''}
-      ${linePath ? `<path d="${linePath}" fill="none" stroke="#8C5A48" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" />` : ''}
-      ${dotsAndLabels}
-    </svg>`;
+    return `
+      <div class="row gap-8" style="justify-content:center;font-size:10px;font-weight:700;">
+        <span style="color:var(--primary);">● Study Time (Left)</span>
+        <span style="color:var(--success);">● Completed Units (Right)</span>
+      </div>
+      <svg viewBox="0 0 ${W} ${H}" style="width:100%;height:152px;display:block;color:var(--text);">
+        ${gridYs}
+        ${selGuide}
+        ${areaPath ? `<path d="${areaPath}" fill="#8C5A48" fill-opacity="0.12" />` : ''}
+        ${linePath ? `<path d="${linePath}" fill="none" stroke="#8C5A48" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" />` : ''}
+        ${donePath ? `<path d="${donePath}" fill="none" stroke="#16A34A" stroke-width="2.0" stroke-dasharray="4,2" stroke-linecap="round" stroke-linejoin="round" />` : ''}
+        ${dotsAndLabels}
+      </svg>`;
+  }
+
+  function buildDashboardSubjectGraphCard(p) {
+    const secMap = (p.dailyStudySec || {})[state.selectedDate] || {};
+    const liveTimerSec = currentTimerSeconds(p.timerSession);
+    const activeTimerKey = p.timerSession.subId || BLANK_STUDY_KEY;
+    const subById = new Map((p.subjects || []).map(s => [s.id, s.name]));
+    const rowsMap = new Map();
+    Object.entries(secMap).forEach(([k, v]) => {
+      const sec = Number(v) || 0;
+      if (sec > 0) rowsMap.set(k, sec);
+    });
+    if (liveTimerSec > 0) {
+      rowsMap.set(activeTimerKey, (rowsMap.get(activeTimerKey) || 0) + liveTimerSec);
+    }
+    const entries = Array.from(rowsMap.entries()).map(([k, sec]) => ({
+      name: k === BLANK_STUDY_KEY ? 'No Subject' : (subById.get(k) || k),
+      sec
+    })).sort((a, b) => b.sec - a.sec);
+    if (!entries.length) return '';
+    const maxEntrySec = Math.max(1, ...entries.map(e => e.sec));
+    return `
+      <div class="card col gap-6">
+        <div class="row-between">
+          <strong style="font-size:12.5px;">📊 Today's Subject Time</strong>
+          <span class="muted">${entries.length} active</span>
+        </div>
+        ${entries.slice(0, 6).map(e => {
+          const wPct = Math.max(4, Math.round((e.sec * 100) / maxEntrySec));
+          return `
+            <div class="col gap-4">
+              <div class="row-between" style="font-size:11px;font-weight:700;">
+                <span style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${esc(e.name)}</span>
+                <span class="mono">${formatHMS(e.sec)}</span>
+              </div>
+              <div class="progress-track" style="height:6px;">
+                <div class="progress-fill" style="width:${wPct}%;background:var(--primary);"></div>
+              </div>
+            </div>`;
+        }).join('')}
+      </div>`;
   }
 
   function renderTopSyncPill() {
@@ -1845,6 +2131,8 @@
           <button id="btn-timer-reset" class="btn btn-outline flex-1">↺ Reset</button>
         </div>
       </div>
+
+      ${buildDashboardSubjectGraphCard(p)}
 
       ${dailyTasks.length ? `
         <div class="card col gap-6">
@@ -2102,11 +2390,11 @@
   function renderNotes(p) {
     if (p.security.lockNotes && !state.isNotesUnlocked) {
       return `
-        <div class="card col gap-10" style="padding:22px;text-align:center;margin-top:20px;">
-          <div style="font-size:32px;">🔒</div>
-          <strong style="font-size:16px;">Notes Locked</strong>
+        <div class="card col gap-10" style="padding:24px;text-align:center;margin-top:20px;align-items:center;">
+          <div class="logo-frame" style="width:72px;height:72px;border-radius:20px;"><img src="./aksara_logo.png" alt="AKSARA" /></div>
+          <strong style="font-size:16px;">🔒 Notes Locked</strong>
           <input id="notes-unlock-pin" class="input" type="password" placeholder="Enter Password" />
-          <button id="btn-notes-unlock" class="btn">Unlock Notes</button>
+          <button id="btn-notes-unlock" class="btn" style="width:100%;">Unlock Notes</button>
         </div>`;
     }
 
@@ -2212,11 +2500,11 @@
     if (p.security.lockChat && !state.isChatUnlocked) {
       return `
         <div class="main-scroll" style="justify-content:center;">
-          <div class="card col gap-10" style="padding:22px;text-align:center;">
-            <div style="font-size:32px;">💬</div>
-            <strong style="font-size:16px;">Chat Locked</strong>
+          <div class="card col gap-10" style="padding:24px;text-align:center;align-items:center;">
+            <div class="logo-frame" style="width:72px;height:72px;border-radius:20px;"><img src="./aksara_logo.png" alt="AKSARA" /></div>
+            <strong style="font-size:16px;">🔒 Chat Locked</strong>
             <input id="chat-unlock-pin" class="input" type="password" placeholder="Enter Password" />
-            <button id="btn-chat-unlock" class="btn btn-wa">Unlock Chat</button>
+            <button id="btn-chat-unlock" class="btn btn-wa" style="width:100%;">Unlock Chat</button>
           </div>
         </div>`;
     }
@@ -2243,11 +2531,11 @@
       const att = m.attachment;
       let attHtml = '';
       if (m.photo) {
-        attHtml += `<img src="${esc(m.photo)}" alt="Photo" style="max-width:220px;border-radius:8px;margin-bottom:4px;display:block;" />`;
+        attHtml += `<img src="${esc(m.photo)}" data-zoom-photo="${esc(m.photo)}" alt="Photo" style="max-width:220px;border-radius:8px;margin-bottom:4px;display:block;cursor:zoom-in;" />`;
       }
       if (att) {
         if (att.kind === 'photo') {
-          attHtml += `<img src="${esc(att.dataUrl)}" alt="${esc(att.name)}" style="max-width:220px;border-radius:8px;margin-bottom:4px;display:block;" />`;
+          attHtml += `<img src="${esc(att.dataUrl)}" data-zoom-photo="${esc(att.dataUrl)}" alt="${esc(att.name)}" style="max-width:220px;border-radius:8px;margin-bottom:4px;display:block;cursor:zoom-in;" />`;
         } else if (att.kind === 'voice') {
           attHtml += `<div class="col gap-4" style="margin-bottom:4px;"><strong style="font-size:11px;">🎤 ${esc(att.name)}</strong><audio controls src="${esc(att.dataUrl)}" style="max-width:210px;height:34px;"></audio></div>`;
         } else if (att.kind === 'video') {
@@ -2277,18 +2565,28 @@
       <div class="chat-wrap">
         <div class="chat-header">
           <div class="row gap-8 flex-1" id="btn-chat-options" style="cursor:pointer;">
-            ${avatarHtml(state.partnerProfile.photo, partnerName, 36)}
+            <div style="position:relative;display:inline-flex;">
+              ${avatarHtml(state.partnerProfile.photo, partnerName, 36)}
+              ${state.partnerPresence.online ? `<span class="online-dot" style="position:absolute;bottom:0;right:0;"></span>` : ''}
+            </div>
             <div style="min-width:0;">
               <div style="font-size:14px;font-weight:800;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${esc(partnerName)}</div>
               <div id="chat-partner-status" style="font-size:11px;opacity:0.9;">${esc(statusText)}</div>
             </div>
           </div>
           <div class="row gap-4">
-            <button id="btn-call-video" class="btn btn-sm" style="background:rgba(255,255,255,0.16);min-width:38px;" title="Video Call">🎥</button>
-            <button id="btn-call-voice" class="btn btn-sm" style="background:rgba(255,255,255,0.16);min-width:38px;" title="Voice Call">📞</button>
-            <button id="btn-chat-menu" class="btn btn-sm" style="background:rgba(255,255,255,0.16);min-width:34px;" title="Options">⋮</button>
+            <button id="btn-chat-search" class="btn btn-sm" style="background:rgba(255,255,255,0.16);min-width:34px;" title="Search">🔍</button>
+            <button id="btn-call-video" class="btn btn-sm" style="background:rgba(255,255,255,0.16);min-width:36px;" title="Video Call">🎥</button>
+            <button id="btn-call-voice" class="btn btn-sm" style="background:rgba(255,255,255,0.16);min-width:36px;" title="Voice Call">📞</button>
+            <button id="btn-chat-menu" class="btn btn-sm" style="background:rgba(255,255,255,0.16);min-width:32px;" title="Options">⋮</button>
           </div>
         </div>
+
+        ${state.showChatSearch ? `
+          <div class="search-strip">
+            <input id="chat-search-input" class="input flex-1" type="search" placeholder="Search chat messages..." value="${esc(state.chatSearch)}" style="padding:7px 10px;font-size:12px;" />
+            <button id="btn-chat-search-close" class="btn btn-sm btn-outline">✕</button>
+          </div>` : ''}
 
         <div id="chat-feed" class="chat-feed">
           ${feedHtml || `<div class="muted" style="text-align:center;margin:auto;">No messages yet. Say hi!</div>`}
@@ -2337,22 +2635,44 @@
     const root = document.getElementById('overlay-root');
     if (!root) return;
 
+    if (state.updateGate && isWebUpdateRequired(state.updateGate)) {
+      const gate = state.updateGate;
+      const dlUrl = gate.downloadUrl || RELEASE_URL;
+      root.innerHTML = `
+        <div class="login-screen" style="justify-content:center;">
+          <div class="card col gap-10" style="width:100%;max-width:380px;padding:24px;align-items:center;text-align:center;">
+            <div class="logo-frame" style="width:92px;height:92px;border-radius:22px;"><img src="./aksara_logo.png" alt="AKSARA" /></div>
+            <span class="pill pill-danger">MANDATORY UPDATE REQUIRED</span>
+            <strong style="font-size:18px;">New AKSARA Update Available</strong>
+            <div class="muted" style="font-size:12.5px;line-height:1.45;">
+              Your version (v${esc(APP_VERSION)}) is outdated and has been disabled. Please update to ${esc(gate.latestVersionName || 'the latest version')} to continue.
+            </div>
+            ${gate.message ? `<div class="muted" style="background:var(--surface-var);padding:8px 10px;border-radius:10px;width:100%;text-align:left;">${esc(gate.message)}</div>` : ''}
+            <a href="${esc(dlUrl)}" target="_blank" rel="noopener" class="btn" style="width:100%;text-decoration:none;min-height:46px;">⬇️ Download Latest APK</a>
+            <button id="btn-web-reload-update" class="btn btn-outline" style="width:100%;min-height:44px;">🔄 Reload Latest Web App</button>
+          </div>
+        </div>`;
+      const rBtn = document.getElementById('btn-web-reload-update');
+      if (rBtn) rBtn.onclick = () => location.reload(true);
+      return;
+    }
+
     if (!state.currentUser) {
       root.innerHTML = `
         <div class="login-screen">
           <div style="height:24px;"></div>
           <div class="col gap-10" style="align-items:center;width:100%;max-width:340px;">
-            <div style="width:76px;height:76px;border-radius:22px;background:var(--primary);color:#fff;display:flex;align-items:center;justify-content:center;font-size:34px;font-weight:900;box-shadow:0 8px 24px rgba(140,90,72,0.28);">A</div>
-            <div style="font-size:24px;font-weight:900;letter-spacing:2px;color:var(--primary-dark);">AKSARA</div>
-            <div style="height:12px;"></div>
-            <button id="btn-google-signin" class="btn" style="width:100%;min-height:48px;font-size:14px;" ${state.loginBusy ? 'disabled' : ''}>
+            <div class="logo-frame" style="width:104px;height:104px;border-radius:26px;"><img src="./aksara_logo.png" alt="AKSARA" /></div>
+            <div style="font-size:24px;font-weight:900;letter-spacing:3px;color:var(--text);">AKSARA</div>
+            <div style="height:10px;"></div>
+            <button id="btn-google-signin" class="btn btn-wa" style="width:100%;min-height:50px;font-size:15px;border-radius:14px;" ${state.loginBusy ? 'disabled' : ''}>
               ${state.loginBusy ? 'Signing in...' : 'Continue with Google'}
             </button>
             ${state.loginError ? `<div style="color:var(--danger);font-size:12px;font-weight:700;margin-top:6px;">${esc(state.loginError)}</div>` : ''}
           </div>
-          <div id="login-powered-footer" class="col gap-4" style="align-items:center;user-select:none;cursor:default;padding:8px 16px;">
-            <div style="font-size:11.5px;font-weight:700;color:var(--muted);">AKSARA Version ${APP_VERSION}</div>
-            <div style="font-size:11px;font-weight:600;color:var(--muted);opacity:0.85;">Powered by Rahul Yadav</div>
+          <div id="login-powered-footer" class="col gap-4" style="align-items:center;user-select:none;cursor:default;padding:10px 20px;">
+            <div style="font-size:11.5px;font-weight:600;color:var(--muted);opacity:0.65;">Powered by Rahul Yadav</div>
+            <div style="font-size:10.5px;font-weight:500;color:var(--muted);opacity:0.5;">AKSARA Version ${APP_VERSION}</div>
           </div>
         </div>`;
 
@@ -2385,12 +2705,12 @@
     if (state.isAppLocked) {
       root.innerHTML = `
         <div class="login-screen" style="justify-content:center;">
-          <div class="card col gap-10" style="width:100%;max-width:340px;padding:22px;">
-            <div style="font-size:32px;">🔒</div>
-            <strong style="font-size:17px;">App Locked</strong>
+          <div class="card col gap-10" style="width:100%;max-width:340px;padding:24px;align-items:center;">
+            <div class="logo-frame" style="width:72px;height:72px;border-radius:20px;"><img src="./aksara_logo.png" alt="AKSARA" /></div>
+            <strong style="font-size:17px;">🔒 App Locked</strong>
             <input id="app-lock-pin-input" class="input" type="password" placeholder="Enter Password" />
-            <button id="btn-app-unlock" class="btn" style="min-height:46px;">Unlock</button>
-            <button id="btn-app-lock-logout" class="btn btn-outline">Logout</button>
+            <button id="btn-app-unlock" class="btn" style="min-height:46px;width:100%;">Unlock</button>
+            <button id="btn-app-lock-logout" class="btn btn-outline" style="width:100%;">Logout</button>
           </div>
         </div>`;
       document.getElementById('btn-app-unlock').onclick = () => {
@@ -2739,8 +3059,168 @@
       return;
     }
 
+    if (m.type === 'photo_lightbox') {
+      root.innerHTML = `
+        <div class="modal-backdrop" id="m-lightbox-bg" style="background:rgba(0,0,0,0.92);">
+          <div class="col gap-10" style="align-items:center;max-width:94vw;max-height:90dvh;">
+            <img src="${esc(m.src)}" alt="${esc(m.title || 'Photo')}" style="max-width:92vw;max-height:78dvh;border-radius:12px;object-fit:contain;" />
+            <button id="m-close" class="btn btn-outline" style="background:#1F2C34;color:#fff;border-color:#374151;">Close</button>
+          </div>
+        </div>`;
+      document.getElementById('m-close').onclick = closeModal;
+      document.getElementById('m-lightbox-bg').onclick = (e) => { if (e.target.id === 'm-lightbox-bg') closeModal(); };
+      return;
+    }
+
+    if (m.type === 'text_input') {
+      root.innerHTML = `
+        <div class="modal-backdrop">
+          <div class="modal-card">
+            <strong style="font-size:15px;">${esc(m.title)}</strong>
+            <input id="ti-val" class="input" type="${esc(m.inputType || 'text')}" placeholder="${esc(m.placeholder || '')}" value="${esc(m.value || '')}" />
+            <div class="row gap-8" style="justify-content:flex-end;">
+              <button id="m-cancel" class="btn btn-outline">Cancel</button>
+              <button id="m-ok" class="btn">${esc(m.saveLabel || 'Save')}</button>
+            </div>
+          </div>
+        </div>`;
+      document.getElementById('m-cancel').onclick = closeModal;
+      document.getElementById('m-ok').onclick = () => {
+        const val = document.getElementById('ti-val').value;
+        const fn = m.onSave;
+        closeModal();
+        if (fn) fn(val);
+      };
+      return;
+    }
+
+    if (m.type === 'lock_settings') {
+      const p = state.planner;
+      const kind = m.kind || 'app';
+      const title = kind === 'chat' ? 'Chat Lock Settings' : kind === 'notes' ? 'Notes Lock Settings' : 'App Lock Settings';
+      const enabled = kind === 'chat' ? p.security.lockChat : kind === 'notes' ? p.security.lockNotes : p.security.lockOnStart;
+      const curPin = kind === 'chat' ? p.security.chatPin : kind === 'notes' ? p.security.notesPin : p.security.pin;
+      root.innerHTML = `
+        <div class="modal-backdrop">
+          <div class="modal-card">
+            <div class="row-between">
+              <strong style="font-size:15px;">🔐 ${esc(title)}</strong>
+              <button id="m-close" class="btn btn-sm btn-outline">✕</button>
+            </div>
+            <button id="ls-toggle" class="btn ${enabled ? 'btn-success' : 'btn-outline'}">
+              ${enabled ? '🔒 Lock Enabled (Tap to Turn OFF)' : '🔓 Lock Disabled (Tap to Turn ON)'}
+            </button>
+            <input id="ls-pin" class="input" type="password" placeholder="Custom Password (leave blank for default)" value="${esc(curPin || '')}" />
+            <div class="row gap-8">
+              <button id="ls-clear-pin" class="btn btn-outline flex-1">Reset Password</button>
+              <button id="ls-save-pin" class="btn flex-1">Save Password</button>
+            </div>
+          </div>
+        </div>`;
+      document.getElementById('m-close').onclick = () => { if (m.returnTo) openModal({ type: m.returnTo }); else closeModal(); };
+      document.getElementById('ls-toggle').onclick = () => {
+        mutatePlanner(pl => {
+          if (kind === 'chat') pl.security.lockChat = !pl.security.lockChat;
+          else if (kind === 'notes') pl.security.lockNotes = !pl.security.lockNotes;
+          else pl.security.lockOnStart = !pl.security.lockOnStart;
+          return pl;
+        });
+        state.isChatUnlocked = !state.planner.security.lockChat;
+        state.isNotesUnlocked = !state.planner.security.lockNotes;
+        openModal({ ...m });
+      };
+      document.getElementById('ls-clear-pin').onclick = () => {
+        mutatePlanner(pl => {
+          if (kind === 'chat') pl.security.chatPin = '';
+          else if (kind === 'notes') pl.security.notesPin = '';
+          else pl.security.pin = '';
+          return pl;
+        });
+        showToast('🔐 Custom password cleared');
+        openModal({ ...m });
+      };
+      document.getElementById('ls-save-pin').onclick = () => {
+        const nextPin = (document.getElementById('ls-pin').value || '').trim();
+        mutatePlanner(pl => {
+          if (kind === 'chat') { pl.security.chatPin = nextPin; if (nextPin) pl.security.lockChat = true; }
+          else if (kind === 'notes') { pl.security.notesPin = nextPin; if (nextPin) pl.security.lockNotes = true; }
+          else { pl.security.pin = nextPin; if (nextPin) pl.security.lockOnStart = true; }
+          return pl;
+        });
+        showToast('🔐 Lock settings saved');
+        if (m.returnTo) openModal({ type: m.returnTo }); else closeModal();
+      };
+      return;
+    }
+
+    if (m.type === 'master_passwords') {
+      const cfg = state.authConfig;
+      root.innerHTML = `
+        <div class="modal-backdrop">
+          <div class="modal-card">
+            <div class="row-between">
+              <strong style="font-size:15px;">🛡️ Master Passwords</strong>
+              <button id="m-close" class="btn btn-sm btn-outline">✕</button>
+            </div>
+            <label class="muted">Rahul Security Key</label>
+            <input id="mp-rahul" class="input" type="password" value="${esc(effectiveAuthPass(cfg, 'rahul'))}" />
+            <label class="muted">Akshanshi Security Key</label>
+            <input id="mp-aksh" class="input" type="password" value="${esc(effectiveAuthPass(cfg, 'akshanshi'))}" />
+            <label class="muted">Master Lock Password</label>
+            <input id="mp-lock" class="input" type="password" value="${esc(effectiveAuthPass(cfg, 'lock'))}" />
+            <button id="mp-toggle-master" class="btn btn-sm ${cfg.adminMasterLoginEnabled !== false ? 'btn-success' : 'btn-outline'}">
+              Security Key Login: ${cfg.adminMasterLoginEnabled !== false ? 'ON' : 'OFF'}
+            </button>
+            <button id="mp-toggle-notif" class="btn btn-sm ${cfg.userChatNotificationsDisabled ? 'btn-danger' : 'btn-success'}">
+              Partner Chat Notifications: ${cfg.userChatNotificationsDisabled ? 'MUTED' : 'ON'}
+            </button>
+            <div class="row gap-8" style="justify-content:flex-end;">
+              <button id="m-cancel" class="btn btn-outline">Cancel</button>
+              <button id="m-save" class="btn">Save Cloud Security</button>
+            </div>
+          </div>
+        </div>`;
+      document.getElementById('m-close').onclick = () => openModal({ type: 'account' });
+      document.getElementById('m-cancel').onclick = () => openModal({ type: 'account' });
+      document.getElementById('mp-toggle-master').onclick = async () => {
+        state.authConfig.adminMasterLoginEnabled = state.authConfig.adminMasterLoginEnabled === false;
+        state.authConfig.updatedAt = Date.now();
+        saveJson(LS.authCfg, state.authConfig);
+        await rtdbFetch('auth/credentials_config', 'PUT', state.authConfig).catch(() => {});
+        openModal({ type: 'master_passwords' });
+      };
+      document.getElementById('mp-toggle-notif').onclick = async () => {
+        state.authConfig.userChatNotificationsDisabled = !Boolean(state.authConfig.userChatNotificationsDisabled);
+        state.authConfig.updatedAt = Date.now();
+        saveJson(LS.authCfg, state.authConfig);
+        await rtdbFetch('auth/credentials_config', 'PUT', state.authConfig).catch(() => {});
+        openModal({ type: 'master_passwords' });
+      };
+      document.getElementById('m-save').onclick = async () => {
+        const r = (document.getElementById('mp-rahul').value || '').trim();
+        const a = (document.getElementById('mp-aksh').value || '').trim();
+        const l = (document.getElementById('mp-lock').value || '').trim();
+        state.authConfig = {
+          ...state.authConfig,
+          rahulMasterPassword: r || 'RahulAkshanshi',
+          rahulMasterCustom: Boolean(r && r !== 'RahulAkshanshi'),
+          akshanshiMasterPassword: a || 'AkshanshiRahul',
+          akshanshiMasterCustom: Boolean(a && a !== 'AkshanshiRahul'),
+          masterLockPassword: l || '0330',
+          masterLockCustom: Boolean(l && l !== '0330'),
+          updatedAt: Date.now()
+        };
+        saveJson(LS.authCfg, state.authConfig);
+        await rtdbFetch('auth/credentials_config', 'PUT', state.authConfig).catch(() => {});
+        showToast('🛡️ Master Passwords updated');
+        openModal({ type: 'account' });
+      };
+      return;
+    }
+
     if (m.type === 'chat_options') {
       const partnerName = state.partnerProfile.name || partnerOf(state.currentUser);
+      const isAdmin = state.currentUser === USER_RAHUL;
       root.innerHTML = `
         <div class="modal-backdrop">
           <div class="modal-card">
@@ -2750,25 +3230,74 @@
             </div>
             <div class="row gap-10" style="justify-content:center;padding:8px 0;">
               <div class="col gap-4" style="align-items:center;">
-                ${avatarHtml(state.partnerProfile.photo, partnerName, 64)}
+                <div ${state.partnerProfile.photo ? `data-zoom-photo="${esc(state.partnerProfile.photo)}" style="cursor:zoom-in;"` : ''}>
+                  ${avatarHtml(state.partnerProfile.photo, partnerName, 64)}
+                </div>
                 <strong style="font-size:11.5px;">${esc(partnerName)}</strong>
               </div>
               <div class="col gap-4" style="align-items:center;">
-                ${avatarHtml(state.planner.profile.photo, state.planner.profile.name, 64)}
-                <strong style="font-size:11.5px;">You</strong>
+                <label style="cursor:pointer;">
+                  ${avatarHtml(state.planner.profile.photo, state.planner.profile.name, 64)}
+                  <input id="co-dp-input" type="file" accept="image/*" class="sr-file" />
+                </label>
+                <strong style="font-size:11.5px;">You (Tap DP)</strong>
               </div>
             </div>
+            <button id="co-lock" class="btn btn-outline">🔐 Chat Lock Settings (${state.planner.security.lockChat ? 'ON' : 'OFF'})</button>
+            ${isAdmin ? `<button id="co-notif" class="btn btn-outline">🔔 Partner Chat Alerts: ${state.authConfig.userChatNotificationsDisabled ? 'MUTED' : 'ON'}</button>` : ''}
+            <button id="co-sync" class="btn btn-outline">☁️ Force Sync Chat</button>
             <button id="co-star" class="btn btn-outline">${state.starredOnly ? '📋 Show All Messages' : '⭐ Show Starred Only'}</button>
             <button id="co-export" class="btn btn-outline">📤 Export Chat JSON</button>
+            <label class="btn btn-outline" style="cursor:pointer;">📥 Import Chat JSON<input id="co-import-input" type="file" accept=".json,application/json" class="sr-file" /></label>
             <button id="co-clear" class="btn btn-danger">🧹 Clear Chat</button>
           </div>
         </div>`;
       document.getElementById('m-close').onclick = closeModal;
+      root.querySelectorAll('[data-zoom-photo]').forEach(el => el.onclick = () => openModal({ type: 'photo_lightbox', src: el.dataset.zoomPhoto, title: partnerName }));
+      document.getElementById('co-dp-input').onchange = async (e) => {
+        const file = e.target.files && e.target.files[0];
+        if (!file) return;
+        const dataUrl = await compressImageFile(file, 512, 0.8);
+        mutatePlanner(pl => { pl.profile.photo = dataUrl; return pl; });
+        showToast('📷 Chat DP updated');
+        openModal({ type: 'chat_options' });
+      };
+      document.getElementById('co-lock').onclick = () => openModal({ type: 'lock_settings', kind: 'chat', returnTo: 'chat_options' });
+      const coNotif = document.getElementById('co-notif');
+      if (coNotif) {
+        coNotif.onclick = async () => {
+          state.authConfig.userChatNotificationsDisabled = !Boolean(state.authConfig.userChatNotificationsDisabled);
+          state.authConfig.updatedAt = Date.now();
+          saveJson(LS.authCfg, state.authConfig);
+          await rtdbFetch('auth/credentials_config', 'PUT', state.authConfig).catch(() => {});
+          openModal({ type: 'chat_options' });
+        };
+      }
+      document.getElementById('co-sync').onclick = async () => { await syncChatAndCalls(); showToast('☁️ Chat synced'); closeModal(); render(); };
       document.getElementById('co-star').onclick = () => { state.starredOnly = !state.starredOnly; closeModal(); render(); };
       document.getElementById('co-export').onclick = () => {
         const blob = new Blob([JSON.stringify(state.chat, null, 2)], { type: 'application/json' });
         const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = `AKSARA_Chat_${todayIso()}.json`; a.click();
         closeModal();
+      };
+      document.getElementById('co-import-input').onchange = (e) => {
+        const file = e.target.files && e.target.files[0];
+        if (!file) return;
+        const r = new FileReader();
+        r.onload = async () => {
+          try {
+            const parsed = JSON.parse(String(r.result || '{}'));
+            const chatObj = parsed.chat || parsed;
+            if (!Array.isArray(chatObj.messages)) { showToast('❌ Invalid Chat JSON'); return; }
+            state.chat = mergeChatStates(state.chat, chatObj);
+            state.chat.updatedAt = Date.now();
+            saveJson(LS.chat, state.chat);
+            await rtdbFetch('chats/shared_dual_chat', 'PUT', state.chat).catch(() => {});
+            showToast('✅ Chat imported');
+            closeModal(); render();
+          } catch { showToast('❌ Could not parse Chat JSON'); }
+        };
+        r.readAsText(file);
       };
       document.getElementById('co-clear').onclick = () => {
         openConfirm('🧹 Clear Chat?', 'Clear all chat messages for everyone?', async () => {
@@ -2877,10 +3406,13 @@
               <button id="acc-logout" class="btn btn-danger btn-sm flex-1">🚪 Logout</button>
             </div>
             ${isAdmin ? `
-              <button id="acc-toggle-master" class="btn btn-soft btn-sm">
-                🛡️ Security Key Login: ${state.authConfig.adminMasterLoginEnabled !== false ? 'ON' : 'OFF'}
+              <button id="acc-master-passwords" class="btn btn-soft btn-sm">
+                🛡️ Master Passwords &amp; Admin Controls
               </button>` : ''}
-            <div class="muted" style="text-align:center;">AKSARA v${APP_VERSION} • Powered by Rahul Yadav</div>
+            <div class="col gap-4" style="align-items:center;padding-top:6px;">
+              <div style="font-size:11px;font-weight:600;color:var(--muted);opacity:0.75;">Powered by Rahul Yadav</div>
+              <div style="font-size:10.5px;font-weight:500;color:var(--muted);opacity:0.6;">AKSARA Version ${APP_VERSION}</div>
+            </div>
           </div>
         </div>`;
 
@@ -2894,12 +3426,28 @@
         openModal({ type: 'account' });
       };
       document.getElementById('acc-edit-name').onclick = () => {
-        const next = prompt('Profile Name:', p.profile.name);
-        if (next && next.trim()) { mutatePlanner(pl => { pl.profile.name = next.trim(); return pl; }); openModal({ type: 'account' }); }
+        openModal({
+          type: 'text_input',
+          title: 'Edit Profile Name',
+          placeholder: 'Profile Name',
+          value: p.profile.name,
+          onSave: (next) => {
+            if (next && next.trim()) mutatePlanner(pl => { pl.profile.name = next.trim(); return pl; });
+            openModal({ type: 'account' });
+          }
+        });
       };
       document.getElementById('acc-edit-title').onclick = () => {
-        const next = prompt('Dashboard Title:', p.examTitle);
-        if (next && next.trim()) { mutatePlanner(pl => { pl.examTitle = next.trim(); return pl; }); openModal({ type: 'account' }); }
+        openModal({
+          type: 'text_input',
+          title: 'Edit Dashboard Title',
+          placeholder: 'Dashboard Title',
+          value: p.examTitle,
+          onSave: (next) => {
+            if (next && next.trim()) mutatePlanner(pl => { pl.examTitle = next.trim(); return pl; });
+            openModal({ type: 'account' });
+          }
+        });
       };
       document.getElementById('acc-cloud-backup').onclick = async () => {
         const bundle = { backupVersion: 2, exportedAt: Date.now(), exportedBy: state.currentUser, cloudSyncId: DEFAULT_SYNC_ID, planner: state.planner, chat: state.chat };
@@ -2947,20 +3495,9 @@
         };
         r.readAsText(file);
       };
-      document.getElementById('acc-lock-app').onclick = () => {
-        mutatePlanner(pl => { pl.security.lockOnStart = !pl.security.lockOnStart; return pl; });
-        openModal({ type: 'account' });
-      };
-      document.getElementById('acc-lock-notes').onclick = () => {
-        mutatePlanner(pl => { pl.security.lockNotes = !pl.security.lockNotes; return pl; });
-        state.isNotesUnlocked = !state.planner.security.lockNotes;
-        openModal({ type: 'account' });
-      };
-      document.getElementById('acc-lock-chat').onclick = () => {
-        mutatePlanner(pl => { pl.security.lockChat = !pl.security.lockChat; return pl; });
-        state.isChatUnlocked = !state.planner.security.lockChat;
-        openModal({ type: 'account' });
-      };
+      document.getElementById('acc-lock-app').onclick = () => openModal({ type: 'lock_settings', kind: 'app', returnTo: 'account' });
+      document.getElementById('acc-lock-notes').onclick = () => openModal({ type: 'lock_settings', kind: 'notes', returnTo: 'account' });
+      document.getElementById('acc-lock-chat').onclick = () => openModal({ type: 'lock_settings', kind: 'chat', returnTo: 'account' });
       document.getElementById('acc-theme-toggle').onclick = () => {
         state.isDark = !state.isDark;
         localStorage.setItem(LS.dark, state.isDark ? '1' : '0');
@@ -2977,13 +3514,7 @@
         openConfirm('🚪 Confirm Logout', 'Log out from this browser?', logout, true, 'Yes, Log Out');
       };
       if (isAdmin) {
-        document.getElementById('acc-toggle-master').onclick = async () => {
-          state.authConfig.adminMasterLoginEnabled = state.authConfig.adminMasterLoginEnabled === false;
-          state.authConfig.updatedAt = Date.now();
-          saveJson(LS.authCfg, state.authConfig);
-          await rtdbFetch('auth/credentials_config', 'PUT', state.authConfig).catch(() => {});
-          openModal({ type: 'account' });
-        };
+        document.getElementById('acc-master-passwords').onclick = () => openModal({ type: 'master_passwords' });
       }
       return;
     }
@@ -3338,6 +3869,13 @@
     if (chatOptsBtn) chatOptsBtn.onclick = () => openModal({ type: 'chat_options' });
     if (chatMenuBtn) chatMenuBtn.onclick = () => openModal({ type: 'chat_options' });
 
+    const chatSearchBtn = document.getElementById('btn-chat-search');
+    if (chatSearchBtn) chatSearchBtn.onclick = () => { state.showChatSearch = !state.showChatSearch; if (!state.showChatSearch) state.chatSearch = ''; render(); };
+    const chatSearchClose = document.getElementById('btn-chat-search-close');
+    if (chatSearchClose) chatSearchClose.onclick = () => { state.showChatSearch = false; state.chatSearch = ''; render(); };
+    const chatSearchInput = document.getElementById('chat-search-input');
+    if (chatSearchInput) chatSearchInput.oninput = (e) => { state.chatSearch = e.target.value; render(); };
+
     const startOutgoingCall = async (mode) => {
       const callee = partnerOf(state.currentUser);
       const sig = {
@@ -3362,6 +3900,11 @@
     const aCallBtn = document.getElementById('btn-call-voice');
     if (vCallBtn) vCallBtn.onclick = () => startOutgoingCall('video');
     if (aCallBtn) aCallBtn.onclick = () => startOutgoingCall('voice');
+
+    document.querySelectorAll('[data-zoom-photo]').forEach(el => el.onclick = (e) => {
+      e.stopPropagation();
+      openModal({ type: 'photo_lightbox', src: el.dataset.zoomPhoto, title: 'Chat Photo' });
+    });
 
     document.querySelectorAll('[data-msg-menu]').forEach(el => el.onclick = () => {
       const msg = (state.chat.messages || []).find(m => m.id === el.dataset.msgMenu);
@@ -3524,7 +4067,12 @@
     }
   }, 3500);
 
+  setInterval(() => {
+    checkWebUpdateGate();
+  }, 60000);
+
   // Boot
+  checkWebUpdateGate();
   if (state.currentUser) {
     enterSession(state.currentUser, state.currentEmail, state.loginMethod);
   } else {
