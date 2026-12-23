@@ -11,6 +11,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.tasks.await
 import kotlinx.coroutines.withContext
+import okhttp3.CacheControl
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Request
@@ -146,13 +147,16 @@ class FirebaseRtdbClient(
         }
     }
 
-    suspend fun getJson(path: String): Result<JSONObject?> = withContext(Dispatchers.IO) {
+    suspend fun getJson(path: String, forceNetwork: Boolean = false): Result<JSONObject?> = withContext(Dispatchers.IO) {
         runCatching {
-            val request = Request.Builder()
+            val builder = Request.Builder()
                 .url(buildUrl(path))
                 .get()
-                .build()
-            client.newCall(request).execute().use { response ->
+            if (forceNetwork) {
+                builder.cacheControl(CacheControl.FORCE_NETWORK)
+                builder.header("Cache-Control", "no-cache")
+            }
+            client.newCall(builder.build()).execute().use { response ->
                 if (!response.isSuccessful) {
                     error("HTTP ${response.code}")
                 }
@@ -408,7 +412,7 @@ class FirebaseRtdbClient(
     }
 
     suspend fun fetchAppUpdateGate(): Result<AppUpdateGateConfig?> {
-        return getJson("app_config/version_gate").map { json ->
+        return getJson("app_config/version_gate", forceNetwork = true).map { json ->
             PlannerJsonCodec.appUpdateGateFromJson(json)
         }
     }
@@ -416,7 +420,9 @@ class FirebaseRtdbClient(
     suspend fun fetchLatestGithubReleaseGate(): Result<AppUpdateGateConfig?> = withContext(Dispatchers.IO) {
         runCatching {
             val request = Request.Builder()
-                .url("https://api.github.com/repos/99696ry-droid/Time-Tracker/releases/latest")
+                .url("https://api.github.com/repos/99696ry-droid/Aksara/releases/latest")
+                .cacheControl(CacheControl.FORCE_NETWORK)
+                .header("Cache-Control", "no-cache")
                 .header("Accept", "application/vnd.github+json")
                 .header("User-Agent", "AKSARA-Android")
                 .get()

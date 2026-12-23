@@ -141,27 +141,29 @@ fun LoginScreen(
                     .widthIn(max = 360.dp)
             ) {
                 Surface(
-                    shape = CircleShape,
-                    shadowElevation = 4.dp,
-                    border = BorderStroke(1.5.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.22f)),
-                    color = bgColor,
-                    modifier = Modifier.size(104.dp)
+                    shape = RoundedCornerShape(28.dp),
+                    shadowElevation = 6.dp,
+                    border = BorderStroke(1.5.dp, MaterialTheme.colorScheme.outlineVariant),
+                    color = Color.White,
+                    modifier = Modifier.size(124.dp)
                 ) {
                     Image(
                         painter = painterResource(id = R.drawable.aksara_logo),
                         contentDescription = "AKSARA Logo",
-                        contentScale = ContentScale.Crop,
-                        modifier = Modifier.fillMaxSize()
+                        contentScale = ContentScale.Fit,
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .padding(8.dp)
                     )
                 }
 
-                Spacer(Modifier.height(16.dp))
+                Spacer(Modifier.height(14.dp))
 
                 Text(
                     text = "AKSARA",
-                    style = MaterialTheme.typography.headlineMedium,
+                    style = MaterialTheme.typography.headlineSmall,
                     fontWeight = FontWeight.ExtraBold,
-                    letterSpacing = 2.sp,
+                    letterSpacing = 3.sp,
                     color = MaterialTheme.colorScheme.onBackground
                 )
 
@@ -185,7 +187,7 @@ fun LoginScreen(
                     }
                 }
 
-                Spacer(Modifier.height(28.dp))
+                Spacer(Modifier.height(26.dp))
 
                 Button(
                     onClick = {
@@ -261,7 +263,7 @@ fun LoginScreen(
                 contentAlignment = Alignment.Center,
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(top = 12.dp, bottom = 2.dp)
+                    .padding(top = 12.dp, bottom = 4.dp)
             ) {
                 Box(
                     contentAlignment = Alignment.Center,
@@ -288,24 +290,24 @@ fun LoginScreen(
                 ) {
                     Column(
                         horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.spacedBy(2.dp)
+                        verticalArrangement = Arrangement.spacedBy(3.dp)
                     ) {
+                        Text(
+                            text = "Powered by Rahul Yadav",
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            letterSpacing = 0.5.sp,
+                            color = subtleFooterColor,
+                            textAlign = TextAlign.Center
+                        )
                         Text(
                             text = "AKSARA Version ${BuildConfig.VERSION_NAME}",
                             fontSize = 11.sp,
-                            fontWeight = FontWeight.SemiBold,
+                            fontWeight = FontWeight.Medium,
                             letterSpacing = 0.4.sp,
                             color = subtleVersionColor,
                             textAlign = TextAlign.Center,
                             modifier = Modifier.testTag("login_version_footer")
-                        )
-                        Text(
-                            text = "Powered by Rahul Yadav",
-                            fontSize = 11.5.sp,
-                            fontWeight = FontWeight.Medium,
-                            letterSpacing = 0.5.sp,
-                            color = subtleFooterColor,
-                            textAlign = TextAlign.Center
                         )
                     }
                 }

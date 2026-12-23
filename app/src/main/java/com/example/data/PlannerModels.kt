@@ -568,7 +568,7 @@ data class AppUpdateGateConfig(
     val forceUpdate: Boolean = false
 ) {
     companion object {
-        const val DEFAULT_RELEASE_URL = "https://github.com/99696ry-droid/Time-Tracker/releases/latest"
+        const val DEFAULT_RELEASE_URL = "https://github.com/99696ry-droid/Aksara/releases/latest"
     }
 }
 

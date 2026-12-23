@@ -7,6 +7,8 @@ import android.content.pm.ServiceInfo
 import android.os.Build
 import android.os.IBinder
 import androidx.core.content.ContextCompat
+import com.example.BuildConfig
+import com.example.data.AppUpdateChecker
 import com.example.data.AuthCredentials
 import com.example.data.CallSignalStatus
 import com.example.data.FirebaseRtdbClient
@@ -90,11 +92,14 @@ class NotificationSyncService : Service() {
     }
 
     private fun startWatchers() {
-        if (watchJob?.isActive == true) return
         val appCtx = applicationContext
         val rtdb = FirebaseRtdbClient()
         val storage = PlannerStorage(appCtx)
         val notifier = PlannerNotifier(appCtx)
+        if (watchJob?.isActive == true) {
+            serviceScope.launch { checkNow(appCtx, storage, rtdb, notifier) }
+            return
+        }
 
         watchJob = serviceScope.launch {
             launch { checkNow(appCtx, storage, rtdb, notifier) }
@@ -141,6 +146,17 @@ class NotificationSyncService : Service() {
         notifier: PlannerNotifier
     ) = checkMutex.withLock {
         val activeUser = storage.getActiveSessionUser() ?: return@withLock
+
+        val gate = rtdb.fetchAppUpdateGate().getOrNull() ?: storage.loadRequiredUpdateGate()
+        if (gate != null && AppUpdateChecker.isUpdateRequired(BuildConfig.VERSION_CODE, BuildConfig.VERSION_NAME, gate)) {
+            storage.saveRequiredUpdateGate(gate)
+            notifier.cancelChatMessageNotification()
+            notifier.cancelIncomingCallNotification()
+            notifier.stopTones()
+            BackgroundSyncReceiver.cancel(context)
+            stopSelf()
+            return@withLock
+        }
 
         val remoteAuth = rtdb.fetchAuthConfig().getOrNull()
         val authConfig = if (remoteAuth != null) {

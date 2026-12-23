@@ -949,7 +949,7 @@ class ExampleUnitTest {
             minSupportedVersionCode = 14,
             latestVersionCode = 15,
             latestVersionName = "v1.0.15",
-            downloadUrl = "https://github.com/99696ry-droid/Time-Tracker/releases/download/v1.0.15/AKSARA-v1.0.15.apk",
+            downloadUrl = "https://github.com/99696ry-droid/Aksara/releases/download/v1.0.15/AKSARA-v1.0.15.apk",
             forceUpdate = true
         )
         assertTrue(AppUpdateChecker.isUpdateRequired(14, "1.0.14", olderVersionGate))
@@ -1056,6 +1056,29 @@ class ExampleUnitTest {
         assertEquals("Today (2026-12-20)", PlannerFormatting.formatNoteDateGroupHeader(dec20, todayIso = "2026-12-20"))
         assertEquals("Yesterday (2026-12-19)", PlannerFormatting.formatNoteDateGroupHeader(dec19, todayIso = "2026-12-20"))
         assertEquals("Earlier Notes", PlannerFormatting.formatNoteDateGroupHeader(0L, todayIso = "2026-12-20"))
+    }
+
+    @Test
+    fun webAndFooterParity_staysCleanAndSynced() {
+        val loginSrc = listOf(
+            "src/main/java/com/example/ui/screens/LoginScreen.kt",
+            "app/src/main/java/com/example/ui/screens/LoginScreen.kt"
+        ).first { File(it).exists() }.let { File(it).readText() }
+        val poweredIdx = loginSrc.indexOf("Powered by Rahul Yadav")
+        val versionIdx = loginSrc.indexOf("AKSARA Version")
+        assertTrue(poweredIdx in 0 until versionIdx)
+
+        val indexFile = listOf("index.html", "../index.html").first { File(it).exists() }
+        val html = indexFile.let { File(it).readText() }
+        assertTrue(html.contains("./aksara_logo.png"))
+        assertTrue(html.contains("Chat Lock Settings"))
+        assertTrue(html.contains("Master Passwords"))
+        assertTrue(html.contains("userChatNotificationsDisabled"))
+        assertFalse(html.contains("15 sec", ignoreCase = true))
+        assertFalse(html.contains("Live Time", ignoreCase = true))
+        val webPoweredIdx = html.lastIndexOf("Powered by Rahul Yadav")
+        val webVersionIdx = html.lastIndexOf("AKSARA Version")
+        assertTrue(webPoweredIdx in 0 until webVersionIdx)
     }
 }
 

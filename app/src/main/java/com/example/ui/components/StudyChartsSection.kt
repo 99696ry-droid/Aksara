@@ -87,9 +87,31 @@ private fun formatCompactDuration(seconds: Long): String {
     }
 }
 
-private fun cleanAxisMaxHours(maxSec: Long): Int {
+private data class TimeAxisSpec(
+    val maxSec: Long,
+    val labelsTopToBottom: List<String>
+)
+
+private fun computeTimeAxisSpec(maxSec: Long): TimeAxisSpec {
+    if (maxSec <= 3600L) {
+        return TimeAxisSpec(
+            maxSec = 3600L,
+            labelsTopToBottom = listOf("60m", "45m", "30m", "15m", "0m")
+        )
+    }
+    if (maxSec <= 7200L) {
+        return TimeAxisSpec(
+            maxSec = 7200L,
+            labelsTopToBottom = listOf("2h", "1.5h", "1h", "30m", "0m")
+        )
+    }
     val rawHrs = ((maxSec + 3599L) / 3600L).toInt().coerceAtLeast(1)
-    return ((rawHrs + 3) / 4) * 4 // 4h, 8h, 12h, 16h... divides cleanly into 4 quarters
+    val axisMaxHours = ((rawHrs + 3) / 4) * 4
+    val step = axisMaxHours / 4
+    return TimeAxisSpec(
+        maxSec = axisMaxHours * 3600L,
+        labelsTopToBottom = listOf("${axisMaxHours}h", "${step * 3}h", "${step * 2}h", "${step}h", "0h")
+    )
 }
 
 private fun cleanAxisMaxCompleted(maxCompleted: Int): Int {
@@ -105,7 +127,7 @@ private fun YAxisTicksColumn(
     modifier: Modifier = Modifier
 ) {
     Column(
-        modifier = modifier.padding(vertical = 2.dp),
+        modifier = modifier.padding(vertical = 4.dp),
         verticalArrangement = Arrangement.SpaceBetween,
         horizontalAlignment = horizontalAlignment
     ) {
@@ -141,12 +163,9 @@ fun DashboardSubjectLineGraphCard(
             1800L
         )
     }
-    val axisMaxHours = cleanAxisMaxHours(rawMaxSec)
-    val maxSec = axisMaxHours * 3600L
-    val hourLabels = remember(axisMaxHours) {
-        val step = axisMaxHours / 4
-        listOf("${axisMaxHours}h", "${step * 3}h", "${step * 2}h", "${step}h", "0h")
-    }
+    val timeAxis = remember(rawMaxSec) { computeTimeAxisSpec(rawMaxSec) }
+    val maxSec = timeAxis.maxSec
+    val hourLabels = timeAxis.labelsTopToBottom
 
     val totalPeriodSec = activeDayValues.sum()
     val cardBg = MaterialTheme.colorScheme.surface
@@ -294,21 +313,19 @@ fun DashboardSubjectLineGraphCard(
                         .weight(1f)
                         .fillMaxHeight()
                 ) {
-                    val count = graphData.dateLabels.size.coerceAtLeast(2)
-                    val padTop = 8.dp.toPx()
-                    val padBottom = 8.dp.toPx()
-                    val padX = 12.dp.toPx()
-                    val usableW = (size.width - padX * 2f).coerceAtLeast(1f)
+                    val count = graphData.dateLabels.size.coerceAtLeast(1)
+                    val padTop = 10.dp.toPx()
+                    val padBottom = 10.dp.toPx()
+                    val colW = size.width / count.toFloat()
                     val usableH = (size.height - padTop - padBottom).coerceAtLeast(1f)
-                    val stepX = usableW / (count - 1).toFloat()
                     val dashEffect = PathEffect.dashPathEffect(floatArrayOf(8f, 8f), 0f)
 
                     listOf(0f, 0.25f, 0.5f, 0.75f, 1f).forEach { frac ->
                         val y = padTop + usableH * (1f - frac)
                         drawLine(
                             color = borderColor,
-                            start = Offset(padX, y),
-                            end = Offset(size.width - padX, y),
+                            start = Offset(0f, y),
+                            end = Offset(size.width, y),
                             strokeWidth = 1.dp.toPx(),
                             pathEffect = if (frac > 0f) dashEffect else null
                         )
@@ -316,7 +333,7 @@ fun DashboardSubjectLineGraphCard(
 
                     fun pointsFor(values: List<Long>): List<Offset> {
                         return values.mapIndexed { idx, sec ->
-                            val x = padX + idx * stepX
+                            val x = (idx + 0.5f) * colW
                             val ratio = (sec.toFloat() / maxSec.toFloat()).coerceIn(0f, 1f)
                             val y = padTop + usableH * (1f - ratio)
                             Offset(x, y)
@@ -483,14 +500,11 @@ fun WeeklyStudyGraphCard(
     val totalSec = points.sumOf { it.seconds }
     val totalCompleted = points.sumOf { it.completedCount }
     val activeDays = points.count { it.seconds > 0L || it.completedCount > 0 }
-    val axisMaxHours = cleanAxisMaxHours((points.maxOfOrNull { it.seconds } ?: 0L).coerceAtLeast(3600L))
-    val maxSec = axisMaxHours * 3600L
+    val timeAxis = remember(points) { computeTimeAxisSpec((points.maxOfOrNull { it.seconds } ?: 0L).coerceAtLeast(1800L)) }
+    val maxSec = timeAxis.maxSec
     val maxCompleted = cleanAxisMaxCompleted(points.maxOfOrNull { it.completedCount } ?: 0)
 
-    val hourLabels = remember(axisMaxHours) {
-        val step = axisMaxHours / 4
-        listOf("${axisMaxHours}h", "${step * 3}h", "${step * 2}h", "${step}h", "0h")
-    }
+    val hourLabels = timeAxis.labelsTopToBottom
     val completedLabels = remember(maxCompleted) {
         val step = maxCompleted / 4
         listOf("$maxCompleted", "${step * 3}", "${step * 2}", "$step", "0")
@@ -619,65 +633,65 @@ fun WeeklyStudyGraphCard(
                         .pointerInput(points) {
                             detectTapGestures { offset ->
                                 if (points.isEmpty()) return@detectTapGestures
-                                val padX = 12.dp.toPx()
-                                val usableW = (size.width - padX * 2f).coerceAtLeast(1f)
-                                val count = points.size.coerceAtLeast(2)
-                                val stepX = usableW / (count - 1).toFloat()
-                                val rawIdx = ((offset.x - padX) / stepX).let { kotlin.math.round(it).toInt() }
-                                val idx = rawIdx.coerceIn(0, points.lastIndex)
+                                val colW = (size.width.toFloat() / points.size.toFloat()).coerceAtLeast(1f)
+                                val idx = (offset.x / colW).toInt().coerceIn(0, points.lastIndex)
                                 val picked = points[idx]
                                 tappedDateIso = picked.dateIso
                                 onSelectDateFromGraph?.invoke(picked.dateIso)
                             }
                         }
                 ) {
-                    val count = points.size.coerceAtLeast(2)
+                    val count = points.size.coerceAtLeast(1)
                     val padTop = 10.dp.toPx()
                     val padBottom = 10.dp.toPx()
-                    val padX = 12.dp.toPx()
-                    val usableW = (size.width - padX * 2f).coerceAtLeast(1f)
+                    val colW = size.width / count.toFloat()
                     val usableH = (size.height - padTop - padBottom).coerceAtLeast(1f)
-                    val stepX = usableW / (count - 1).toFloat()
                     val dashEffect = PathEffect.dashPathEffect(floatArrayOf(8f, 8f), 0f)
 
                     listOf(0f, 0.25f, 0.5f, 0.75f, 1f).forEach { frac ->
                         val y = padTop + usableH * (1f - frac)
                         drawLine(
                             color = borderColor,
-                            start = Offset(padX, y),
-                            end = Offset(size.width - padX, y),
+                            start = Offset(0f, y),
+                            end = Offset(size.width, y),
                             strokeWidth = 1.dp.toPx(),
                             pathEffect = if (frac > 0f) dashEffect else null
                         )
                     }
 
-                    // Active inspected vertical guide line
+                    // Active inspected column subtle highlight + vertical guide line
                     val inspectedIdx = points.indexOfFirst { it.dateIso == activeIso }
                     if (inspectedIdx >= 0) {
-                        val hx = padX + inspectedIdx * stepX
+                        val hx = (inspectedIdx + 0.5f) * colW
+                        drawRoundRect(
+                            color = highlightLineColor.copy(alpha = 0.08f),
+                            topLeft = Offset(inspectedIdx * colW + 2.dp.toPx(), padTop),
+                            size = Size((colW - 4.dp.toPx()).coerceAtLeast(1f), usableH),
+                            cornerRadius = CornerRadius(6.dp.toPx(), 6.dp.toPx())
+                        )
                         drawLine(
-                            color = highlightLineColor.copy(alpha = 0.42f),
+                            color = highlightLineColor.copy(alpha = 0.48f),
                             start = Offset(hx, padTop),
                             end = Offset(hx, padTop + usableH),
-                            strokeWidth = 1.6.dp.toPx(),
+                            strokeWidth = 1.5.dp.toPx(),
                             pathEffect = PathEffect.dashPathEffect(floatArrayOf(6f, 5f), 0f)
                         )
                     }
 
-                    // Series 1: Study Time Bars + Line (Amber)
-                    val barWidth = 13.dp.toPx()
+                    // Series 1: Study Time Bars + Line (Amber) aligned directly under each day column
+                    val barWidth = (colW * 0.42f).coerceIn(10.dp.toPx(), 18.dp.toPx())
                     val timeCoords = points.mapIndexed { idx, pt ->
-                        val x = padX + idx * stepX
+                        val x = (idx + 0.5f) * colW
                         val ratio = (pt.seconds.toFloat() / maxSec.toFloat()).coerceIn(0f, 1f)
                         val y = padTop + usableH * (1f - ratio)
                         val isInspected = pt.dateIso == activeIso
                         if (pt.seconds > 0L) {
                             val barH = (usableH * ratio).coerceAtLeast(5.dp.toPx())
                             drawRoundRect(
-                                color = timeColor.copy(alpha = if (isInspected) 0.46f else 0.24f),
+                                color = timeColor.copy(alpha = if (isInspected) 0.48f else 0.25f),
                                 topLeft = Offset(x - barWidth / 2f, padTop + usableH - barH),
                                 size = Size(barWidth, barH),
-                                cornerRadius = CornerRadius(4.dp.toPx(), 4.dp.toPx())
+                                cornerRadius = CornerRadius(5.dp.toPx(), 5.dp.toPx())
                             )
                         }
                         Offset(x, y)
@@ -685,7 +699,7 @@ fun WeeklyStudyGraphCard(
 
                     // Series 2: Completed Units Smooth Line (Emerald)
                     val compCoords = points.mapIndexed { idx, pt ->
-                        val x = padX + idx * stepX
+                        val x = (idx + 0.5f) * colW
                         val ratio = (pt.completedCount.toFloat() / maxCompleted.toFloat()).coerceIn(0f, 1f)
                         Offset(x, padTop + usableH * (1f - ratio))
                     }
@@ -831,14 +845,11 @@ fun MonthlyStudyGraphCard(
     val totalCompleted = points.sumOf { it.completedCount }
     val activeDays = points.count { it.seconds > 0L || it.completedCount > 0 }
     val avgSecPerActiveDay = if (activeDays > 0) totalSec / activeDays else 0L
-    val axisMaxHours = cleanAxisMaxHours((points.maxOfOrNull { it.seconds } ?: 0L).coerceAtLeast(3600L))
-    val maxSec = axisMaxHours * 3600L
+    val timeAxis = remember(points) { computeTimeAxisSpec((points.maxOfOrNull { it.seconds } ?: 0L).coerceAtLeast(1800L)) }
+    val maxSec = timeAxis.maxSec
     val maxCompleted = cleanAxisMaxCompleted(points.maxOfOrNull { it.completedCount } ?: 0)
 
-    val hourLabels = remember(axisMaxHours) {
-        val step = axisMaxHours / 4
-        listOf("${axisMaxHours}h", "${step * 3}h", "${step * 2}h", "${step}h", "0h")
-    }
+    val hourLabels = timeAxis.labelsTopToBottom
     val completedLabels = remember(maxCompleted) {
         val step = maxCompleted / 4
         listOf("$maxCompleted", "${step * 3}", "${step * 2}", "$step", "0")

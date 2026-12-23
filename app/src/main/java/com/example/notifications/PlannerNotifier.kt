@@ -36,7 +36,7 @@ class PlannerNotifier(private val context: Context) {
 
     companion object {
         const val CHANNEL_CALLS = "aksara_incoming_calls_v4"
-        const val CHANNEL_CHAT = "aksara_chat_alerts_v5"
+        const val CHANNEL_CHAT = "aksara_chat_alerts_v6"
         const val CHANNEL_REMINDERS = "aksara_routine_alarms_v4"
         const val CHANNEL_BACKGROUND_SYNC = "aksara_bg_sync_v1"
         const val NOTIF_ID_CALL = 9101
@@ -66,6 +66,8 @@ class PlannerNotifier(private val context: Context) {
         private var sharedRingbackJob: Job? = null
         @Volatile
         private var sharedToneGenerator: ToneGenerator? = null
+        @Volatile
+        private var sharedChimeRingtone: Ringtone? = null
 
         private fun getVibrator(context: Context): Vibrator? {
             return runCatching {
@@ -152,6 +154,15 @@ class PlannerNotifier(private val context: Context) {
             setSound(ringtoneSoundUri, ringtoneAudioAttr)
         }
 
+        val chatAudioUsage = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            AudioAttributes.USAGE_NOTIFICATION_COMMUNICATION_INSTANT
+        } else {
+            AudioAttributes.USAGE_NOTIFICATION
+        }
+        val chatAudioAttr = AudioAttributes.Builder()
+            .setUsage(chatAudioUsage)
+            .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
+            .build()
         val chatChannel = NotificationChannel(
             CHANNEL_CHAT,
             "AKSARA Messages",
@@ -160,9 +171,10 @@ class PlannerNotifier(private val context: Context) {
             description = "Private chat message notifications"
             enableVibration(true)
             enableLights(true)
+            setShowBadge(true)
             lockscreenVisibility = Notification.VISIBILITY_PRIVATE
-            vibrationPattern = longArrayOf(0L, 220L, 110L, 220L)
-            setSound(alertSoundUri, alertAudioAttr)
+            vibrationPattern = longArrayOf(0L, 180L, 90L, 220L)
+            setSound(alertSoundUri, chatAudioAttr)
         }
 
         val reminderSoundUri = RingtoneManager.getDefaultUri(RingtoneManager.TYPE_ALARM) ?: alertSoundUri
@@ -358,9 +370,30 @@ class PlannerNotifier(private val context: Context) {
     }
 
     fun playInAppMessageChime() {
+        val appCtx = context.applicationContext
         runCatching {
+            runCatching { sharedChimeRingtone?.stop() }
             val uri = RingtoneManager.getDefaultUri(RingtoneManager.TYPE_NOTIFICATION)
-            RingtoneManager.getRingtone(context.applicationContext, uri)?.play()
+            val ringtone = RingtoneManager.getRingtone(appCtx, uri)?.apply {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP) {
+                    audioAttributes = AudioAttributes.Builder()
+                        .setUsage(AudioAttributes.USAGE_NOTIFICATION)
+                        .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
+                        .build()
+                }
+                play()
+            }
+            sharedChimeRingtone = ringtone
+        }
+        runCatching {
+            val vib = getVibrator(appCtx)
+            val pulse = longArrayOf(0L, 65L, 55L, 85L)
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                vib?.vibrate(VibrationEffect.createWaveform(pulse, -1))
+            } else {
+                @Suppress("DEPRECATION")
+                vib?.vibrate(pulse, -1)
+            }
         }
     }
 
@@ -373,28 +406,38 @@ class PlannerNotifier(private val context: Context) {
         if (!hasNotificationPermission()) return false
         ensureChannels()
         val msgSound = RingtoneManager.getDefaultUri(RingtoneManager.TYPE_NOTIFICATION)
-        val countLabel = if (unreadCount > 1) "$unreadCount new messages" else "New message received"
+        val countLabel = if (unreadCount > 1) {
+            "💬 $unreadCount new messages waiting"
+        } else {
+            "💬 New message received"
+        }
         val publicVersion = NotificationCompat.Builder(context, CHANNEL_CHAT)
             .setSmallIcon(R.drawable.ic_stat_aksara)
             .setContentTitle("AKSARA")
             .setContentText(countLabel)
             .build()
 
+        val openPi = openChatPendingIntent(102)
         val notification = NotificationCompat.Builder(context, CHANNEL_CHAT)
             .setSmallIcon(R.drawable.ic_stat_aksara)
             .setContentTitle("AKSARA")
             .setContentText(countLabel)
-            .setPriority(NotificationCompat.PRIORITY_HIGH)
+            .setSubText(if (unreadCount > 1) "$unreadCount unread" else "Private message")
+            .setStyle(NotificationCompat.BigTextStyle().bigText(countLabel))
+            .setPriority(NotificationCompat.PRIORITY_MAX)
             .setCategory(NotificationCompat.CATEGORY_MESSAGE)
             .setSound(msgSound)
-            .setVibrate(longArrayOf(0L, 220L, 110L, 220L))
+            .setVibrate(longArrayOf(0L, 180L, 90L, 220L))
             .setDefaults(NotificationCompat.DEFAULT_LIGHTS)
             .setPublicVersion(publicVersion)
             .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
             .setNumber(unreadCount)
+            .setWhen(System.currentTimeMillis())
+            .setShowWhen(true)
             .setOnlyAlertOnce(false)
             .setAutoCancel(true)
-            .setContentIntent(openChatPendingIntent(102))
+            .addAction(R.drawable.ic_stat_aksara, "Open Chat", openPi)
+            .setContentIntent(openPi)
             .build()
 
         return runCatching {

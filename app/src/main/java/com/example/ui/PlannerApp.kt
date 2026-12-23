@@ -749,15 +749,18 @@ private fun FullScreenAppLockScreen(
                 verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
                 Surface(
-                    shape = CircleShape,
+                    shape = RoundedCornerShape(22.dp),
+                    color = Color.White,
                     shadowElevation = 3.dp,
-                    modifier = Modifier.size(72.dp)
+                    modifier = Modifier.size(84.dp)
                 ) {
                     Image(
                         painter = painterResource(id = R.drawable.aksara_logo),
                         contentDescription = "AKSARA Locked",
-                        contentScale = ContentScale.Crop,
-                        modifier = Modifier.fillMaxSize()
+                        contentScale = ContentScale.Fit,
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .padding(6.dp)
                     )
                 }
 
@@ -869,7 +872,7 @@ private fun ForceUpdateScreen(
         if (raw.startsWith("https://", ignoreCase = true) || raw.startsWith("http://", ignoreCase = true)) {
             raw
         } else {
-            "https://github.com/99696ry-droid/Time-Tracker/releases/latest"
+            "https://github.com/99696ry-droid/Aksara/releases/latest"
         }
     }
 
@@ -904,15 +907,18 @@ private fun ForceUpdateScreen(
                 verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
                 Surface(
-                    shape = CircleShape,
+                    shape = RoundedCornerShape(24.dp),
+                    color = Color.White,
                     shadowElevation = 4.dp,
-                    modifier = Modifier.size(84.dp)
+                    modifier = Modifier.size(96.dp)
                 ) {
                     Image(
                         painter = painterResource(id = R.drawable.aksara_logo),
                         contentDescription = "AKSARA Logo",
-                        contentScale = ContentScale.Crop,
-                        modifier = Modifier.fillMaxSize()
+                        contentScale = ContentScale.Fit,
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .padding(6.dp)
                     )
                 }
 

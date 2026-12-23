@@ -194,8 +194,8 @@ class PlannerViewModel(application: Application) : AndroidViewModel(application)
     private var lastPlannerSyncKey: String = ""
     @Volatile
     private var lastKnownRemoteUpdatedAt: Long = 0L
-    private var notifiedMessageIds: Set<String> = emptySet()
-    private var notifiedCallIds: Set<String> = emptySet()
+    private var notifiedMessageIds: Set<String> = storage.loadNotifiedMessageIds()
+    private var notifiedCallIds: Set<String> = storage.loadNotifiedCallIds()
 
     private fun recordNotifiedMessages(ids: Collection<String>) {
         if (ids.isEmpty()) return
@@ -335,6 +335,7 @@ class PlannerViewModel(application: Application) : AndroidViewModel(application)
             }
         }
         startClockTicker()
+        startVersionGateMonitor()
         viewModelScope.launch {
             runCatching { checkAppUpdateRequired(manual = false) }
             val resolvedAuth = runCatching { refreshAuthConfigFromCloud() }.getOrNull()
@@ -437,6 +438,22 @@ class PlannerViewModel(application: Application) : AndroidViewModel(application)
         }
     }
 
+    private fun startVersionGateMonitor() {
+        viewModelScope.launch {
+            launch {
+                rtdb.observePathSse("app_config/version_gate") { isInitial ->
+                    if (!isInitial) {
+                        runCatching { checkAppUpdateRequired(manual = false) }
+                    }
+                }
+            }
+            while (true) {
+                delay(30_000L)
+                runCatching { checkAppUpdateRequired(manual = false) }
+            }
+        }
+    }
+
     fun refreshUpdateCheck() {
         viewModelScope.launch {
             checkAppUpdateRequired(manual = true)
@@ -476,9 +493,18 @@ class PlannerViewModel(application: Application) : AndroidViewModel(application)
             notifier.stopTones()
             notifier.cancelIncomingCallNotification()
             notifier.cancelChatMessageNotification()
+            callMediaEngine.stop(cleanupRemote = false, cleanupScope = viewModelScope)
             BackgroundSyncReceiver.cancel(getApplication())
             NotificationSyncService.stop(getApplication())
-            _uiState.update { it.copy(requiredUpdateGate = chosenGate, isCheckingUpdate = false) }
+            _uiState.update {
+                it.copy(
+                    requiredUpdateGate = chosenGate,
+                    isCheckingUpdate = false,
+                    incomingCallSignal = null,
+                    activeCallSignal = null,
+                    chatBannerAlert = null
+                )
+            }
             publishUiVisibility(_uiState.value)
         } else if (rtdbRes.isSuccess || ghRes.isSuccess) {
             storage.clearRequiredUpdateGate()
