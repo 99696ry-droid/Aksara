@@ -1165,7 +1165,7 @@ class ExampleUnitTest {
     }
 
     @Test
-    fun timerRollover_runningAcrossMidnightMovesYesterdaySecondsAndContinuesToday() {
+    fun timerRollover_runningAcrossMidnightMovesYesterdaySecondsAndStopsToday() {
         val startCal = PlannerFormatting.istCalendar(0L).apply {
             set(2026, 11, 24, 23, 40, 0)
             set(java.util.Calendar.MILLISECOND, 0)
@@ -1190,11 +1190,11 @@ class ExampleUnitTest {
         assertTrue(changed)
         // Yesterday: 300 (existing) + 600 (accumulated) + 1200 (23:40..00:00) = 2100s
         assertEquals(2100L, rolled.dailyStudySec["2026-12-24"]?.get("s1"))
-        // Today's running timer carries ONLY 900s (00:00..00:15)
-        assertTrue(rolled.timerSession.running)
+        // On day change, timer MUST stop cleanly at 00:00:00 and never auto-run from 12 AM
+        assertFalse(rolled.timerSession.running)
         assertEquals("2026-12-25", rolled.timerSession.sessionDate)
-        assertEquals(900L, rolled.timerSession.accumulatedSec)
-        assertEquals(nowCal.timeInMillis, rolled.timerSession.startedAt)
+        assertEquals(0L, rolled.timerSession.accumulatedSec)
+        assertNull(rolled.timerSession.startedAt)
     }
 
     @Test

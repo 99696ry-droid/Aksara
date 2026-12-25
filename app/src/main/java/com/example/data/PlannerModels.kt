@@ -528,22 +528,19 @@ object TimerRolloverHelper {
                     m[bucketKey] = (m[bucketKey] ?: 0L) + ts.accumulatedSec
                 }
                 val chunks = PlannerFormatting.splitSecondsByIstDay(ts.startedAt, nowMillis)
-                var todayCarrySec = 0L
                 chunks.forEach { (dateIso, sec) ->
                     if (sec <= 0L) return@forEach
                     if (dateIso < todayIso) {
                         val m = updatedStudy.getOrPut(dateIso) { mutableMapOf() }
                         m[bucketKey] = (m[bucketKey] ?: 0L) + sec
-                    } else if (dateIso == todayIso) {
-                        todayCarrySec += sec
                     }
                 }
                 val nextData = data.copy(
                     dailyStudySec = updatedStudy.mapValues { it.value.toMap() },
                     timerSession = ts.copy(
-                        running = true,
-                        startedAt = nowMillis,
-                        accumulatedSec = todayCarrySec,
+                        running = false,
+                        startedAt = null,
+                        accumulatedSec = 0L,
                         sessionDate = todayIso
                     )
                 )
