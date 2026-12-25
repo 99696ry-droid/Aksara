@@ -411,6 +411,22 @@ class FirebaseRtdbClient(
         }
     }
 
+    suspend fun saveAdminSystemBackup(syncId: String, bundle: AdminSystemBackupBundle): Result<Unit> {
+        val json = PlannerJsonCodec.adminSystemBackupToJson(bundle)
+        val latestRes = putJson("backups/$syncId/admin_system/latest", json)
+        if (latestRes.isSuccess) {
+            val dateIso = PlannerFormatting.todayIso(bundle.exportedAt.takeIf { it > 0L } ?: System.currentTimeMillis())
+            putJson("backups/$syncId/admin_system/history/$dateIso", json)
+        }
+        return latestRes
+    }
+
+    suspend fun fetchAdminSystemBackup(syncId: String): Result<AdminSystemBackupBundle?> {
+        return getJson("backups/$syncId/admin_system/latest").map { json ->
+            PlannerJsonCodec.adminSystemBackupFromJson(json)
+        }
+    }
+
     suspend fun fetchAppUpdateGate(): Result<AppUpdateGateConfig?> {
         return getJson("app_config/version_gate", forceNetwork = true).map { json ->
             PlannerJsonCodec.appUpdateGateFromJson(json)

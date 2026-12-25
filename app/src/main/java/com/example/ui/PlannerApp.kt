@@ -247,6 +247,8 @@ fun PlannerApp(
                             onSaveStudyTime = viewModel::saveStudyTime,
                             onResetTimer = viewModel::resetTimer,
                             onUpdateTargetHours = viewModel::updateTimerTargetHours,
+                            onSetManualStudyTime = viewModel::setManualStudyTimeForDate,
+                            onClearStudyTime = viewModel::clearStudyTimeForDate,
                             onEditSubject = viewModel::editSubject,
                             onLogTestRecord = viewModel::logTestRecord,
                             onResetSubject = viewModel::resetSingleSubject,
@@ -373,6 +375,11 @@ fun PlannerApp(
                             exportFullBackupJson = viewModel::createFullBackupJsonString,
                             importFullBackupJson = viewModel::importFullBackupJsonString,
                             previewBackupSummary = viewModel::previewFullBackupSummary,
+                            onAdminSystemBackupNow = viewModel::saveAdminSystemBackupNow,
+                            onAdminSystemRestoreNow = viewModel::restoreAdminSystemBackupNow,
+                            exportAdminSystemBackupJson = viewModel::createAdminSystemBackupJsonString,
+                            importAdminSystemBackupJson = viewModel::importAdminSystemBackupJsonString,
+                            previewAdminSystemBackupSummary = viewModel::previewAdminSystemBackupSummary,
                             onShowMessage = viewModel::showToast
                         )
                     }

@@ -1,5 +1,6 @@
 package com.example
 
+import com.example.data.AdminSystemBackupBundle
 import com.example.data.AppUpdateChecker
 import com.example.data.AppUpdateGateConfig
 import com.example.data.AuthConfig
@@ -1327,5 +1328,87 @@ class ExampleUnitTest {
         assertTrue(html.contains("--blue-tick: #38BDF8;"))
         assertTrue(html.contains("sentToServer"))
         assertTrue(html.contains("deliveredAt"))
+    }
+
+    @Test
+    fun mergePlanners_respectsDailyStudyUpdatedAtForManualEditAndClear() {
+        val stale = DefaultCivilData.createUserState(AuthCredentials.USER_RAHUL).copy(
+            dailyStudySec = mapOf(
+                "2026-12-24" to mapOf("sub_1" to 13557L),
+                "2026-12-25" to mapOf("sub_1" to 46389L)
+            ),
+            dailyStudyUpdatedAt = emptyMap(),
+            updatedAt = 1000L
+        )
+        val manuallyEdited = DefaultCivilData.createUserState(AuthCredentials.USER_RAHUL).copy(
+            dailyStudySec = mapOf(
+                "2026-12-24" to mapOf("sub_1" to 13557L),
+                "2026-12-25" to mapOf("sub_1" to 7200L)
+            ),
+            dailyStudyUpdatedAt = mapOf("2026-12-25" to 5000L),
+            updatedAt = 5000L
+        )
+        val mergedEdit = PlannerJsonCodec.mergePlanners(stale, manuallyEdited)
+        assertEquals(13557L, mergedEdit.dailyStudySec["2026-12-24"]?.get("sub_1"))
+        assertEquals(7200L, mergedEdit.dailyStudySec["2026-12-25"]?.get("sub_1"))
+
+        val clearedToday = manuallyEdited.copy(
+            dailyStudySec = mapOf("2026-12-24" to mapOf("sub_1" to 13557L)),
+            dailyStudyUpdatedAt = mapOf("2026-12-25" to 9000L),
+            updatedAt = 9000L
+        )
+        val mergedClear = PlannerJsonCodec.mergePlanners(stale, clearedToday)
+        assertEquals(13557L, mergedClear.dailyStudySec["2026-12-24"]?.get("sub_1"))
+        assertNull(mergedClear.dailyStudySec["2026-12-25"])
+        assertEquals(9000L, mergedClear.dailyStudyUpdatedAt["2026-12-25"])
+    }
+
+    @Test
+    fun adminSystemBackupBundle_summaryAndCodecsAndWebParityPresent() {
+        val admin = DefaultCivilData.createUserState(AuthCredentials.USER_RAHUL).copy(
+            examTitle = "SSC JE 2026",
+            dailyStudySec = mapOf("2026-12-24" to mapOf("sub_1" to 13557L))
+        )
+        val user = DefaultCivilData.createUserState(AuthCredentials.USER_AKSHANSHI).copy(
+            examTitle = "🎯 Study Tracker",
+            dailyStudySec = mapOf("2026-12-24" to mapOf("sub_1" to 19802L))
+        )
+        val bundle = AdminSystemBackupBundle(
+            exportedAt = 123456789L,
+            cloudSyncId = "civil_je_default_user",
+            adminPlanner = admin,
+            userPlanner = user,
+            chat = ChatState(messages = listOf(ChatMessage(id = "c1", sender = AuthCredentials.USER_RAHUL, text = "All good"))),
+            authConfig = AuthConfig(adminMasterLoginEnabled = true)
+        )
+        val summary = bundle.summary()
+        assertEquals(admin.subjects.size, summary.adminSubjectsCount)
+        assertEquals(1, summary.adminStudyDaysCount)
+        assertEquals(user.subjects.size, summary.userSubjectsCount)
+        assertEquals(1, summary.userStudyDaysCount)
+        assertEquals(1, summary.chatMessagesCount)
+
+        val modelsSrc = listOf(
+            "src/main/java/com/example/data/PlannerModels.kt",
+            "app/src/main/java/com/example/data/PlannerModels.kt"
+        ).first { File(it).exists() }.let { File(it).readText() }
+        assertTrue(modelsSrc.contains("fun adminSystemBackupToJson"))
+        assertTrue(modelsSrc.contains("fun adminSystemBackupFromJson"))
+        assertTrue(modelsSrc.contains("dailyStudyUpdatedAt"))
+
+        val vmSrc = listOf(
+            "src/main/java/com/example/ui/PlannerViewModel.kt",
+            "app/src/main/java/com/example/ui/PlannerViewModel.kt"
+        ).first { File(it).exists() }.let { File(it).readText() }
+        assertTrue(vmSrc.contains("fun setManualStudyTimeForDate"))
+        assertTrue(vmSrc.contains("fun clearStudyTimeForDate"))
+        assertTrue(vmSrc.contains("fun saveAdminSystemBackupNow"))
+        assertTrue(vmSrc.contains("fun restoreAdminSystemBackupNow"))
+
+        val indexFile = listOf("index.html", "../index.html").first { File(it).exists() }
+        val html = File(indexFile).readText()
+        assertTrue(html.contains("btn-manual-study"))
+        assertTrue(html.contains("admin_system_backup"))
+        assertTrue(html.contains("dailyStudyUpdatedAt"))
     }
 }

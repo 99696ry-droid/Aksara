@@ -305,6 +305,34 @@ data class FullBackupBundle(
     }
 }
 
+data class AdminSystemBackupSummary(
+    val adminSubjectsCount: Int = 0,
+    val adminStudyDaysCount: Int = 0,
+    val userSubjectsCount: Int = 0,
+    val userStudyDaysCount: Int = 0,
+    val chatMessagesCount: Int = 0
+)
+
+data class AdminSystemBackupBundle(
+    val backupVersion: Int = 3,
+    val bundleType: String = "admin_system_all_users",
+    val exportedAt: Long = System.currentTimeMillis(),
+    val exportedBy: String = AuthCredentials.USER_RAHUL,
+    val cloudSyncId: String = "",
+    val adminPlanner: PlannerAppData,
+    val userPlanner: PlannerAppData,
+    val chat: ChatState? = null,
+    val authConfig: AuthConfig? = null
+) {
+    fun summary(): AdminSystemBackupSummary = AdminSystemBackupSummary(
+        adminSubjectsCount = adminPlanner.subjects.size,
+        adminStudyDaysCount = adminPlanner.dailyStudySec.size,
+        userSubjectsCount = userPlanner.subjects.size,
+        userStudyDaysCount = userPlanner.dailyStudySec.size,
+        chatMessagesCount = chat?.messages?.size ?: 0
+    )
+}
+
 data class UserProfile(
     val name: String = "Civil JE Aspirant",
     val photo: String = ""
@@ -622,6 +650,7 @@ data class PlannerAppData(
     val examTitle: String = "🎯 Study Tracker",
     val subjects: List<SubjectItem> = DefaultCivilData.subjects(),
     val dailyStudySec: Map<String, Map<String, Long>> = emptyMap(),
+    val dailyStudyUpdatedAt: Map<String, Long> = emptyMap(),
     val dailyHistory: Map<String, DayHistory> = emptyMap(),
     val dailyTaskTemplates: List<DailyTaskTemplate> = DefaultCivilData.dailyTemplates(),
     val dailyTasksByDate: Map<String, List<DailyTaskItem>> = emptyMap(),
@@ -1144,6 +1173,11 @@ object PlannerJsonCodec {
                     })
                 }
             })
+            if (data.dailyStudyUpdatedAt.isNotEmpty()) {
+                put("dailyStudyUpdatedAt", JSONObject().apply {
+                    data.dailyStudyUpdatedAt.forEach { (dateKey, ts) -> put(dateKey, ts) }
+                })
+            }
             put("dailyHistory", JSONObject().apply {
                 data.dailyHistory.forEach { (dateKey, hist) ->
                     put(dateKey, JSONObject().apply {
@@ -1334,6 +1368,14 @@ object PlannerJsonCodec {
                     dayObj.keys().forEach { subId -> m[subId] = dayObj.optLong(subId, 0L) }
                     dailyStudySec[dateKey] = m
                 }
+            }
+        }
+
+        val dailyStudyUpdatedAt = mutableMapOf<String, Long>()
+        raw.optJSONObject("dailyStudyUpdatedAt")?.let { tsRoot ->
+            tsRoot.keys().forEach { dateKey ->
+                val ts = tsRoot.optLong(dateKey, 0L)
+                if (ts > 0L) dailyStudyUpdatedAt[dateKey] = ts
             }
         }
 
@@ -1546,6 +1588,7 @@ object PlannerJsonCodec {
             examTitle = examTitle,
             subjects = subjects,
             dailyStudySec = dailyStudySec,
+            dailyStudyUpdatedAt = dailyStudyUpdatedAt,
             dailyHistory = dailyHistory,
             dailyTaskTemplates = templates,
             dailyTasksByDate = tasksByDate,
@@ -1786,17 +1829,35 @@ object PlannerJsonCodec {
             }
         }
 
-        // Merge dailyStudySec using max per date & subject key
+        // Merge dailyStudySec: honor explicit manual edit/clear timestamp if newer; otherwise max per date & bucket
         val mergedStudy = LinkedHashMap<String, Map<String, Long>>()
-        val allStudyDates = (primary.dailyStudySec.keys + secondary.dailyStudySec.keys).sorted()
+        val mergedStudyUpdatedAt = LinkedHashMap<String, Long>()
+        val allStudyDates = (
+            primary.dailyStudySec.keys +
+                secondary.dailyStudySec.keys +
+                primary.dailyStudyUpdatedAt.keys +
+                secondary.dailyStudyUpdatedAt.keys
+            ).sorted()
         allStudyDates.forEach { d ->
+            val t1 = primary.dailyStudyUpdatedAt[d] ?: 0L
+            val t2 = secondary.dailyStudyUpdatedAt[d] ?: 0L
             val m1 = primary.dailyStudySec[d].orEmpty()
             val m2 = secondary.dailyStudySec[d].orEmpty()
-            val inner = LinkedHashMap<String, Long>()
-            (m1.keys + m2.keys).forEach { subId ->
-                inner[subId] = maxOf(m1[subId] ?: 0L, m2[subId] ?: 0L)
+            if (t1 > 0L || t2 > 0L) {
+                val chosenMap = if (t1 >= t2) m1 else m2
+                if (chosenMap.isNotEmpty()) {
+                    mergedStudy[d] = chosenMap
+                }
+                mergedStudyUpdatedAt[d] = maxOf(t1, t2)
+            } else {
+                val inner = LinkedHashMap<String, Long>()
+                (m1.keys + m2.keys).forEach { subId ->
+                    inner[subId] = maxOf(m1[subId] ?: 0L, m2[subId] ?: 0L)
+                }
+                if (inner.isNotEmpty()) {
+                    mergedStudy[d] = inner
+                }
             }
-            mergedStudy[d] = inner
         }
 
         // Merge dailyHistory unioning completedLog & smsComments
@@ -1848,6 +1909,7 @@ object PlannerJsonCodec {
             notes = mergedNotes,
             notesTasks = tasksById.values.sortedByDescending { it.createdAt },
             dailyStudySec = mergedStudy,
+            dailyStudyUpdatedAt = mergedStudyUpdatedAt,
             dailyHistory = mergedHistory,
             dailyTestRecords = mergedTests,
             routineReminders = routinesById.values.toList(),
@@ -2071,6 +2133,45 @@ object PlannerJsonCodec {
         } else {
             null
         }
+    }
+
+    fun adminSystemBackupToJson(bundle: AdminSystemBackupBundle): JSONObject {
+        return JSONObject().apply {
+            put("backupVersion", bundle.backupVersion)
+            put("bundleType", bundle.bundleType)
+            put("exportedAt", bundle.exportedAt)
+            put("exportedBy", bundle.exportedBy)
+            put("cloudSyncId", bundle.cloudSyncId)
+            put("planner", plannerToJson(bundle.adminPlanner))
+            put("adminPlanner", plannerToJson(bundle.adminPlanner))
+            put("userPlanner", plannerToJson(bundle.userPlanner))
+            if (bundle.chat != null) {
+                put("chat", chatToJson(bundle.chat))
+            }
+            if (bundle.authConfig != null) {
+                put("authConfig", authConfigToJson(bundle.authConfig))
+            }
+        }
+    }
+
+    fun adminSystemBackupFromJson(raw: JSONObject?): AdminSystemBackupBundle? {
+        if (raw == null) return null
+        val adminObj = raw.optJSONObject("adminPlanner")
+        val userObj = raw.optJSONObject("userPlanner")
+        if (adminObj == null || userObj == null) return null
+        val chatObj = raw.optJSONObject("chat")
+        val authObj = raw.optJSONObject("authConfig")
+        return AdminSystemBackupBundle(
+            backupVersion = raw.optInt("backupVersion", 3),
+            bundleType = raw.optString("bundleType", "admin_system_all_users"),
+            exportedAt = raw.optLong("exportedAt", 0L),
+            exportedBy = raw.optString("exportedBy", AuthCredentials.USER_RAHUL).ifBlank { AuthCredentials.USER_RAHUL },
+            cloudSyncId = raw.optString("cloudSyncId", ""),
+            adminPlanner = plannerFromJson(adminObj, AuthCredentials.USER_RAHUL).copy(owner = AuthCredentials.USER_RAHUL),
+            userPlanner = plannerFromJson(userObj, AuthCredentials.USER_AKSHANSHI).copy(owner = AuthCredentials.USER_AKSHANSHI),
+            chat = chatObj?.let { chatFromJson(it) },
+            authConfig = authObj?.let { authConfigFromJson(it) }
+        )
     }
 
     fun appUpdateGateToJson(gate: AppUpdateGateConfig): JSONObject {

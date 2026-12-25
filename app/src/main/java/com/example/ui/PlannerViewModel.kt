@@ -13,6 +13,8 @@ import android.util.Base64
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.BuildConfig
+import com.example.data.AdminSystemBackupBundle
+import com.example.data.AdminSystemBackupSummary
 import com.example.data.AppUpdateChecker
 import com.example.data.AppUpdateGateConfig
 import com.example.data.AuthConfig
@@ -2081,6 +2083,53 @@ class PlannerViewModel(application: Application) : AndroidViewModel(application)
         showToast("🎯 Daily study target set to $fmt Hr")
     }
 
+    fun setManualStudyTimeForDate(dateStr: String, bucketKey: String, seconds: Long) {
+        val safeSec = seconds.coerceIn(0L, 86_400L)
+        val normalizedKey = bucketKey.trim().ifBlank { DefaultCivilData.BLANK_STUDY_KEY }
+        val now = System.currentTimeMillis()
+        updatePlannerAndPersist(immediateCloud = true) { data ->
+            val dayMap = (data.dailyStudySec[dateStr] ?: emptyMap()).toMutableMap()
+            if (safeSec <= 0L) {
+                dayMap.remove(normalizedKey)
+            } else {
+                dayMap[normalizedKey] = safeSec
+            }
+            val nextDailyStudy = if (dayMap.isEmpty()) {
+                data.dailyStudySec - dateStr
+            } else {
+                data.dailyStudySec + (dateStr to dayMap.toMap())
+            }
+            data.copy(
+                dailyStudySec = nextDailyStudy,
+                dailyStudyUpdatedAt = data.dailyStudyUpdatedAt + (dateStr to now)
+            )
+        }
+        showToast("✅ Study time updated for $dateStr")
+    }
+
+    fun clearStudyTimeForDate(dateStr: String) {
+        val now = System.currentTimeMillis()
+        val today = PlannerFormatting.todayIso(now)
+        updatePlannerAndPersist(immediateCloud = true) { data ->
+            val nextTimer = if (data.timerSession.effectiveDate(today) == dateStr) {
+                data.timerSession.copy(
+                    running = false,
+                    startedAt = null,
+                    accumulatedSec = 0L,
+                    sessionDate = today
+                )
+            } else {
+                data.timerSession
+            }
+            data.copy(
+                dailyStudySec = data.dailyStudySec - dateStr,
+                dailyStudyUpdatedAt = data.dailyStudyUpdatedAt + (dateStr to now),
+                timerSession = nextTimer
+            )
+        }
+        showToast("🗑️ Cleared study time for $dateStr")
+    }
+
     // Subject & Class Steps (auto-advances to next incomplete class only when all 3 steps are done)
     fun toggleCurrentClassStep(subId: String, stepIdx: Int) {
         applyClassStepToggle(subId = subId, targetClassIdx = null, stepIdx = stepIdx)
@@ -3191,10 +3240,32 @@ class PlannerViewModel(application: Application) : AndroidViewModel(application)
         return PlannerJsonCodec.fullBackupToJson(createFullBackupBundle()).toString(2)
     }
 
+    private fun resolveKnownAccountName(raw: String?): String? {
+        val clean = raw?.trim().orEmpty()
+        return when {
+            clean.equals(AuthCredentials.USER_RAHUL, ignoreCase = true) ||
+                clean.equals(AuthCredentials.slugOf(AuthCredentials.USER_RAHUL), ignoreCase = true) -> AuthCredentials.USER_RAHUL
+            clean.equals(AuthCredentials.USER_AKSHANSHI, ignoreCase = true) ||
+                clean.equals(AuthCredentials.slugOf(AuthCredentials.USER_AKSHANSHI), ignoreCase = true) -> AuthCredentials.USER_AKSHANSHI
+            else -> null
+        }
+    }
+
     fun previewFullBackupSummary(rawJson: String): BackupSummaryCounts? {
         val user = _uiState.value.currentUser ?: AuthCredentials.USER_RAHUL
         return runCatching {
             val obj = JSONObject(rawJson)
+            val adminBundle = PlannerJsonCodec.adminSystemBackupFromJson(obj)
+            if (adminBundle != null) {
+                val targetPlanner = if (user == AuthCredentials.USER_AKSHANSHI) adminBundle.userPlanner else adminBundle.adminPlanner
+                return@runCatching FullBackupBundle(
+                    exportedAt = adminBundle.exportedAt,
+                    exportedBy = targetPlanner.owner,
+                    cloudSyncId = adminBundle.cloudSyncId,
+                    planner = targetPlanner,
+                    chat = adminBundle.chat
+                ).counts()
+            }
             val bundle = PlannerJsonCodec.fullBackupFromJson(obj, user)
             if (bundle != null) {
                 bundle.counts()
@@ -3211,10 +3282,48 @@ class PlannerViewModel(application: Application) : AndroidViewModel(application)
         val user = _uiState.value.currentUser ?: return
         runCatching {
             val parsedObj = JSONObject(rawJson)
+            val adminBundle = PlannerJsonCodec.adminSystemBackupFromJson(parsedObj)
+            if (adminBundle != null) {
+                if (user == AuthCredentials.USER_RAHUL) {
+                    importAdminSystemBackupJsonString(rawJson)
+                } else {
+                    val nowTs = System.currentTimeMillis()
+                    val normalized = ensureTasksForDate(
+                        adminBundle.userPlanner.copy(
+                            owner = user,
+                            updatedAt = nowTs,
+                            plannerResetAt = nowTs
+                        ),
+                        _uiState.value.selectedDate
+                    )
+                    updatePlannerAndPersist(immediateCloud = true) { normalized }
+                    if (adminBundle.chat != null) {
+                        val mergedChat = PlannerJsonCodec.mergeChatStates(_uiState.value.chatState, adminBundle.chat)
+                        persistAndPushChat(mergedChat)
+                    }
+                    showToast("✅ Restored $user data from Admin system backup")
+                }
+                return
+            }
+
+            val rawDeclaredOwner = parsedObj.optJSONObject("planner")?.optString("owner", "")
+                ?.ifBlank { parsedObj.optString("exportedBy", "") }
+                ?: parsedObj.optString("owner", "")
+            val knownOwner = resolveKnownAccountName(rawDeclaredOwner)
+            if (knownOwner != null && knownOwner != user) {
+                showToast("⛔ This backup belongs to $knownOwner — use Admin Panel Backup or switch account")
+                return
+            }
+
             val bundle = PlannerJsonCodec.fullBackupFromJson(parsedObj, user)
             if (bundle != null) {
+                val nowTs = System.currentTimeMillis()
                 val normalized = ensureTasksForDate(
-                    bundle.planner.copy(owner = user, updatedAt = System.currentTimeMillis()),
+                    bundle.planner.copy(
+                        owner = user,
+                        updatedAt = nowTs,
+                        plannerResetAt = nowTs
+                    ),
                     _uiState.value.selectedDate
                 )
                 updatePlannerAndPersist(immediateCloud = true) { normalized }
@@ -3231,6 +3340,193 @@ class PlannerViewModel(application: Application) : AndroidViewModel(application)
             }
         }.onFailure {
             showToast("❌ Invalid backup file")
+        }
+    }
+
+    private suspend fun buildAdminSystemBackupBundle(): AdminSystemBackupBundle {
+        val state = _uiState.value
+        val syncId = state.cloudSyncId
+        val remoteAkshanshi = rtdb.fetchPlanner(syncId, AuthCredentials.USER_AKSHANSHI).getOrNull()
+            ?: rtdb.fetchFullBackup(syncId, AuthCredentials.USER_AKSHANSHI).getOrNull()?.planner
+        val fallbackLocalAkshanshi = if (storage.hasSavedUserPlanner(AuthCredentials.USER_AKSHANSHI)) {
+            storage.loadUserPlanner(AuthCredentials.USER_AKSHANSHI)
+        } else {
+            null
+        }
+        val userPlanner = (remoteAkshanshi
+            ?: fallbackLocalAkshanshi
+            ?: DefaultCivilData.createUserState(AuthCredentials.USER_AKSHANSHI)
+        ).copy(owner = AuthCredentials.USER_AKSHANSHI)
+
+        val adminPlanner = state.plannerData.copy(owner = AuthCredentials.USER_RAHUL)
+        return AdminSystemBackupBundle(
+            backupVersion = 3,
+            bundleType = "admin_system_all_users",
+            exportedAt = System.currentTimeMillis(),
+            exportedBy = AuthCredentials.USER_RAHUL,
+            cloudSyncId = syncId,
+            adminPlanner = adminPlanner,
+            userPlanner = userPlanner,
+            chat = state.chatState,
+            authConfig = state.authConfig
+        )
+    }
+
+    suspend fun createAdminSystemBackupJsonString(): String {
+        val bundle = buildAdminSystemBackupBundle()
+        return PlannerJsonCodec.adminSystemBackupToJson(bundle).toString(2)
+    }
+
+    fun previewAdminSystemBackupSummary(rawJson: String): AdminSystemBackupSummary? {
+        return runCatching {
+            val obj = JSONObject(rawJson)
+            PlannerJsonCodec.adminSystemBackupFromJson(obj)?.summary()
+        }.getOrNull()
+    }
+
+    fun saveAdminSystemBackupNow() {
+        val state = _uiState.value
+        if (state.currentUser != AuthCredentials.USER_RAHUL) {
+            showToast("🛡️ Admin access required")
+            return
+        }
+        viewModelScope.launch {
+            _uiState.update { it.copy(isBackupBusy = true) }
+            val bundle = buildAdminSystemBackupBundle()
+            val syncId = state.cloudSyncId
+            val nowTs = bundle.exportedAt
+
+            // Also keep individual backups up to date safely
+            val adminSingle = FullBackupBundle(
+                exportedAt = nowTs,
+                exportedBy = AuthCredentials.USER_RAHUL,
+                cloudSyncId = syncId,
+                planner = bundle.adminPlanner,
+                chat = bundle.chat
+            )
+            val userSingle = FullBackupBundle(
+                exportedAt = nowTs,
+                exportedBy = AuthCredentials.USER_AKSHANSHI,
+                cloudSyncId = syncId,
+                planner = bundle.userPlanner,
+                chat = bundle.chat
+            )
+            storage.saveLocalAutoBackupSnapshot(AuthCredentials.USER_RAHUL, adminSingle)
+            storage.saveUserPlanner(AuthCredentials.USER_AKSHANSHI, bundle.userPlanner)
+            storage.saveLocalAutoBackupSnapshot(AuthCredentials.USER_AKSHANSHI, userSingle)
+
+            val res = rtdb.saveAdminSystemBackup(syncId, bundle)
+            rtdb.saveFullBackup(syncId, AuthCredentials.USER_RAHUL, adminSingle)
+            rtdb.saveFullBackup(syncId, AuthCredentials.USER_AKSHANSHI, userSingle)
+            rtdb.savePlanner(syncId, AuthCredentials.USER_RAHUL, bundle.adminPlanner)
+            rtdb.saveChat(state.chatState)
+
+            res.fold(
+                onSuccess = {
+                    storage.saveLastCloudBackupAt(AuthCredentials.USER_RAHUL, nowTs)
+                    _uiState.update { it.copy(lastCloudBackupAt = nowTs, isBackupBusy = false) }
+                    val s = bundle.summary()
+                    showToast("🛡️ Admin + User backup saved (${s.adminStudyDaysCount}d + ${s.userStudyDaysCount}d)")
+                },
+                onFailure = {
+                    _uiState.update { it.copy(isBackupBusy = false) }
+                    showToast("⚠️ Admin cloud backup failed — check internet")
+                }
+            )
+        }
+    }
+
+    private suspend fun applyAdminSystemBackupBundle(bundle: AdminSystemBackupBundle) {
+        val state = _uiState.value
+        val syncId = state.cloudSyncId
+        val nowTs = System.currentTimeMillis()
+
+        val restoredAdmin = ensureTasksForDate(
+            bundle.adminPlanner.copy(
+                owner = AuthCredentials.USER_RAHUL,
+                updatedAt = nowTs,
+                plannerResetAt = nowTs
+            ),
+            state.selectedDate
+        )
+        val restoredUser = bundle.userPlanner.copy(
+            owner = AuthCredentials.USER_AKSHANSHI,
+            updatedAt = nowTs,
+            plannerResetAt = nowTs
+        )
+
+        storage.saveUserPlanner(AuthCredentials.USER_RAHUL, restoredAdmin)
+        storage.saveUserPlanner(AuthCredentials.USER_AKSHANSHI, restoredUser)
+        storage.setPendingPlannerPush(AuthCredentials.USER_RAHUL, false)
+
+        val validSub = resolveActiveTimerSubId(restoredAdmin)
+        _uiState.update {
+            it.copy(
+                plannerData = restoredAdmin,
+                activeTimerSubId = validSub,
+                timerDisplaySeconds = restoredAdmin.timerSession.currentSeconds(),
+                lastCloudBackupAt = nowTs,
+                cloudSyncStatus = CloudSyncStatus.SYNCED
+            )
+        }
+        syncRoutineAlarmSchedule(restoredAdmin.routineReminders)
+
+        rtdb.savePlanner(syncId, AuthCredentials.USER_RAHUL, restoredAdmin)
+        rtdb.savePlanner(syncId, AuthCredentials.USER_AKSHANSHI, restoredUser)
+        bundle.chat?.let { incomingChat ->
+            val mergedChat = PlannerJsonCodec.mergeChatStates(_uiState.value.chatState, incomingChat)
+            persistAndPushChat(mergedChat)
+        }
+        bundle.authConfig?.let { cfg ->
+            val updatedCfg = cfg.copy(updatedAt = nowTs)
+            storage.saveAuthConfig(updatedCfg)
+            rtdb.saveAuthConfig(updatedCfg)
+            _uiState.update { it.copy(authConfig = updatedCfg) }
+        }
+    }
+
+    fun restoreAdminSystemBackupNow() {
+        val state = _uiState.value
+        if (state.currentUser != AuthCredentials.USER_RAHUL) {
+            showToast("🛡️ Admin access required")
+            return
+        }
+        viewModelScope.launch {
+            _uiState.update { it.copy(isBackupBusy = true) }
+            val res = rtdb.fetchAdminSystemBackup(state.cloudSyncId)
+            val bundle = res.getOrNull()
+            if (bundle == null) {
+                _uiState.update { it.copy(isBackupBusy = false) }
+                showToast(if (res.isFailure) "⚠️ Could not fetch Admin System backup" else "ℹ️ No Admin System backup found yet")
+                return@launch
+            }
+            applyAdminSystemBackupBundle(bundle)
+            _uiState.update { it.copy(isBackupBusy = false) }
+            val s = bundle.summary()
+            showToast("🛡️ Restored Admin (${s.adminStudyDaysCount}d) + User (${s.userStudyDaysCount}d)")
+        }
+    }
+
+    fun importAdminSystemBackupJsonString(rawJson: String) {
+        val state = _uiState.value
+        if (state.currentUser != AuthCredentials.USER_RAHUL) {
+            showToast("🛡️ Admin access required")
+            return
+        }
+        viewModelScope.launch {
+            _uiState.update { it.copy(isBackupBusy = true) }
+            val bundle = runCatching {
+                PlannerJsonCodec.adminSystemBackupFromJson(JSONObject(rawJson))
+            }.getOrNull()
+            if (bundle == null) {
+                _uiState.update { it.copy(isBackupBusy = false) }
+                showToast("❌ Invalid Admin Panel System backup file")
+                return@launch
+            }
+            applyAdminSystemBackupBundle(bundle)
+            _uiState.update { it.copy(isBackupBusy = false) }
+            val s = bundle.summary()
+            showToast("🛡️ Imported Admin (${s.adminStudyDaysCount}d) + User (${s.userStudyDaysCount}d)")
         }
     }
 
@@ -3275,8 +3571,13 @@ class PlannerViewModel(application: Application) : AndroidViewModel(application)
                 _uiState.update { it.copy(isBackupBusy = false) }
                 showToast(if (res.isFailure) "⚠️ Could not load cloud backup. Check internet." else "ℹ️ No backup found yet")
             } else {
+                val nowTs = System.currentTimeMillis()
                 val normalized = ensureTasksForDate(
-                    bundle.planner.copy(owner = user, updatedAt = System.currentTimeMillis()),
+                    bundle.planner.copy(
+                        owner = user,
+                        updatedAt = nowTs,
+                        plannerResetAt = nowTs
+                    ),
                     _uiState.value.selectedDate
                 )
                 updatePlannerAndPersist(immediateCloud = true) { normalized }

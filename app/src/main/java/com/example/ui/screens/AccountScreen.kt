@@ -79,6 +79,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.credentials.CredentialManager
+import com.example.data.AdminSystemBackupSummary
 import com.example.data.AuthCredentials
 import com.example.data.BackupSummaryCounts
 import com.example.data.GoogleAuthHelper
@@ -129,6 +130,11 @@ fun AccountScreen(
     exportFullBackupJson: () -> String,
     importFullBackupJson: (String) -> Unit,
     previewBackupSummary: (String) -> BackupSummaryCounts?,
+    onAdminSystemBackupNow: () -> Unit,
+    onAdminSystemRestoreNow: () -> Unit,
+    exportAdminSystemBackupJson: suspend () -> String,
+    importAdminSystemBackupJson: (String) -> Unit,
+    previewAdminSystemBackupSummary: (String) -> AdminSystemBackupSummary?,
     onShowMessage: (String) -> Unit
 ) {
     val isDark = LocalIsDarkTheme.current
@@ -230,6 +236,51 @@ fun AccountScreen(
                             message = "Restore Notes, Day Planner, Subjects, and Study Time from the selected backup file?$details",
                             confirmLabel = "Yes, Restore"
                         ) { importFullBackupJson(raw) }
+                    }
+                } else {
+                    onShowMessage("❌ Could not read backup file")
+                }
+            }
+        }
+    }
+
+    val exportAdminSystemBackupLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.CreateDocument("application/json")
+    ) { uri ->
+        if (uri != null) {
+            scope.launch(Dispatchers.IO) {
+                runCatching {
+                    val json = exportAdminSystemBackupJson()
+                    context.contentResolver.openOutputStream(uri)?.use {
+                        it.write(json.toByteArray(Charsets.UTF_8))
+                    }
+                }.onSuccess { onShowMessage("🛡️ Admin + User backup file saved") }
+                    .onFailure { onShowMessage("⚠️ Admin system export failed") }
+            }
+        }
+    }
+
+    val importAdminSystemBackupLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.OpenDocument()
+    ) { uri ->
+        if (uri != null) {
+            scope.launch(Dispatchers.IO) {
+                val raw = runCatching {
+                    context.contentResolver.openInputStream(uri)?.bufferedReader()?.use { it.readText() }
+                }.getOrNull()
+                if (raw != null) {
+                    val summary = previewAdminSystemBackupSummary(raw)
+                    launch(Dispatchers.Main) {
+                        if (summary == null) {
+                            onShowMessage("❌ Not an Admin Panel All-Users backup file")
+                        } else {
+                            val details = "\n\nIncludes BOTH accounts:\n• Rahul (Admin): ${summary.adminSubjectsCount} subjects, ${summary.adminStudyDaysCount} study days\n• Akshanshi (User): ${summary.userSubjectsCount} subjects, ${summary.userStudyDaysCount} study days\n• Chat messages: ${summary.chatMessagesCount}"
+                            pendingConfirm = AccountConfirmRequest(
+                                title = "🛡️ Restore All Users Backup?",
+                                message = "Restore BOTH Admin (Rahul) and User (Akshanshi) + Shared Chat & Settings from this backup?$details",
+                                confirmLabel = "Restore All Users"
+                            ) { importAdminSystemBackupJson(raw) }
+                        }
                     }
                 } else {
                     onShowMessage("❌ Could not read backup file")
@@ -608,6 +659,171 @@ fun AccountScreen(
                         TextButton(onClick = { showBackupPopup = false }) { Text("Close") }
                     }
                 )
+            }
+        }
+
+        if (isAdminRahul) {
+            item {
+                var showAdminBackupPopup by remember { mutableStateOf(false) }
+                Surface(
+                    shape = RoundedCornerShape(14.dp),
+                    color = WaTealHeader.copy(alpha = 0.08f),
+                    border = BorderStroke(1.dp, WaTealHeader.copy(alpha = 0.35f)),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clickable { showAdminBackupPopup = true }
+                        .testTag("account_admin_system_backup_card")
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 12.dp, vertical = 10.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Filled.Backup,
+                                contentDescription = "Admin System Backup",
+                                tint = WaTealHeader,
+                                modifier = Modifier.size(18.dp)
+                            )
+                            Column {
+                                Text(
+                                    text = "🛡️ Admin Panel Backup (All Users)",
+                                    fontWeight = FontWeight.ExtraBold,
+                                    fontSize = 12.5.sp,
+                                    color = MaterialTheme.colorScheme.onPrimaryContainer
+                                )
+                                Text(
+                                    text = "Admin + Akshanshi (User) + Chat & Security",
+                                    fontSize = 10.sp,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                        }
+                        Surface(
+                            shape = CircleShape,
+                            color = WaTealHeader
+                        ) {
+                            Text(
+                                text = "Open ▾",
+                                fontSize = 10.5.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = Color.White,
+                                modifier = Modifier.padding(horizontal = 9.dp, vertical = 3.dp)
+                            )
+                        }
+                    }
+                }
+
+                if (showAdminBackupPopup) {
+                    AlertDialog(
+                        onDismissRequest = { showAdminBackupPopup = false },
+                        title = {
+                            Text(
+                                text = "🛡️ Admin Panel — Full System Backup",
+                                fontWeight = FontWeight.ExtraBold,
+                                fontSize = 15.sp
+                            )
+                        },
+                        text = {
+                            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                Text(
+                                    text = "Backs up and restores BOTH Rahul (Admin) & Akshanshi (User) together, including shared Chat & Security passwords.",
+                                    fontSize = 11.5.sp,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    Button(
+                                        onClick = {
+                                            showAdminBackupPopup = false
+                                            pendingConfirm = AccountConfirmRequest(
+                                                title = "🛡️ Backup All Users?",
+                                                message = "Save combined cloud backup for BOTH Admin (Rahul) and User (Akshanshi) + Chat?",
+                                                confirmLabel = "Backup All"
+                                            ) { onAdminSystemBackupNow() }
+                                        },
+                                        enabled = !state.isBackupBusy,
+                                        colors = ButtonDefaults.buttonColors(containerColor = WaTealHeader),
+                                        shape = RoundedCornerShape(10.dp),
+                                        contentPadding = PaddingValues(horizontal = 6.dp),
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .height(48.dp)
+                                            .testTag("admin_system_backup_btn")
+                                    ) {
+                                        Text("☁️ Backup All", fontSize = 11.sp, fontWeight = FontWeight.Bold, color = Color.White, maxLines = 1)
+                                    }
+                                    OutlinedButton(
+                                        onClick = {
+                                            showAdminBackupPopup = false
+                                            pendingConfirm = AccountConfirmRequest(
+                                                title = "⬇️ Restore All Users?",
+                                                message = "Restore BOTH Admin (Rahul) and User (Akshanshi) + Chat from the latest Admin System cloud backup?",
+                                                confirmLabel = "Restore All"
+                                            ) { onAdminSystemRestoreNow() }
+                                        },
+                                        enabled = !state.isBackupBusy,
+                                        shape = RoundedCornerShape(10.dp),
+                                        contentPadding = PaddingValues(horizontal = 6.dp),
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .height(48.dp)
+                                            .testTag("admin_system_restore_btn")
+                                    ) {
+                                        Text("⬇️ Restore All", fontSize = 11.sp, fontWeight = FontWeight.Bold, maxLines = 1)
+                                    }
+                                }
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    OutlinedButton(
+                                        onClick = {
+                                            showAdminBackupPopup = false
+                                            exportAdminSystemBackupLauncher.launch("AKSARA_Admin_Full_Backup_${PlannerFormatting.todayIso()}.json")
+                                        },
+                                        enabled = !state.isBackupBusy,
+                                        shape = RoundedCornerShape(10.dp),
+                                        contentPadding = PaddingValues(horizontal = 6.dp),
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .height(48.dp)
+                                            .testTag("admin_system_export_btn")
+                                    ) {
+                                        Text("💾 Export All", fontSize = 11.sp, fontWeight = FontWeight.Bold, maxLines = 1)
+                                    }
+                                    OutlinedButton(
+                                        onClick = {
+                                            showAdminBackupPopup = false
+                                            importAdminSystemBackupLauncher.launch(arrayOf("application/json", "*/*"))
+                                        },
+                                        enabled = !state.isBackupBusy,
+                                        shape = RoundedCornerShape(10.dp),
+                                        contentPadding = PaddingValues(horizontal = 6.dp),
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .height(48.dp)
+                                            .testTag("admin_system_import_btn")
+                                    ) {
+                                        Text("📂 Import All", fontSize = 11.sp, fontWeight = FontWeight.Bold, maxLines = 1)
+                                    }
+                                }
+                            }
+                        },
+                        confirmButton = {
+                            TextButton(onClick = { showAdminBackupPopup = false }) { Text("Close") }
+                        }
+                    )
+                }
             }
         }
 

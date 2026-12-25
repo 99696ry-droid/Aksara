@@ -742,8 +742,8 @@
 (() => {
   'use strict';
 
-  const APP_VERSION = '1.0.18';
-  const WEB_VERSION_CODE = 18;
+  const APP_VERSION = '1.0.19';
+  const WEB_VERSION_CODE = 19;
   const RELEASE_URL = 'https://github.com/99696ry-droid/Aksara/releases/latest';
   const RTDB_BASE_URL = 'https://project-e227244d-649f-496a-8a1-default-rtdb.asia-southeast1.firebasedatabase.app';
   const FIREBASE_WEB_CONFIG = {
@@ -960,6 +960,9 @@
           }
         });
         p.dailyStudySec = study;
+        p.dailyStudyUpdatedAt = { ...(p.dailyStudyUpdatedAt || {}) };
+        Object.keys(chunks).forEach(iso => { if (iso < today) p.dailyStudyUpdatedAt[iso] = nowMs; });
+        if (acc > 0 && startedDay < today) p.dailyStudyUpdatedAt[startedDay] = nowMs;
         p.timerSession = { ...ts, running: false, startedAt: null, accumulatedSec: 0, sessionDate: today };
         return true;
       }
@@ -1202,6 +1205,7 @@
       examTitle: '🎯 Study Tracker',
       subjects: defaultSubjects(),
       dailyStudySec: {},
+      dailyStudyUpdatedAt: {},
       dailyHistory: {},
       dailyTaskTemplates: [],
       dailyTasksByDate: {},
@@ -1213,7 +1217,7 @@
       dailyRoutineDoneByDate: {},
       dailyTargetHours: 8.0,
       timerSession: { running: false, startedAt: null, accumulatedSec: 0, subId: 'sub_1', sessionDate: null },
-      statsResetVersion: 3,
+      statsResetVersion: 7,
       plannerResetAt: 0,
       updatedAt: 0
     };
@@ -1264,6 +1268,7 @@
       examTitle: raw.examTitle || '🎯 Study Tracker',
       subjects,
       dailyStudySec: raw.dailyStudySec || {},
+      dailyStudyUpdatedAt: raw.dailyStudyUpdatedAt || {},
       dailyHistory: raw.dailyHistory || {},
       dailyTaskTemplates: Array.isArray(raw.dailyTaskTemplates) ? raw.dailyTaskTemplates : [],
       dailyTasksByDate: raw.dailyTasksByDate || {},
@@ -1543,6 +1548,7 @@
     updateGate: null,
     chatBanner: null,
     lastAlertMsgId: '',
+    hasUnsyncedPlanner: false,
     toast: null
   };
 
@@ -1701,6 +1707,7 @@
     renderTopSyncPill();
     try {
       await rtdbFetch(`planners/${DEFAULT_SYNC_ID}/${slugOf(state.currentUser)}`, 'PUT', state.planner);
+      state.hasUnsyncedPlanner = false;
       state.syncStatus = 'SYNCED';
     } catch {
       state.syncStatus = 'ERROR';
@@ -1711,6 +1718,7 @@
   function mutatePlanner(fn, push = true) {
     const next = fn(structuredClone(state.planner));
     state.planner = ensureTasksForDate(next, state.selectedDate);
+    state.hasUnsyncedPlanner = true;
     saveLocalPlanner();
     render();
     if (push) pushPlannerCloud();
@@ -1757,12 +1765,23 @@
     });
 
     const study = {};
-    new Set([...Object.keys(primary.dailyStudySec || {}), ...Object.keys(secondary.dailyStudySec || {})]).forEach(d => {
+    const studyUpdated = {};
+    const u1 = primary.dailyStudyUpdatedAt || {};
+    const u2 = secondary.dailyStudyUpdatedAt || {};
+    new Set([...Object.keys(primary.dailyStudySec || {}), ...Object.keys(secondary.dailyStudySec || {}), ...Object.keys(u1), ...Object.keys(u2)]).forEach(d => {
+      const t1 = Number(u1[d]) || 0;
+      const t2 = Number(u2[d]) || 0;
       const m1 = (primary.dailyStudySec || {})[d] || {};
       const m2 = (secondary.dailyStudySec || {})[d] || {};
-      const inner = {};
-      new Set([...Object.keys(m1), ...Object.keys(m2)]).forEach(k => { inner[k] = Math.max(Number(m1[k]) || 0, Number(m2[k]) || 0); });
-      study[d] = inner;
+      if (t1 > 0 || t2 > 0) {
+        const chosen = t1 >= t2 ? m1 : m2;
+        if (Object.keys(chosen).length) study[d] = { ...chosen };
+        studyUpdated[d] = Math.max(t1, t2);
+      } else {
+        const inner = {};
+        new Set([...Object.keys(m1), ...Object.keys(m2)]).forEach(k => { inner[k] = Math.max(Number(m1[k]) || 0, Number(m2[k]) || 0); });
+        if (Object.keys(inner).length) study[d] = inner;
+      }
     });
 
     const hist = {};
@@ -1803,6 +1822,7 @@
       notes: Array.from(notesMap.values()).sort((a, b) => (b.updatedAt || 0) - (a.updatedAt || 0)),
       notesTasks: Array.from(taskMap.values()),
       dailyStudySec: study,
+      dailyStudyUpdatedAt: studyUpdated,
       dailyHistory: hist,
       dailyTestRecords: tests,
       routineReminders: Array.from(rMap.values()),
@@ -1829,20 +1849,20 @@
         const remoteUpdated = remote.updatedAt || 0;
         const localReset = state.planner.plannerResetAt || 0;
         const remoteReset = remote.plannerResetAt || 0;
-        if (remoteReset > localReset || localUpdated === 0) {
+        if (remoteReset > localReset || localUpdated === 0 || (remoteUpdated > localUpdated && !state.hasUnsyncedPlanner)) {
           state.planner = ensureTasksForDate(remote, state.selectedDate);
           const didRoll = rolloverTimerIfNeeded(state.planner, Date.now());
+          state.hasUnsyncedPlanner = false;
           saveLocalPlanner();
           if (didRoll) await rtdbFetch(`planners/${DEFAULT_SYNC_ID}/${slugOf(state.currentUser)}`, 'PUT', state.planner);
         } else if (localReset > remoteReset) {
           rolloverTimerIfNeeded(state.planner, Date.now());
-          await rtdbFetch(`planners/${DEFAULT_SYNC_ID}/${slugOf(state.currentUser)}`, 'PUT', state.planner);
+          await pushPlannerCloud();
         } else if (remoteUpdated !== localUpdated) {
           const merged = mergePlannersWeb(state.planner, remote);
           state.planner = ensureTasksForDate(merged, state.selectedDate);
           rolloverTimerIfNeeded(state.planner, Date.now());
-          saveLocalPlanner();
-          await rtdbFetch(`planners/${DEFAULT_SYNC_ID}/${slugOf(state.currentUser)}`, 'PUT', state.planner);
+          await pushPlannerCloud();
         }
       }
       state.syncStatus = 'SYNCED';
@@ -2611,6 +2631,7 @@
             : `<button id="btn-timer-pause" class="btn btn-warning flex-1">⏸ Pause</button>`}
           <button id="btn-timer-save" class="btn flex-1">💾 Save</button>
           <button id="btn-timer-reset" class="btn btn-outline flex-1">↺ Reset</button>
+          <button id="btn-manual-study" class="btn btn-outline" style="padding:9px 10px;">✏️ Edit</button>
         </div>
       </div>
 
@@ -3967,6 +3988,231 @@
       return;
     }
 
+    if (m.type === 'manual_study') {
+      const p = state.planner;
+      const editDate = state.selectedDate;
+      const dayBuckets = (p.dailyStudySec || {})[editDate] || {};
+      const opts = [
+        { key: BLANK_STUDY_KEY, label: '⏱️ Free Study' },
+        ...(p.subjects || []).map(s => ({ key: s.id, label: `📘 ${s.name}` }))
+      ];
+      let selKey = (p.timerSession && p.timerSession.subId && opts.some(o => o.key === p.timerSession.subId))
+        ? p.timerSession.subId
+        : BLANK_STUDY_KEY;
+      const renderManualBody = () => {
+        const curSec = Math.max(0, Number(dayBuckets[selKey]) || 0);
+        const curH = Math.floor(curSec / 3600);
+        const curM = Math.floor((curSec % 3600) / 60);
+        const totalSaved = Object.values(dayBuckets).reduce((a, b) => a + (Number(b) || 0), 0);
+        root.innerHTML = `
+          <div class="modal-backdrop">
+            <div class="modal-card">
+              <div class="row-between">
+                <strong style="font-size:15px;">✏️ Manual Study Time (${esc(editDate)})</strong>
+                <button id="m-close" class="btn btn-sm btn-outline">✕</button>
+              </div>
+              <div class="muted">Select subject or Free Study and set recorded hours &amp; minutes for ${esc(editDate)}:</div>
+              <div class="row gap-6 wrap">
+                ${opts.map(o => `<button class="pill ${o.key === selKey ? 'active' : ''}" data-ms-key="${esc(o.key)}">${esc(o.label)}</button>`).join('')}
+              </div>
+              <div class="row gap-8">
+                <div class="col gap-4 flex-1">
+                  <label class="muted">Hours (0-24)</label>
+                  <input id="ms-hrs" class="input" type="number" min="0" max="24" value="${curH}" />
+                </div>
+                <div class="col gap-4 flex-1">
+                  <label class="muted">Minutes (0-59)</label>
+                  <input id="ms-mins" class="input" type="number" min="0" max="59" value="${curM}" />
+                </div>
+              </div>
+              <div class="muted">Saved on ${esc(editDate)}: <strong>${formatHMS(totalSaved)}</strong></div>
+              <button id="ms-clear-day" class="btn btn-outline btn-sm" style="color:var(--danger);border-color:var(--danger-border);width:100%;">
+                🗑️ Clear All Study Time for ${esc(editDate)}
+              </button>
+              <div class="row gap-8" style="justify-content:flex-end;">
+                <button id="m-cancel" class="btn btn-outline">Cancel</button>
+                <button id="ms-save" class="btn">Save Time</button>
+              </div>
+            </div>
+          </div>`;
+        document.getElementById('m-close').onclick = closeModal;
+        document.getElementById('m-cancel').onclick = closeModal;
+        document.querySelectorAll('[data-ms-key]').forEach(btn => {
+          btn.onclick = () => { selKey = btn.dataset.msKey || BLANK_STUDY_KEY; renderManualBody(); };
+        });
+        document.getElementById('ms-clear-day').onclick = () => {
+          openConfirm('🗑️ Clear Study Time?', `Remove all recorded study time for ${editDate}? Older days remain safe.`, () => {
+            const nowTs = Date.now();
+            const tNow = todayIso(nowTs);
+            mutatePlanner(pl => {
+              const nextStudy = { ...(pl.dailyStudySec || {}) };
+              delete nextStudy[editDate];
+              pl.dailyStudySec = nextStudy;
+              pl.dailyStudyUpdatedAt = { ...(pl.dailyStudyUpdatedAt || {}), [editDate]: nowTs };
+              if ((pl.timerSession.sessionDate || tNow) === editDate) {
+                pl.timerSession = { ...pl.timerSession, running: false, startedAt: null, accumulatedSec: 0, sessionDate: tNow };
+              }
+              return pl;
+            });
+            showToast(`🗑️ Cleared study time for ${editDate}`);
+          }, true, 'Clear Day');
+        };
+        document.getElementById('ms-save').onclick = () => {
+          const h = Math.floor(Number(document.getElementById('ms-hrs').value) || 0);
+          const min = Math.floor(Number(document.getElementById('ms-mins').value) || 0);
+          if (h < 0 || h > 24 || min < 0 || min >= 60 || (h === 24 && min > 0)) {
+            showToast('⚠️ Enter valid hours (0–24) and minutes (0–59)');
+            return;
+          }
+          const sec = (h * 3600) + (min * 60);
+          const labelName = (opts.find(o => o.key === selKey) || { label: 'Study' }).label;
+          openConfirm('✅ Save Manual Time?', `Set ${labelName} study time for ${editDate} to ${formatHMS(sec)}?`, () => {
+            const nowTs = Date.now();
+            mutatePlanner(pl => {
+              const nextStudy = { ...(pl.dailyStudySec || {}) };
+              const dm = { ...(nextStudy[editDate] || {}) };
+              if (sec <= 0) delete dm[selKey];
+              else dm[selKey] = sec;
+              if (!Object.keys(dm).length) delete nextStudy[editDate];
+              else nextStudy[editDate] = dm;
+              pl.dailyStudySec = nextStudy;
+              pl.dailyStudyUpdatedAt = { ...(pl.dailyStudyUpdatedAt || {}), [editDate]: nowTs };
+              return pl;
+            });
+            showToast(`✅ Study time updated for ${editDate}`);
+          });
+        };
+      };
+      renderManualBody();
+      return;
+    }
+
+    if (m.type === 'admin_system_backup') {
+      if (state.currentUser !== USER_RAHUL) { closeModal(); return; }
+      const buildAdminBundleWeb = async () => {
+        const remoteUser = await rtdbFetch(`planners/${DEFAULT_SYNC_ID}/${slugOf(USER_AKSHANSHI)}`).catch(() => null);
+        const backupUser = (!remoteUser ? await rtdbFetch(`backups/${DEFAULT_SYNC_ID}/${slugOf(USER_AKSHANSHI)}/latest`).catch(() => null) : null);
+        const rawUser = remoteUser || (backupUser && backupUser.planner) || createDefaultPlanner(USER_AKSHANSHI);
+        const userPlanner = normalizePlanner({ ...rawUser, owner: USER_AKSHANSHI }, USER_AKSHANSHI);
+        const adminPlanner = normalizePlanner({ ...state.planner, owner: USER_RAHUL }, USER_RAHUL);
+        return {
+          backupVersion: 3,
+          bundleType: 'admin_system_all_users',
+          exportedAt: Date.now(),
+          exportedBy: USER_RAHUL,
+          cloudSyncId: DEFAULT_SYNC_ID,
+          planner: adminPlanner,
+          adminPlanner,
+          userPlanner,
+          chat: state.chat,
+          authConfig: state.authConfig
+        };
+      };
+      const applyAdminBundleWeb = async (bundle) => {
+        const nowTs = Date.now();
+        const adminPlanner = ensureTasksForDate(
+          normalizePlanner({ ...(bundle.adminPlanner || bundle.planner), owner: USER_RAHUL, updatedAt: nowTs, plannerResetAt: nowTs }, USER_RAHUL),
+          state.selectedDate
+        );
+        const userPlanner = normalizePlanner({ ...(bundle.userPlanner || createDefaultPlanner(USER_AKSHANSHI)), owner: USER_AKSHANSHI, updatedAt: nowTs, plannerResetAt: nowTs }, USER_AKSHANSHI);
+        state.planner = adminPlanner;
+        state.hasUnsyncedPlanner = false;
+        saveLocalPlanner();
+        await Promise.all([
+          rtdbFetch(`planners/${DEFAULT_SYNC_ID}/${slugOf(USER_RAHUL)}`, 'PUT', adminPlanner),
+          rtdbFetch(`planners/${DEFAULT_SYNC_ID}/${slugOf(USER_AKSHANSHI)}`, 'PUT', userPlanner)
+        ]);
+        if (bundle.chat) {
+          state.chat = mergeChatStates(state.chat, bundle.chat);
+          saveJson(LS.chat, state.chat);
+          await rtdbFetch('chats/shared_dual_chat', 'PUT', state.chat).catch(() => {});
+        }
+        if (bundle.authConfig) {
+          state.authConfig = { ...bundle.authConfig, updatedAt: nowTs };
+          saveJson(LS.authCfg, state.authConfig);
+          await rtdbFetch('auth/credentials_config', 'PUT', state.authConfig).catch(() => {});
+        }
+        render();
+      };
+      root.innerHTML = `
+        <div class="modal-backdrop">
+          <div class="modal-card">
+            <div class="row-between">
+              <strong style="font-size:15px;">🛡️ Admin Panel — Full System Backup</strong>
+              <button id="m-close" class="btn btn-sm btn-outline">✕</button>
+            </div>
+            <div class="muted">Backs up &amp; restores BOTH Rahul (Admin) &amp; Akshanshi (User) together, including shared Chat &amp; Security.</div>
+            <div class="row gap-6">
+              <button id="adm-bk-save" class="btn btn-wa btn-sm flex-1">☁️ Backup All</button>
+              <button id="adm-bk-restore" class="btn btn-outline btn-sm flex-1">⬇️ Restore All</button>
+            </div>
+            <div class="row gap-6">
+              <button id="adm-bk-export" class="btn btn-outline btn-sm flex-1">💾 Export All</button>
+              <label class="btn btn-outline btn-sm flex-1" style="cursor:pointer;">📂 Import All<input id="adm-bk-import" type="file" accept=".json,application/json" class="sr-file" /></label>
+            </div>
+          </div>
+        </div>`;
+      document.getElementById('m-close').onclick = closeModal;
+      document.getElementById('adm-bk-save').onclick = () => {
+        openConfirm('🛡️ Backup All Users?', 'Save combined cloud backup for BOTH Admin (Rahul) and User (Akshanshi) + Chat?', async () => {
+          try {
+            const b = await buildAdminBundleWeb();
+            const dIso = todayIso();
+            await Promise.all([
+              rtdbFetch(`backups/${DEFAULT_SYNC_ID}/admin_system/latest`, 'PUT', b),
+              rtdbFetch(`backups/${DEFAULT_SYNC_ID}/admin_system/history/${dIso}`, 'PUT', b),
+              rtdbFetch(`backups/${DEFAULT_SYNC_ID}/${slugOf(USER_RAHUL)}/latest`, 'PUT', { backupVersion: 2, exportedAt: b.exportedAt, exportedBy: USER_RAHUL, cloudSyncId: DEFAULT_SYNC_ID, planner: b.adminPlanner, chat: b.chat }),
+              rtdbFetch(`backups/${DEFAULT_SYNC_ID}/${slugOf(USER_AKSHANSHI)}/latest`, 'PUT', { backupVersion: 2, exportedAt: b.exportedAt, exportedBy: USER_AKSHANSHI, cloudSyncId: DEFAULT_SYNC_ID, planner: b.userPlanner, chat: b.chat })
+            ]);
+            showToast(`🛡️ Admin + User backup saved (${Object.keys(b.adminPlanner.dailyStudySec || {}).length}d + ${Object.keys(b.userPlanner.dailyStudySec || {}).length}d)`);
+            closeModal();
+          } catch { showToast('⚠️ Admin backup failed'); }
+        });
+      };
+      document.getElementById('adm-bk-restore').onclick = () => {
+        openConfirm('⬇️ Restore All Users?', 'Restore BOTH Admin (Rahul) & User (Akshanshi) from the latest Admin System cloud backup?', async () => {
+          try {
+            const b = await rtdbFetch(`backups/${DEFAULT_SYNC_ID}/admin_system/latest`);
+            if (b && b.adminPlanner && b.userPlanner) {
+              await applyAdminBundleWeb(b);
+              showToast('🛡️ Restored Admin + User data');
+              closeModal();
+            } else {
+              showToast('ℹ️ No Admin System backup found');
+            }
+          } catch { showToast('⚠️ Restore failed'); }
+        });
+      };
+      document.getElementById('adm-bk-export').onclick = async () => {
+        try {
+          const b = await buildAdminBundleWeb();
+          const blob = new Blob([JSON.stringify(b, null, 2)], { type: 'application/json' });
+          const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = `AKSARA_Admin_Full_Backup_${todayIso()}.json`; a.click();
+          showToast('🛡️ Admin + User backup exported');
+        } catch { showToast('⚠️ Export failed'); }
+      };
+      document.getElementById('adm-bk-import').onchange = (e) => {
+        const file = e.target.files && e.target.files[0];
+        if (!file) return;
+        const r = new FileReader();
+        r.onload = () => {
+          try {
+            const parsed = JSON.parse(String(r.result || '{}'));
+            if (!parsed.adminPlanner || !parsed.userPlanner) { showToast('❌ Not an Admin Panel All-Users backup file'); return; }
+            const aDays = Object.keys(parsed.adminPlanner.dailyStudySec || {}).length;
+            const uDays = Object.keys(parsed.userPlanner.dailyStudySec || {}).length;
+            openConfirm('🛡️ Restore All Users Backup?', `Restore Rahul (${aDays} study days) & Akshanshi (${uDays} study days) + Chat & Security?`, async () => {
+              await applyAdminBundleWeb(parsed);
+              showToast('🛡️ Imported Admin + User backup');
+              closeModal();
+            });
+          } catch { showToast('❌ Could not parse JSON'); }
+        };
+        r.readAsText(file);
+      };
+      return;
+    }
+
     if (m.type === 'backup_restore') {
       root.innerHTML = `
         <div class="modal-backdrop">
@@ -4004,7 +4250,8 @@
           try {
             const bundle = await rtdbFetch(`backups/${DEFAULT_SYNC_ID}/${slugOf(state.currentUser)}/latest`);
             if (bundle && bundle.planner) {
-              state.planner = ensureTasksForDate(normalizePlanner(bundle.planner, state.currentUser), state.selectedDate);
+              const nowTs = Date.now();
+              state.planner = ensureTasksForDate(normalizePlanner({ ...bundle.planner, owner: state.currentUser, updatedAt: nowTs, plannerResetAt: nowTs }, state.currentUser), state.selectedDate);
               if (bundle.chat) { state.chat = mergeChatStates(state.chat, bundle.chat); saveJson(LS.chat, state.chat); }
               await pushPlannerCloud();
               showToast('✅ Backup restored');
@@ -4026,9 +4273,31 @@
         r.onload = async () => {
           try {
             const parsed = JSON.parse(String(r.result || '{}'));
+            if (parsed.adminPlanner && parsed.userPlanner) {
+              if (state.currentUser === USER_RAHUL) {
+                openModal({ type: 'admin_system_backup' });
+                showToast('🛡️ Use Admin Panel Backup -> Import All to restore both users');
+                return;
+              } else {
+                const nowTs = Date.now();
+                state.planner = ensureTasksForDate(normalizePlanner({ ...parsed.userPlanner, owner: USER_AKSHANSHI, updatedAt: nowTs, plannerResetAt: nowTs }, USER_AKSHANSHI), state.selectedDate);
+                if (parsed.chat) { state.chat = mergeChatStates(state.chat, parsed.chat); saveJson(LS.chat, state.chat); }
+                await pushPlannerCloud();
+                showToast('✅ Restored your data from system backup');
+                closeModal(); render();
+                return;
+              }
+            }
             const plannerObj = parsed.planner || parsed;
+            const rawOwner = String((plannerObj && plannerObj.owner) || parsed.exportedBy || '').trim();
+            const slugMatch = rawOwner && (rawOwner.toLowerCase() === USER_RAHUL.toLowerCase() || slugOf(rawOwner) === slugOf(USER_RAHUL) ? USER_RAHUL : (rawOwner.toLowerCase() === USER_AKSHANSHI.toLowerCase() || slugOf(rawOwner) === slugOf(USER_AKSHANSHI) ? USER_AKSHANSHI : ''));
+            if (slugMatch && slugMatch !== state.currentUser) {
+              showToast(`⛔ This backup belongs to ${slugMatch} — switch account or use Admin Panel Backup`);
+              return;
+            }
             if (!plannerObj || !plannerObj.subjects) { showToast('❌ Invalid backup file'); return; }
-            state.planner = ensureTasksForDate(normalizePlanner(plannerObj, state.currentUser), state.selectedDate);
+            const nowTs = Date.now();
+            state.planner = ensureTasksForDate(normalizePlanner({ ...plannerObj, owner: state.currentUser, updatedAt: nowTs, plannerResetAt: nowTs }, state.currentUser), state.selectedDate);
             if (parsed.chat) { state.chat = mergeChatStates(state.chat, parsed.chat); saveJson(LS.chat, state.chat); }
             await pushPlannerCloud();
             showToast('✅ Backup imported');
@@ -4103,6 +4372,12 @@
         <span>☁️ Backup &amp; Restore</span>
         <span class="popup-row-badge">Open ▾</span>
       </button>
+
+      ${isAdmin ? `
+      <button id="acc-open-admin-backup" class="popup-row" style="border-color:rgba(0,128,105,0.35);background:rgba(0,128,105,0.08);">
+        <span>🛡️ Admin Panel Backup (All Users)</span>
+        <span class="popup-row-badge" style="background:var(--wa-teal);color:#fff;">Open ▾</span>
+      </button>` : ''}
 
       <button id="acc-toggle-security" class="popup-row">
         <span>🔒 Security</span>
@@ -4236,6 +4511,8 @@
     };
     const openBackupBtn = document.getElementById('acc-open-backup');
     if (openBackupBtn) openBackupBtn.onclick = () => openModal({ type: 'backup_restore' });
+    const openAdminBackupBtn = document.getElementById('acc-open-admin-backup');
+    if (openAdminBackupBtn) openAdminBackupBtn.onclick = () => openModal({ type: 'admin_system_backup' });
     const secToggleBtn = document.getElementById('acc-toggle-security');
     const secPanel = document.getElementById('acc-security-panel');
     if (secToggleBtn && secPanel) {
@@ -4409,13 +4686,27 @@
     // Dashboard controls
     const editTarget = document.getElementById('btn-edit-target');
     if (editTarget) editTarget.onclick = () => {
-      const val = prompt('Daily Study Hours Goal (0.5 - 24):', String(state.planner.dailyTargetHours || 8));
-      const num = Number(val);
-      if (val && num >= 0.5 && num <= 24) {
-        mutatePlanner(p => { p.dailyTargetHours = num; return p; });
-        showToast(`🎯 Daily target set to ${num}h`);
-      }
+      openModal({
+        type: 'text_input',
+        title: '🎯 Daily Study Hours Goal (0.5 - 24)',
+        inputType: 'number',
+        placeholder: 'Hours (e.g. 8)',
+        value: String(state.planner.dailyTargetHours || 8),
+        saveLabel: 'Save Target',
+        onSave: (val) => {
+          const num = Number(val);
+          if (!isNaN(num) && num >= 0.5 && num <= 24) {
+            mutatePlanner(p => { p.dailyTargetHours = num; return p; });
+            showToast(`🎯 Daily target set to ${num}h`);
+          } else {
+            showToast('⚠️ Enter valid hours between 0.5 and 24');
+          }
+        }
+      });
     };
+
+    const manualStudyBtn = document.getElementById('btn-manual-study');
+    if (manualStudyBtn) manualStudyBtn.onclick = () => openModal({ type: 'manual_study' });
 
     document.querySelectorAll('[data-select-timer]').forEach(el => {
       el.onclick = () => {
@@ -4472,6 +4763,7 @@
           const dayMap = { ...(p.dailyStudySec[sd] || {}) };
           dayMap[key] = (Number(dayMap[key]) || 0) + s;
           p.dailyStudySec = { ...p.dailyStudySec, [sd]: dayMap };
+          p.dailyStudyUpdatedAt = { ...(p.dailyStudyUpdatedAt || {}), [sd]: n };
           p.timerSession = { ...p.timerSession, running: false, startedAt: null, accumulatedSec: 0, sessionDate: t };
           return p;
         });
