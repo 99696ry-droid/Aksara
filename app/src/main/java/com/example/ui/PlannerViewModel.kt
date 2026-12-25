@@ -595,12 +595,15 @@ class PlannerViewModel(application: Application) : AndroidViewModel(application)
                             if (firedRoutineKeysToday.add(fireToken) &&
                                 RoutineReminderScheduler.markFiredIfFresh(getApplication(), due.id, today, hh, mm)
                             ) {
+                                val callBusy = curSnapshot.activeCallSignal != null || curSnapshot.incomingCallSignal != null
                                 notifier.showRoutineReminderNotification(
                                     reminderId = due.id,
                                     title = due.title,
                                     timeLabel = due.formattedTime12h()
                                 )
-                                notifier.playRoutineAlarmBurst()
+                                if (!callBusy) {
+                                    notifier.playRoutineAlarmBurst()
+                                }
                                 showToast("⏰ ${due.title} (${due.formattedTime12h()})")
                             }
                         }
@@ -1062,7 +1065,7 @@ class PlannerViewModel(application: Application) : AndroidViewModel(application)
 
             coroutineScope {
                 launch { runCatching { refreshAuthConfigFromCloud() } }
-                launch { runCatching { pullPlannerFromCloud(syncId, user, notify = false) } }
+                launch { runCatching { pullPlannerFromCloud(syncId, user, notify = false, bypassETag = true, forceMerge = true) } }
                 launch { runCatching { pullPartnerProfile(syncId, partner) } }
                 launch {
                     val initialCanReadChat = _uiState.value.activeTab == AppTab.CHAT &&
@@ -1385,21 +1388,21 @@ class PlannerViewModel(application: Application) : AndroidViewModel(application)
         syncId: String,
         userName: String,
         notify: Boolean,
-        bypassETag: Boolean = false
+        bypassETag: Boolean = false,
+        forceMerge: Boolean = false
     ) = plannerPullMutex.withLock {
-        if (storage.isPendingPlannerPush(userName)) {
+        val hadPendingLocal = storage.isPendingPlannerPush(userName)
+        if (hadPendingLocal) {
             flushPendingPlannerPush(userName)
-            if (storage.isPendingPlannerPush(userName)) {
-                return@withLock
-            }
         }
+        val stillPendingLocal = storage.isPendingPlannerPush(userName)
         val syncKey = "${syncId}_${userName}"
         if (lastPlannerSyncKey != syncKey) {
             lastPlannerSyncKey = syncKey
             lastPlannerETag = null
             lastKnownRemoteUpdatedAt = 0L
         }
-        val reqEtag = if (notify || bypassETag) null else lastPlannerETag
+        val reqEtag = if (notify || bypassETag || forceMerge || stillPendingLocal) null else lastPlannerETag
         rtdb.fetchPlannerWithETag(syncId, userName, reqEtag).fold(
             onSuccess = { fetchRes ->
                 if (_uiState.value.currentUser != userName) return@withLock
@@ -1439,6 +1442,7 @@ class PlannerViewModel(application: Application) : AndroidViewModel(application)
                 } else rawLocal
                 val hasLocalSaved = storage.hasSavedUserPlanner(userName) &&
                     (local.updatedAt > 0L || local.plannerResetAt > 0L)
+                val needsSafeMerge = forceMerge || stillPendingLocal || hadPendingLocal
 
                 when {
                     remote == null -> {
@@ -1508,7 +1512,42 @@ class PlannerViewModel(application: Application) : AndroidViewModel(application)
                         flushPendingPlannerPush(userName)
                         if (notify) showToast("☁️ Clean planner state synced to cloud")
                     }
-                    remote.plannerResetAt > local.plannerResetAt || remote.updatedAt > local.updatedAt -> {
+                    remote.plannerResetAt > local.plannerResetAt -> {
+                        val hydrated = ensureTasksForDate(remote, _uiState.value.selectedDate)
+                        storage.saveUserPlanner(userName, hydrated)
+                        storage.setPendingPlannerPush(userName, false)
+                        val validSub = resolveActiveTimerSubId(hydrated)
+                        _uiState.update {
+                            it.copy(
+                                plannerData = hydrated,
+                                activeTimerSubId = validSub,
+                                timerDisplaySeconds = hydrated.timerSession.currentSeconds(),
+                                cloudSyncStatus = CloudSyncStatus.SYNCED
+                            )
+                        }
+                        syncRoutineAlarmSchedule(hydrated.routineReminders)
+                        if (notify) showToast("☁️ Loaded cloud data for $userName")
+                    }
+                    needsSafeMerge && local.updatedAt != remote.updatedAt -> {
+                        val merged = ensureTasksForDate(
+                            PlannerJsonCodec.mergePlanners(local, remote),
+                            _uiState.value.selectedDate
+                        )
+                        storage.saveUserPlanner(userName, merged)
+                        val validSub = resolveActiveTimerSubId(merged)
+                        _uiState.update {
+                            it.copy(
+                                plannerData = merged,
+                                activeTimerSubId = validSub,
+                                timerDisplaySeconds = merged.timerSession.currentSeconds()
+                            )
+                        }
+                        storage.setPendingPlannerPush(userName, true)
+                        flushPendingPlannerPush(userName)
+                        syncRoutineAlarmSchedule(merged.routineReminders)
+                        if (notify) showToast("☁️ Merged & synced $userName data")
+                    }
+                    remote.updatedAt > local.updatedAt -> {
                         val hydrated = ensureTasksForDate(remote, _uiState.value.selectedDate)
                         storage.saveUserPlanner(userName, hydrated)
                         storage.setPendingPlannerPush(userName, false)
@@ -3438,6 +3477,7 @@ class PlannerViewModel(application: Application) : AndroidViewModel(application)
             return
         }
         voicePlayer.stop()
+        PlannerNotifier.stopRoutineAlarm(getApplication())
         outgoingRingbackStartedForCallId = null
         val onlineNow = checkNetworkConnectedNow()
         val partner = AuthCredentials.partnerOf(user)
@@ -3490,6 +3530,7 @@ class PlannerViewModel(application: Application) : AndroidViewModel(application)
         val curUser = _uiState.value.currentUser ?: return
         val partner = AuthCredentials.partnerOf(curUser)
         voicePlayer.stop()
+        PlannerNotifier.stopRoutineAlarm(getApplication())
         notifier.stopTones()
         notifier.cancelIncomingCallNotification()
         val now = System.currentTimeMillis()

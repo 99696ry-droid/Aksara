@@ -57,27 +57,35 @@ fun CompactSecurityCard(
     var showAppPinDialog by remember { mutableStateOf(false) }
     var showNotesPinDialog by remember { mutableStateOf(false) }
 
+    var showSecurityMenuDialog by remember { mutableStateOf(false) }
+
     val appLockActive = security.lockOnStart || security.pin.isNotBlank()
     val notesLockActive = security.lockNotes
+    val activeCount = (if (appLockActive) 1 else 0) + (if (notesLockActive) 1 else 0) +
+        (if (isAdmin && masterLoginEnabled) 1 else 0)
 
     Surface(
         shape = RoundedCornerShape(16.dp),
         color = MaterialTheme.colorScheme.surface,
         border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
         tonalElevation = 1.dp,
+        onClick = { showSecurityMenuDialog = true },
         modifier = Modifier
             .fillMaxWidth()
+            .minimumInteractiveComponentSize()
+            .heightIn(min = 52.dp)
             .testTag("account_compact_password_bar")
     ) {
-        Column(
+        Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 12.dp, vertical = 10.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp)
+                .padding(horizontal = 12.dp, vertical = 12.dp),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
         ) {
             Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
+                modifier = Modifier.weight(1f),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Text(
@@ -88,110 +96,164 @@ fun CompactSecurityCard(
                 )
                 Surface(
                     shape = CircleShape,
-                    color = if (appLockActive || notesLockActive) MaterialTheme.colorScheme.primaryContainer
+                    color = if (activeCount > 0) MaterialTheme.colorScheme.primaryContainer
                     else MaterialTheme.colorScheme.surfaceVariant
                 ) {
                     Text(
-                        text = if (isAdmin) "4 Controls" else "2 Controls",
+                        text = if (activeCount > 0) "$activeCount ON" else "All OFF",
                         fontSize = 10.sp,
                         fontWeight = FontWeight.Bold,
-                        color = if (appLockActive || notesLockActive) MaterialTheme.colorScheme.onPrimaryContainer
+                        color = if (activeCount > 0) MaterialTheme.colorScheme.onPrimaryContainer
                         else MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
                     )
                 }
             }
-
-            if (isAdmin) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    OutlinedButton(
-                        onClick = { onToggleMasterLogin(!masterLoginEnabled) },
-                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp),
-                        shape = RoundedCornerShape(10.dp),
-                        modifier = Modifier
-                            .weight(1f)
-                            .minimumInteractiveComponentSize()
-                            .heightIn(min = 48.dp)
-                            .testTag("admin_master_enable_switch")
-                    ) {
-                        Text(
-                            text = if (masterLoginEnabled) "🛡️ Master ON" else "🔒 Master OFF",
-                            fontSize = 11.5.sp,
-                            fontWeight = FontWeight.Bold,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                    }
-
-                    OutlinedButton(
-                        onClick = onOpenMasterPassDialog,
-                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp),
-                        shape = RoundedCornerShape(10.dp),
-                        modifier = Modifier
-                            .weight(1f)
-                            .minimumInteractiveComponentSize()
-                            .heightIn(min = 48.dp)
-                            .testTag("admin_master_password_btn")
-                    ) {
-                        Text(
-                            text = "🔑 Master Pass",
-                            fontSize = 11.5.sp,
-                            fontWeight = FontWeight.Bold,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                    }
-                }
-            }
-
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalAlignment = Alignment.CenterVertically
+            Surface(
+                shape = RoundedCornerShape(8.dp),
+                color = MaterialTheme.colorScheme.surfaceVariant
             ) {
-                OutlinedButton(
-                    onClick = { showAppPinDialog = true },
-                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp),
-                    shape = RoundedCornerShape(10.dp),
-                    modifier = Modifier
-                        .weight(1f)
-                        .minimumInteractiveComponentSize()
-                        .heightIn(min = 48.dp)
-                        .testTag("compact_app_lock_btn")
-                ) {
-                    Text(
-                        text = if (appLockActive) "🔒 App Lock (ON)" else "🔓 App Lock (OFF)",
-                        fontSize = 11.5.sp,
-                        fontWeight = FontWeight.Bold,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                }
-
-                OutlinedButton(
-                    onClick = { showNotesPinDialog = true },
-                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp),
-                    shape = RoundedCornerShape(10.dp),
-                    modifier = Modifier
-                        .weight(1f)
-                        .minimumInteractiveComponentSize()
-                        .heightIn(min = 48.dp)
-                        .testTag("compact_notes_lock_btn")
-                ) {
-                    Text(
-                        text = if (notesLockActive) "📝 Notes Lock (ON)" else "🔓 Notes Lock (OFF)",
-                        fontSize = 11.5.sp,
-                        fontWeight = FontWeight.Bold,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                }
+                Text(
+                    text = "Open ▾",
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = MaterialTheme.colorScheme.onPrimaryContainer,
+                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
+                )
             }
         }
+    }
+
+    if (showSecurityMenuDialog) {
+        AlertDialog(
+            onDismissRequest = { showSecurityMenuDialog = false },
+            title = {
+                Text(
+                    text = "🔒 Security Options",
+                    fontWeight = FontWeight.ExtraBold,
+                    color = MaterialTheme.colorScheme.onPrimaryContainer
+                )
+            },
+            text = {
+                Column(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    if (isAdmin) {
+                        Text(
+                            text = "Admin Controls",
+                            fontSize = 11.5.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            OutlinedButton(
+                                onClick = { onToggleMasterLogin(!masterLoginEnabled) },
+                                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp),
+                                shape = RoundedCornerShape(10.dp),
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .minimumInteractiveComponentSize()
+                                    .heightIn(min = 48.dp)
+                                    .testTag("admin_master_enable_switch")
+                            ) {
+                                Text(
+                                    text = if (masterLoginEnabled) "🛡️ Master ON" else "🔒 Master OFF",
+                                    fontSize = 11.5.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+
+                            OutlinedButton(
+                                onClick = {
+                                    showSecurityMenuDialog = false
+                                    onOpenMasterPassDialog()
+                                },
+                                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp),
+                                shape = RoundedCornerShape(10.dp),
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .minimumInteractiveComponentSize()
+                                    .heightIn(min = 48.dp)
+                                    .testTag("admin_master_password_btn")
+                            ) {
+                                Text(
+                                    text = "🔑 Master Pass",
+                                    fontSize = 11.5.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                        }
+                    }
+
+                    Text(
+                        text = "App & Notes Locks",
+                        fontSize = 11.5.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    OutlinedButton(
+                        onClick = {
+                            showSecurityMenuDialog = false
+                            showAppPinDialog = true
+                        },
+                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 0.dp),
+                        shape = RoundedCornerShape(10.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .minimumInteractiveComponentSize()
+                            .heightIn(min = 48.dp)
+                            .testTag("compact_app_lock_btn")
+                    ) {
+                        Text(
+                            text = if (appLockActive) "🔒 App Lock & Fingerprint (ON)" else "🔓 App Lock & Fingerprint (OFF)",
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.Bold,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+
+                    OutlinedButton(
+                        onClick = {
+                            showSecurityMenuDialog = false
+                            showNotesPinDialog = true
+                        },
+                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 0.dp),
+                        shape = RoundedCornerShape(10.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .minimumInteractiveComponentSize()
+                            .heightIn(min = 48.dp)
+                            .testTag("compact_notes_lock_btn")
+                    ) {
+                        Text(
+                            text = if (notesLockActive) "📝 Notes Lock (ON)" else "🔓 Notes Lock (OFF)",
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.Bold,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                }
+            },
+            confirmButton = {
+                Button(
+                    onClick = { showSecurityMenuDialog = false },
+                    modifier = Modifier.heightIn(min = 48.dp)
+                ) {
+                    Text("Close")
+                }
+            }
+        )
     }
 
     if (showAppPinDialog) {

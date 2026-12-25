@@ -16,7 +16,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -210,45 +210,33 @@ fun PlannerScreen(
                             .fillMaxWidth()
                             .testTag("planner_overall_progress")
                     ) {
-                        Column(
-                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp),
-                            verticalArrangement = Arrangement.spacedBy(5.dp)
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 10.dp, vertical = 8.dp),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Text(
-                                    text = "📊 Overall Progress (${overallProgress.completedUnits}/${overallProgress.totalUnits} units)",
-                                    fontSize = 11.sp,
-                                    fontWeight = FontWeight.Bold,
-                                    color = MaterialTheme.colorScheme.onPrimaryContainer
-                                )
-                                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                    Text(
-                                        text = "${overallProgress.completedPercent}% Done",
-                                        fontSize = 10.5.sp,
-                                        fontWeight = FontWeight.ExtraBold,
-                                        color = StatusSuccess
-                                    )
-                                    Text(
-                                        text = "• ${overallProgress.remainingPercent}% Left",
-                                        fontSize = 10.5.sp,
-                                        fontWeight = FontWeight.Bold,
-                                        color = StatusWarning
-                                    )
-                                }
-                            }
-                            LinearProgressIndicator(
-                                progress = { (overallProgress.completedPercent / 100f).coerceIn(0f, 1f) },
-                                color = if (overallProgress.completedPercent >= 100) StatusSuccess else MaterialTheme.colorScheme.primary,
-                                trackColor = MaterialTheme.colorScheme.surfaceVariant,
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .height(6.dp)
-                                    .clip(CircleShape)
+                            Text(
+                                text = "📊 Overall Progress (${overallProgress.completedUnits}/${overallProgress.totalUnits} units)",
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = MaterialTheme.colorScheme.onPrimaryContainer
                             )
+                            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                Text(
+                                    text = "${overallProgress.completedPercent}% Done",
+                                    fontSize = 10.5.sp,
+                                    fontWeight = FontWeight.ExtraBold,
+                                    color = StatusSuccess
+                                )
+                                Text(
+                                    text = "• ${overallProgress.remainingPercent}% Left",
+                                    fontSize = 10.5.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = StatusWarning
+                                )
+                            }
                         }
                     }
 
@@ -340,9 +328,10 @@ fun PlannerScreen(
                 }
             }
         } else {
-            items(filtered, key = { it.id }) { sub ->
+            itemsIndexed(filtered, key = { _, item -> item.id }) { idx, sub ->
                 val itemTests = testRecordsBySubId[sub.id].orEmpty()
                 MasterSubjectCard(
+                    serialNumber = idx + 1,
                     sub = sub,
                     itemTests = itemTests,
                     onToggleActive = {
@@ -487,6 +476,7 @@ private fun StatTile(
 
 @Composable
 private fun MasterSubjectCard(
+    serialNumber: Int,
     sub: SubjectItem,
     itemTests: List<TestRecordEntry>,
     onToggleActive: () -> Unit,
@@ -522,6 +512,18 @@ private fun MasterSubjectCard(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(5.dp)
                 ) {
+                    Surface(
+                        color = if (fullDone) MaterialTheme.colorScheme.secondaryContainer else MaterialTheme.colorScheme.primaryContainer,
+                        shape = RoundedCornerShape(6.dp)
+                    ) {
+                        Text(
+                            text = "#$serialNumber",
+                            color = if (fullDone) MaterialTheme.colorScheme.onSecondaryContainer else MaterialTheme.colorScheme.onPrimaryContainer,
+                            fontSize = 10.sp,
+                            fontWeight = FontWeight.ExtraBold,
+                            modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.dp)
+                        )
+                    }
                     Text(
                         sub.name,
                         fontWeight = FontWeight.Bold,
@@ -649,15 +651,6 @@ private fun MasterSubjectCard(
                     )
                 }
             }
-            LinearProgressIndicator(
-                progress = { (subjectPct / 100f).coerceIn(0f, 1f) },
-                color = if (subjectPct >= 100) MaterialTheme.colorScheme.secondary else MaterialTheme.colorScheme.primary,
-                trackColor = MaterialTheme.colorScheme.surfaceVariant,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(6.dp)
-                    .clip(CircleShape)
-            )
 
             if (itemTests.isNotEmpty()) {
                 val sumC = itemTests.sumOf { it.correctCount }

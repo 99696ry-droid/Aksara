@@ -406,8 +406,8 @@ fun DashboardScreen(
                                 Column(
                                     modifier = Modifier
                                         .fillMaxSize()
-                                        .padding(horizontal = 8.dp, vertical = 8.dp),
-                                    verticalArrangement = Arrangement.spacedBy(3.dp)
+                                        .padding(horizontal = 9.dp, vertical = 8.dp),
+                                    verticalArrangement = Arrangement.SpaceBetween
                                 ) {
                                     Row(
                                         modifier = Modifier.fillMaxWidth(),
@@ -418,51 +418,51 @@ fun DashboardScreen(
                                             text = "📊 Today's Study",
                                             fontSize = 10.sp,
                                             fontWeight = FontWeight.Bold,
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
                                         )
-                                        Row(
-                                            verticalAlignment = Alignment.CenterVertically,
-                                            horizontalArrangement = Arrangement.spacedBy(4.dp)
-                                        ) {
-                                            Surface(
-                                                color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.78f),
-                                                shape = CircleShape
-                                            ) {
-                                                Text(
-                                                    text = "🎯 ${targetHrsLabel}h ✏️",
-                                                    fontSize = 9.sp,
-                                                    fontWeight = FontWeight.ExtraBold,
-                                                    color = MaterialTheme.colorScheme.onPrimaryContainer,
-                                                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 1.dp)
-                                                )
-                                            }
-                                            Text(
-                                                text = "$schedulePct%",
-                                                fontSize = 10.sp,
-                                                fontWeight = FontWeight.ExtraBold,
-                                                color = if (targetAchieved) StatusSuccess else MaterialTheme.colorScheme.primary
-                                            )
-                                        }
+                                        Text(
+                                            text = "$schedulePct%",
+                                            fontSize = 10.5.sp,
+                                            fontWeight = FontWeight.ExtraBold,
+                                            color = if (targetAchieved) StatusSuccess else MaterialTheme.colorScheme.primary
+                                        )
                                     }
                                     Text(
                                         text = "${PlannerFormatting.formatHMS(todayLiveTotalSec)} / ${targetHrsLabel}h",
-                                        fontSize = 13.sp,
+                                        fontSize = 13.5.sp,
                                         fontWeight = FontWeight.ExtraBold,
                                         fontFamily = FontFamily.Monospace,
                                         color = MaterialTheme.colorScheme.onPrimaryContainer,
                                         maxLines = 1
                                     )
-                                    Text(
-                                        text = if (targetAchieved) {
-                                            "🏆 Target Achieved!"
-                                        } else {
-                                            "⏳ Left: ${PlannerFormatting.formatHMS(remainingScheduleSec)}"
-                                        },
-                                        fontSize = 10.sp,
-                                        fontWeight = FontWeight.Bold,
-                                        color = if (targetAchieved) StatusSuccess else MaterialTheme.colorScheme.onSurfaceVariant,
-                                        maxLines = 1
-                                    )
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Text(
+                                            text = if (targetAchieved) "🏆 Target Done!" else "⏳ ${PlannerFormatting.formatHMS(remainingScheduleSec)}",
+                                            fontSize = 9.5.sp,
+                                            fontWeight = FontWeight.Bold,
+                                            color = if (targetAchieved) StatusSuccess else MaterialTheme.colorScheme.onSurfaceVariant,
+                                            maxLines = 1,
+                                            modifier = Modifier.weight(1f, fill = false)
+                                        )
+                                        Surface(
+                                            color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.85f),
+                                            shape = CircleShape
+                                        ) {
+                                            Text(
+                                                text = "🎯 ${targetHrsLabel}h ✏️",
+                                                fontSize = 8.5.sp,
+                                                fontWeight = FontWeight.ExtraBold,
+                                                color = MaterialTheme.colorScheme.onPrimaryContainer,
+                                                modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.dp)
+                                            )
+                                        }
+                                    }
                                 }
                             }
                         }
@@ -509,8 +509,8 @@ fun DashboardScreen(
                                         } else if (isBlankMode) {
                                             onShowMessage("⏱️ No Subject mode is selected — press ▶ Start to begin")
                                         } else {
-                                            val switchMsg = if (state.timerDisplaySeconds > 0L && activeTimerSub != null) {
-                                                "Save ${PlannerFormatting.formatHMS(state.timerDisplaySeconds)} for \"${activeTimerSub.name}\" and switch to No Subject timer? (It won't be added to any subject)"
+                                            val switchMsg = if (state.timerDisplaySeconds > 0L) {
+                                                "Save ${PlannerFormatting.formatHMS(state.timerDisplaySeconds)} for \"${activeTimerSub?.name ?: "current timer"}\" and switch to No Subject timer? (It won't be added to any subject)"
                                             } else {
                                                 "Select stopwatch without a subject? Time will only count toward Today's Study."
                                             }
@@ -789,7 +789,7 @@ fun DashboardScreen(
                                                         message = msg
                                                     ) {
                                                         onToggleDailyTask(task.id)
-                                                        if (willCompleteTestUnit && sub != null) {
+                                                        if (willCompleteTestUnit) {
                                                             scoreDialogTarget = sub to autoStep.classNumber
                                                         }
                                                     }
@@ -1133,97 +1133,122 @@ private fun ActiveSubjectCard(
             .testTag("dashboard_subject_card_${sub.id}")
     ) {
         Column(modifier = Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            // 1) Header Row: Name + Kind + Priority + Count + % + (+Score for test/practice) + Edit
-            Row(
+            // 1) Balanced 2-row Header so subject names & badges never crowd or truncate awkwardly
+            Column(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
+                verticalArrangement = Arrangement.spacedBy(5.dp)
             ) {
                 Row(
-                    modifier = Modifier.weight(1f),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
                     Text(
                         sub.name,
                         fontWeight = FontWeight.ExtraBold,
-                        fontSize = 13.sp,
+                        fontSize = 14.sp,
                         color = MaterialTheme.colorScheme.onPrimaryContainer,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.weight(1f, fill = false)
+                        modifier = Modifier
+                            .weight(1f)
+                            .padding(end = 6.dp)
                     )
-                    Surface(
-                        color = MaterialTheme.colorScheme.surfaceVariant,
-                        shape = CircleShape
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(5.dp)
                     ) {
-                        Text(
-                            SubjectItem.badgeFor(sub.kind),
-                            color = MaterialTheme.colorScheme.onPrimaryContainer,
-                            fontSize = 8.sp,
-                            fontWeight = FontWeight.Bold,
-                            modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.dp)
-                        )
-                    }
-                    Surface(
-                        color = if (isDark) Color(0xFF421C26) else HighBadgeBg,
-                        shape = CircleShape
-                    ) {
-                        Text(
-                            sub.priority,
-                            color = if (isDark) Color(0xFFFDA4AF) else HighBadgeText,
-                            fontSize = 8.sp,
-                            fontWeight = FontWeight.ExtraBold,
-                            modifier = Modifier.padding(horizontal = 4.dp, vertical = 1.dp)
-                        )
-                    }
-                    Surface(
-                        color = if (isComplete) MaterialTheme.colorScheme.secondaryContainer else MaterialTheme.colorScheme.errorContainer,
-                        shape = CircleShape,
-                        border = BorderStroke(1.dp, if (isComplete) StatusSuccessBorder else StatusDangerBorder)
-                    ) {
-                        Text(
-                            text = if (isComplete) "DONE" else "$completedCount/${sub.totalClasses}",
-                            color = if (isComplete) MaterialTheme.colorScheme.onSecondaryContainer else MaterialTheme.colorScheme.onErrorContainer,
-                            fontSize = 9.sp,
-                            fontWeight = FontWeight.ExtraBold,
-                            modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.dp)
-                        )
-                    }
-
-                    Surface(
-                        color = when {
-                            isSelectedTimer && isTimerRunning -> StatusSuccess
-                            isSelectedTimer -> MaterialTheme.colorScheme.primary
-                            else -> MaterialTheme.colorScheme.surface
-                        },
-                        shape = CircleShape,
-                        border = BorderStroke(
-                            1.dp,
-                            when {
+                        Surface(
+                            color = when {
                                 isSelectedTimer && isTimerRunning -> StatusSuccess
                                 isSelectedTimer -> MaterialTheme.colorScheme.primary
-                                else -> MaterialTheme.colorScheme.outlineVariant
-                            }
-                        )
-                    ) {
-                        Text(
-                            text = when {
-                                isSelectedTimer && isTimerRunning -> "● Running"
-                                isSelectedTimer -> "⏱️ Selected"
-                                else -> "▶ Select"
+                                else -> MaterialTheme.colorScheme.surface
                             },
-                            fontSize = 8.5.sp,
-                            fontWeight = FontWeight.ExtraBold,
-                            color = if (isSelectedTimer) Color.White else MaterialTheme.colorScheme.primary,
-                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
-                        )
+                            shape = CircleShape,
+                            border = BorderStroke(
+                                1.dp,
+                                when {
+                                    isSelectedTimer && isTimerRunning -> StatusSuccess
+                                    isSelectedTimer -> MaterialTheme.colorScheme.primary
+                                    else -> MaterialTheme.colorScheme.outlineVariant
+                                }
+                            )
+                        ) {
+                            Text(
+                                text = when {
+                                    isSelectedTimer && isTimerRunning -> "● Running"
+                                    isSelectedTimer -> "⏱️ Active"
+                                    else -> "▶ Select"
+                                },
+                                fontSize = 9.sp,
+                                fontWeight = FontWeight.ExtraBold,
+                                color = if (isSelectedTimer) Color.White else MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp)
+                            )
+                        }
+                        Surface(
+                            color = if (subjectPct >= 100) MaterialTheme.colorScheme.secondaryContainer else MaterialTheme.colorScheme.primaryContainer,
+                            shape = CircleShape,
+                            modifier = Modifier.testTag("subject_percent_${sub.id}")
+                        ) {
+                            Text(
+                                text = "$subjectPct%",
+                                color = if (subjectPct >= 100) MaterialTheme.colorScheme.onSecondaryContainer else MaterialTheme.colorScheme.onPrimaryContainer,
+                                fontSize = 10.sp,
+                                fontWeight = FontWeight.ExtraBold,
+                                modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp)
+                            )
+                        }
                     }
                 }
+
                 Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(5.dp)
+                    ) {
+                        Surface(
+                            color = MaterialTheme.colorScheme.surfaceVariant,
+                            shape = CircleShape
+                        ) {
+                            Text(
+                                SubjectItem.badgeFor(sub.kind),
+                                color = MaterialTheme.colorScheme.onPrimaryContainer,
+                                fontSize = 9.sp,
+                                fontWeight = FontWeight.Bold,
+                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                            )
+                        }
+                        Surface(
+                            color = if (isDark) Color(0xFF421C26) else HighBadgeBg,
+                            shape = CircleShape
+                        ) {
+                            Text(
+                                sub.priority,
+                                color = if (isDark) Color(0xFFFDA4AF) else HighBadgeText,
+                                fontSize = 9.sp,
+                                fontWeight = FontWeight.ExtraBold,
+                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                            )
+                        }
+                        Surface(
+                            color = if (isComplete) MaterialTheme.colorScheme.secondaryContainer else MaterialTheme.colorScheme.errorContainer,
+                            shape = CircleShape,
+                            border = BorderStroke(1.dp, if (isComplete) StatusSuccessBorder else StatusDangerBorder)
+                        ) {
+                            Text(
+                                text = if (isComplete) "DONE" else "$completedCount/${sub.totalClasses}",
+                                color = if (isComplete) MaterialTheme.colorScheme.onSecondaryContainer else MaterialTheme.colorScheme.onErrorContainer,
+                                fontSize = 9.sp,
+                                fontWeight = FontWeight.ExtraBold,
+                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                            )
+                        }
+                    }
                     if (showScoreBtn) {
                         Surface(
                             shape = RoundedCornerShape(8.dp),
@@ -1239,22 +1264,9 @@ private fun ActiveSubjectCard(
                                 fontSize = 10.sp,
                                 fontWeight = FontWeight.ExtraBold,
                                 color = MaterialTheme.colorScheme.onPrimaryContainer,
-                                modifier = Modifier.padding(horizontal = 7.dp, vertical = 5.dp)
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
                             )
                         }
-                    }
-                    Surface(
-                        color = if (subjectPct >= 100) MaterialTheme.colorScheme.secondaryContainer else MaterialTheme.colorScheme.primaryContainer,
-                        shape = CircleShape,
-                        modifier = Modifier.testTag("subject_percent_${sub.id}")
-                    ) {
-                        Text(
-                            text = "$subjectPct%",
-                            color = if (subjectPct >= 100) MaterialTheme.colorScheme.onSecondaryContainer else MaterialTheme.colorScheme.onPrimaryContainer,
-                            fontSize = 10.sp,
-                            fontWeight = FontWeight.ExtraBold,
-                            modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp)
-                        )
                     }
                 }
             }

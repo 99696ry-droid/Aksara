@@ -392,7 +392,9 @@ fun PlannerApp(
 
             // In-app clickable Chat Notification Banner when outside unlocked Chat
             AnimatedVisibility(
-                visible = state.chatBannerAlert != null,
+                visible = state.chatBannerAlert != null &&
+                    state.incomingCallSignal == null &&
+                    state.activeCallSignal == null,
                 enter = slideInVertically { -it } + fadeIn(),
                 exit = slideOutVertically { -it } + fadeOut(),
                 modifier = Modifier
@@ -519,7 +521,11 @@ fun PlannerApp(
                 .align(Alignment.BottomCenter)
                 .systemBarsPadding()
                 .imePadding()
-                .padding(bottom = 70.dp, start = 12.dp, end = 12.dp)
+                .padding(
+                    bottom = if (state.activeTab == AppTab.CHAT) 16.dp else 76.dp,
+                    start = 12.dp,
+                    end = 12.dp
+                )
         )
     }
 }

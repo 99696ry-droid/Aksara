@@ -1343,7 +1343,10 @@ object PlannerJsonCodec {
                             title = title.ifBlank { "Note ${i + 1}" },
                             content = content,
                             colorKey = nObj.optString("colorKey").ifBlank { "cream" },
-                            category = nObj.optString("category").ifBlank { NoteItem.CATEGORY_NOTE },
+                            category = nObj.optString("category")
+                                .trim()
+                                .lowercase(Locale.US)
+                                .let { if (it == NoteItem.CATEGORY_PERSONAL_WORK) NoteItem.CATEGORY_PERSONAL_WORK else NoteItem.CATEGORY_NOTE },
                             isDone = nObj.optBoolean("isDone", false),
                             updatedAt = nObj.optLong("updatedAt", 0L)
                         )
@@ -1572,6 +1575,148 @@ object PlannerJsonCodec {
                 )
             }
         }
+    }
+
+    fun mergePlanners(local: PlannerAppData, remote: PlannerAppData): PlannerAppData {
+        // Respect hard reset boundaries first
+        if (remote.plannerResetAt > local.plannerResetAt) return remote
+        if (local.plannerResetAt > remote.plannerResetAt) return local
+        if (remote.statsResetVersion > local.statsResetVersion) return remote
+        if (local.statsResetVersion > remote.statsResetVersion) return local
+
+        val localIsNewer = local.updatedAt >= remote.updatedAt
+        val primary = if (localIsNewer) local else remote
+        val secondary = if (localIsNewer) remote else local
+
+        // Merge subjects preserving primary serial order, appending any unique items from secondary
+        val mergedSubjectsMap = LinkedHashMap<String, SubjectItem>()
+        primary.subjects.forEach { mergedSubjectsMap[it.id] = it }
+        secondary.subjects.forEach { s ->
+            val existing = mergedSubjectsMap[s.id]
+            if (existing == null) {
+                mergedSubjectsMap[s.id] = s
+            } else {
+                // Keep richer classSteps/revisions union so completed progress is never lost on login switch
+                val maxLen = maxOf(existing.totalClasses, s.totalClasses, existing.classSteps.size, s.classSteps.size)
+                val mergedSteps = (0 until maxLen).map { idx ->
+                    val a = existing.classSteps.getOrNull(idx)
+                    val b = s.classSteps.getOrNull(idx)
+                    listOf(
+                        (a?.getOrElse(0) { false } == true) || (b?.getOrElse(0) { false } == true),
+                        (a?.getOrElse(1) { false } == true) || (b?.getOrElse(1) { false } == true),
+                        (a?.getOrElse(2) { false } == true) || (b?.getOrElse(2) { false } == true)
+                    )
+                }
+                val mergedRev = linkedMapOf<String, Boolean>()
+                (existing.revisions.keys + s.revisions.keys).forEach { k ->
+                    mergedRev[k] = (existing.revisions[k] == true) || (s.revisions[k] == true)
+                }
+                mergedSubjectsMap[s.id] = existing.copy(
+                    totalClasses = maxOf(existing.totalClasses, s.totalClasses),
+                    classSteps = mergedSteps,
+                    revisions = mergedRev
+                )
+            }
+        }
+
+        // Merge notes by id keeping newest updatedAt & normalized category
+        val notesById = LinkedHashMap<String, NoteItem>()
+        (primary.notes + secondary.notes).forEach { rawNote ->
+            val normalizedCat = if (rawNote.category.trim().lowercase(Locale.US) == NoteItem.CATEGORY_PERSONAL_WORK) {
+                NoteItem.CATEGORY_PERSONAL_WORK
+            } else {
+                NoteItem.CATEGORY_NOTE
+            }
+            val n = rawNote.copy(category = normalizedCat)
+            val prev = notesById[n.id]
+            if (prev == null || n.updatedAt > prev.updatedAt || (n.updatedAt == prev.updatedAt && n.content.length > prev.content.length)) {
+                notesById[n.id] = n
+            }
+        }
+        val mergedNotes = notesById.values.sortedByDescending { it.updatedAt }
+
+        // Merge notesTasks by id
+        val tasksById = LinkedHashMap<String, NotesTaskItem>()
+        (primary.notesTasks + secondary.notesTasks).forEach { t ->
+            val prev = tasksById[t.id]
+            if (prev == null) {
+                tasksById[t.id] = t
+            } else {
+                tasksById[t.id] = prev.copy(
+                    done = prev.done || t.done,
+                    completedDateIso = prev.completedDateIso.ifBlank { t.completedDateIso }
+                )
+            }
+        }
+
+        // Merge dailyStudySec using max per date & subject key
+        val mergedStudy = LinkedHashMap<String, Map<String, Long>>()
+        val allStudyDates = (primary.dailyStudySec.keys + secondary.dailyStudySec.keys).sorted()
+        allStudyDates.forEach { d ->
+            val m1 = primary.dailyStudySec[d].orEmpty()
+            val m2 = secondary.dailyStudySec[d].orEmpty()
+            val inner = LinkedHashMap<String, Long>()
+            (m1.keys + m2.keys).forEach { subId ->
+                inner[subId] = maxOf(m1[subId] ?: 0L, m2[subId] ?: 0L)
+            }
+            mergedStudy[d] = inner
+        }
+
+        // Merge dailyHistory unioning completedLog & smsComments
+        val mergedHistory = LinkedHashMap<String, DayHistory>()
+        val allHistDates = (primary.dailyHistory.keys + secondary.dailyHistory.keys).sorted()
+        allHistDates.forEach { d ->
+            val h1 = primary.dailyHistory[d]
+            val h2 = secondary.dailyHistory[d]
+            val mergedSms = LinkedHashMap<String, String>()
+            h2?.smsComments?.forEach { (k, v) -> if (v.isNotBlank()) mergedSms[k] = v }
+            h1?.smsComments?.forEach { (k, v) -> if (v.isNotBlank()) mergedSms[k] = v }
+            val mergedLog = ((h1?.completedLog ?: emptyList()) + (h2?.completedLog ?: emptyList())).distinct()
+            mergedHistory[d] = DayHistory(smsComments = mergedSms, completedLog = mergedLog)
+        }
+
+        // Merge dailyTestRecords by id per date
+        val mergedTests = LinkedHashMap<String, List<TestRecordEntry>>()
+        val allTestDates = (primary.dailyTestRecords.keys + secondary.dailyTestRecords.keys).sorted()
+        allTestDates.forEach { d ->
+            val tById = LinkedHashMap<String, TestRecordEntry>()
+            (primary.dailyTestRecords[d].orEmpty() + secondary.dailyTestRecords[d].orEmpty()).forEach { rec ->
+                val prev = tById[rec.id]
+                if (prev == null || rec.timestamp > prev.timestamp) tById[rec.id] = rec
+            }
+            mergedTests[d] = tById.values.sortedByDescending { it.timestamp }
+        }
+
+        // Merge routine reminders keeping primary metadata & unioning unique items
+        val routinesById = LinkedHashMap<String, RoutineReminder>()
+        primary.routineReminders.forEach { routinesById[it.id] = it }
+        secondary.routineReminders.forEach { r -> if (!routinesById.containsKey(r.id)) routinesById[r.id] = r }
+
+        // Merge dailyRoutineDoneByDate (OR)
+        val mergedRoutineDone = LinkedHashMap<String, Map<String, Boolean>>()
+        val allRoutineDates = (primary.dailyRoutineDoneByDate.keys + secondary.dailyRoutineDoneByDate.keys).sorted()
+        allRoutineDates.forEach { d ->
+            val r1 = primary.dailyRoutineDoneByDate[d].orEmpty()
+            val r2 = secondary.dailyRoutineDoneByDate[d].orEmpty()
+            val inner = LinkedHashMap<String, Boolean>()
+            (r1.keys + r2.keys).forEach { rid ->
+                inner[rid] = (r1[rid] == true) || (r2[rid] == true)
+            }
+            mergedRoutineDone[d] = inner
+        }
+
+        val mergedUpdatedAt = maxOf(local.updatedAt, remote.updatedAt, System.currentTimeMillis())
+        return primary.copy(
+            subjects = mergedSubjectsMap.values.toList(),
+            notes = mergedNotes,
+            notesTasks = tasksById.values.sortedByDescending { it.createdAt },
+            dailyStudySec = mergedStudy,
+            dailyHistory = mergedHistory,
+            dailyTestRecords = mergedTests,
+            routineReminders = routinesById.values.toList(),
+            dailyRoutineDoneByDate = mergedRoutineDone,
+            updatedAt = mergedUpdatedAt
+        )
     }
 
     fun mergeChatStates(localState: ChatState, remoteState: ChatState): ChatState {
@@ -1999,6 +2144,123 @@ object StudyAnalytics {
             set(y, m.coerceIn(0, 11), d.coerceIn(1, 31), 12, 0, 0)
             set(java.util.Calendar.MILLISECOND, 0)
         }
+    }
+
+    fun buildDayReportText(data: PlannerAppData, dateIso: String, ownerName: String = data.owner): String {
+        val secMap = data.dailyStudySec[dateIso].orEmpty()
+        val totalSec = secMap.values.sum()
+        val subNames = data.subjects.associate { it.id to it.name }
+        val hist = data.dailyHistory[dateIso]
+        val completedLog = (hist?.completedLog ?: emptyList()).filter { !it.startsWith("⏰ ") }
+        val tests = data.dailyTestRecords[dateIso].orEmpty()
+        val (routineDone, routineTotal) = data.routineCompletionCountsFor(dateIso)
+
+        val sb = StringBuilder()
+        sb.appendLine("📊 *AKSARA Daily Study Report*")
+        sb.appendLine("👤 $ownerName")
+        sb.appendLine("📅 Date: $dateIso")
+        sb.appendLine("⏱️ Total Studied: ${PlannerFormatting.formatHMS(totalSec)}")
+        sb.appendLine("🎯 Daily Target: ${formatTargetHours(data.dailyTargetHours)}")
+        if (routineTotal > 0) {
+            sb.appendLine("⏰ Routines Done: $routineDone/$routineTotal")
+        }
+        if (secMap.isNotEmpty()) {
+            sb.appendLine()
+            sb.appendLine("📚 *Subject Breakdown:*")
+            secMap.entries.sortedByDescending { it.value }.forEach { (sid, sec) ->
+                if (sec > 0L) {
+                    val label = if (sid == DefaultCivilData.BLANK_STUDY_KEY) "No Subject" else (subNames[sid] ?: sid)
+                    sb.appendLine("• $label: ${PlannerFormatting.formatHMS(sec)}")
+                }
+            }
+        }
+        if (completedLog.isNotEmpty()) {
+            sb.appendLine()
+            sb.appendLine("✅ *Completed (${completedLog.size}):*")
+            completedLog.take(15).forEach { sb.appendLine("• $it") }
+            if (completedLog.size > 15) sb.appendLine("• +${completedLog.size - 15} more")
+        }
+        if (tests.isNotEmpty()) {
+            sb.appendLine()
+            sb.appendLine("🏆 *Test Scores:*")
+            tests.forEach { t ->
+                sb.appendLine("• ${t.title}: ✅${t.correctCount} ❌${t.wrongCount} ⏭️${t.skippedCount} (${t.accuracyPercent()}%)")
+            }
+        }
+        sb.appendLine()
+        sb.append("— Shared via AKSARA")
+        return sb.toString()
+    }
+
+    fun buildWeekReportText(data: PlannerAppData, endDateIso: String, ownerName: String = data.owner): String {
+        val points = weeklyPoints(data, endDateIso)
+        val totalSec = points.sumOf { it.seconds }
+        val totalDone = points.sumOf { it.completedCount }
+        val activeDays = points.count { it.seconds > 0L || it.completedCount > 0 }
+        val avgSec = if (activeDays > 0) totalSec / activeDays else 0L
+        val startIso = points.firstOrNull()?.dateIso ?: endDateIso
+        val lastIso = points.lastOrNull()?.dateIso ?: endDateIso
+
+        val sb = StringBuilder()
+        sb.appendLine("📊 *AKSARA Weekly Study Report*")
+        sb.appendLine("👤 $ownerName")
+        sb.appendLine("🗓️ Range: $startIso to $lastIso")
+        sb.appendLine("⏱️ Total Time: ${PlannerFormatting.formatHMS(totalSec)}")
+        sb.appendLine("📈 Active Days: $activeDays/7 | Avg: ${PlannerFormatting.formatHMS(avgSec)}/day")
+        sb.appendLine("✅ Completed Items: $totalDone")
+        sb.appendLine()
+        sb.appendLine("📅 *Day-by-Day:*")
+        points.forEach { pt ->
+            sb.appendLine("• ${pt.label} (${pt.dateIso.takeLast(2)}): ${PlannerFormatting.formatHMS(pt.seconds)} | ${pt.completedCount} done")
+        }
+        sb.appendLine()
+        sb.append("— Shared via AKSARA")
+        return sb.toString()
+    }
+
+    fun buildMonthReportText(
+        data: PlannerAppData,
+        year: Int,
+        monthZeroBased: Int,
+        monthTitle: String,
+        ownerName: String = data.owner
+    ): String {
+        val points = monthlyPoints(data, year, monthZeroBased)
+        val totalSec = points.sumOf { it.seconds }
+        val totalDone = points.sumOf { it.completedCount }
+        val activeDays = points.count { it.seconds > 0L || it.completedCount > 0 }
+        val avgSec = if (activeDays > 0) totalSec / activeDays else 0L
+        val bestDay = points.maxByOrNull { it.seconds }
+        val bestComp = points.maxByOrNull { it.completedCount }
+
+        val sb = StringBuilder()
+        sb.appendLine("📊 *AKSARA Monthly Study Report*")
+        sb.appendLine("👤 $ownerName")
+        sb.appendLine("🗓️ Month: $monthTitle $year")
+        sb.appendLine("⏱️ Total Time: ${PlannerFormatting.formatHMS(totalSec)}")
+        sb.appendLine("📈 Active Days: $activeDays/${points.size} | Avg: ${PlannerFormatting.formatHMS(avgSec)}/day")
+        sb.appendLine("✅ Completed Items: $totalDone")
+        if (bestDay != null && bestDay.seconds > 0L) {
+            sb.appendLine("🏅 Best Study Day: ${bestDay.dateIso} (${PlannerFormatting.formatHMS(bestDay.seconds)})")
+        }
+        if (bestComp != null && bestComp.completedCount > 0) {
+            sb.appendLine("🎯 Best Completion Day: ${bestComp.dateIso} (${bestComp.completedCount} items)")
+        }
+        val activeList = points.filter { it.seconds > 0L || it.completedCount > 0 }
+        if (activeList.isNotEmpty()) {
+            sb.appendLine()
+            sb.appendLine("📅 *Active Days Summary:*")
+            activeList.take(31).forEach { pt ->
+                sb.appendLine("• ${pt.dateIso.takeLast(2)}: ${PlannerFormatting.formatHMS(pt.seconds)} | ${pt.completedCount} done")
+            }
+        }
+        sb.appendLine()
+        sb.append("— Shared via AKSARA")
+        return sb.toString()
+    }
+
+    private fun formatTargetHours(hours: Double): String {
+        return if (hours % 1.0 == 0.0) "${hours.toInt()}h" else String.format(Locale.US, "%.1fh", hours)
     }
 }
 

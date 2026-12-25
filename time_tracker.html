@@ -408,7 +408,7 @@
     outline: none;
   }
   .input:focus, .textarea:focus, .select:focus { border-color: var(--primary); }
-  .textarea { min-height: 80px; resize: vertical; }
+  .textarea { min-height: 180px; resize: vertical; line-height: 1.45; }
 
   .note-cream { background: #FFFBEB; border-color: #FDE68A; color: #2C2420; }
   .note-rose { background: #FFF1F2; border-color: #FECDD3; color: #2C2420; }
@@ -541,6 +541,16 @@
     display: flex;
     flex-direction: column;
     gap: 10px;
+  }
+  .modal-card.note-modal-lg {
+    max-width: 680px;
+    width: calc(100vw - 16px);
+    height: calc(100dvh - 28px);
+    max-height: calc(100dvh - 28px);
+  }
+  .modal-card.note-modal-lg .textarea {
+    flex: 1;
+    min-height: 240px;
   }
 
   .call-overlay {
@@ -1059,7 +1069,12 @@
       dismissedAutoTaskIdsByDate: raw.dismissedAutoTaskIdsByDate || {},
       dailyTestRecords: raw.dailyTestRecords || {},
       notesTasks: Array.isArray(raw.notesTasks) ? raw.notesTasks : [],
-      notes: Array.isArray(raw.notes) ? [...raw.notes].sort((a, b) => (b.updatedAt || 0) - (a.updatedAt || 0)) : [],
+      notes: Array.isArray(raw.notes)
+        ? [...raw.notes].map(n => ({
+            ...n,
+            category: String(n.category || 'note').toLowerCase() === 'personal_work' ? 'personal_work' : 'note'
+          })).sort((a, b) => (b.updatedAt || 0) - (a.updatedAt || 0))
+        : [],
       routineReminders: Array.isArray(raw.routineReminders) ? raw.routineReminders : base.routineReminders,
       dailyRoutineDoneByDate: raw.dailyRoutineDoneByDate || {},
       dailyTargetHours: Number(raw.dailyTargetHours) > 0 ? Math.min(24, Math.max(0.5, Number(raw.dailyTargetHours))) : 8.0,
@@ -1494,6 +1509,101 @@
     if (push) pushPlannerCloud();
   }
 
+  function mergePlannersWeb(local, remote) {
+    if ((remote.plannerResetAt || 0) > (local.plannerResetAt || 0)) return remote;
+    if ((local.plannerResetAt || 0) > (remote.plannerResetAt || 0)) return local;
+    const localNewer = (local.updatedAt || 0) >= (remote.updatedAt || 0);
+    const primary = localNewer ? local : remote;
+    const secondary = localNewer ? remote : local;
+
+    const subMap = new Map();
+    (primary.subjects || []).forEach(s => subMap.set(s.id, s));
+    (secondary.subjects || []).forEach(s => {
+      if (!subMap.has(s.id)) {
+        subMap.set(s.id, s);
+      } else {
+        const ex = subMap.get(s.id);
+        const maxLen = Math.max(ex.totalClasses || 0, s.totalClasses || 0, (ex.classSteps || []).length, (s.classSteps || []).length);
+        const classSteps = Array.from({ length: maxLen }, (_, idx) => {
+          const a = (ex.classSteps || [])[idx] || [];
+          const b = (s.classSteps || [])[idx] || [];
+          return [Boolean(a[0] || b[0]), Boolean(a[1] || b[1]), Boolean(a[2] || b[2])];
+        });
+        const rev = { ...(s.revisions || {}), ...(ex.revisions || {}) };
+        Object.keys(rev).forEach(k => { rev[k] = Boolean((ex.revisions || {})[k] || (s.revisions || {})[k]); });
+        subMap.set(s.id, { ...ex, totalClasses: Math.max(ex.totalClasses || 0, s.totalClasses || 0), classSteps, revisions: rev });
+      }
+    });
+
+    const notesMap = new Map();
+    [...(primary.notes || []), ...(secondary.notes || [])].forEach(n => {
+      const cat = String(n.category || 'note').toLowerCase() === 'personal_work' ? 'personal_work' : 'note';
+      const norm = { ...n, category: cat };
+      const prev = notesMap.get(norm.id);
+      if (!prev || (norm.updatedAt || 0) > (prev.updatedAt || 0)) notesMap.set(norm.id, norm);
+    });
+
+    const taskMap = new Map();
+    [...(primary.notesTasks || []), ...(secondary.notesTasks || [])].forEach(t => {
+      const prev = taskMap.get(t.id);
+      taskMap.set(t.id, prev ? { ...prev, done: Boolean(prev.done || t.done), completedDateIso: prev.completedDateIso || t.completedDateIso || '' } : t);
+    });
+
+    const study = {};
+    new Set([...Object.keys(primary.dailyStudySec || {}), ...Object.keys(secondary.dailyStudySec || {})]).forEach(d => {
+      const m1 = (primary.dailyStudySec || {})[d] || {};
+      const m2 = (secondary.dailyStudySec || {})[d] || {};
+      const inner = {};
+      new Set([...Object.keys(m1), ...Object.keys(m2)]).forEach(k => { inner[k] = Math.max(Number(m1[k]) || 0, Number(m2[k]) || 0); });
+      study[d] = inner;
+    });
+
+    const hist = {};
+    new Set([...Object.keys(primary.dailyHistory || {}), ...Object.keys(secondary.dailyHistory || {})]).forEach(d => {
+      const h1 = (primary.dailyHistory || {})[d] || {};
+      const h2 = (secondary.dailyHistory || {})[d] || {};
+      hist[d] = {
+        smsComments: { ...(h2.smsComments || {}), ...(h1.smsComments || {}) },
+        completedLog: Array.from(new Set([...(h1.completedLog || []), ...(h2.completedLog || [])]))
+      };
+    });
+
+    const tests = {};
+    new Set([...Object.keys(primary.dailyTestRecords || {}), ...Object.keys(secondary.dailyTestRecords || {})]).forEach(d => {
+      const tMap = new Map();
+      [...((primary.dailyTestRecords || {})[d] || []), ...((secondary.dailyTestRecords || {})[d] || [])].forEach(r => {
+        const prev = tMap.get(r.id);
+        if (!prev || (r.timestamp || 0) > (prev.timestamp || 0)) tMap.set(r.id, r);
+      });
+      tests[d] = Array.from(tMap.values());
+    });
+
+    const rMap = new Map();
+    [...(primary.routineReminders || []), ...(secondary.routineReminders || [])].forEach(r => { if (!rMap.has(r.id)) rMap.set(r.id, r); });
+
+    const rDone = {};
+    new Set([...Object.keys(primary.dailyRoutineDoneByDate || {}), ...Object.keys(secondary.dailyRoutineDoneByDate || {})]).forEach(d => {
+      const d1 = (primary.dailyRoutineDoneByDate || {})[d] || {};
+      const d2 = (secondary.dailyRoutineDoneByDate || {})[d] || {};
+      const inner = {};
+      new Set([...Object.keys(d1), ...Object.keys(d2)]).forEach(k => { inner[k] = Boolean(d1[k] || d2[k]); });
+      rDone[d] = inner;
+    });
+
+    return {
+      ...primary,
+      subjects: Array.from(subMap.values()),
+      notes: Array.from(notesMap.values()).sort((a, b) => (b.updatedAt || 0) - (a.updatedAt || 0)),
+      notesTasks: Array.from(taskMap.values()),
+      dailyStudySec: study,
+      dailyHistory: hist,
+      dailyTestRecords: tests,
+      routineReminders: Array.from(rMap.values()),
+      dailyRoutineDoneByDate: rDone,
+      updatedAt: Math.max(local.updatedAt || 0, remote.updatedAt || 0, Date.now())
+    };
+  }
+
   async function pullPlannerCloud(notify = false) {
     if (!state.currentUser) return;
     try {
@@ -1512,10 +1622,15 @@
         const remoteUpdated = remote.updatedAt || 0;
         const localReset = state.planner.plannerResetAt || 0;
         const remoteReset = remote.plannerResetAt || 0;
-        if (remoteReset > localReset || remoteUpdated > localUpdated || localUpdated === 0) {
+        if (remoteReset > localReset || localUpdated === 0) {
           state.planner = ensureTasksForDate(remote, state.selectedDate);
           saveLocalPlanner();
-        } else if (localUpdated > remoteUpdated) {
+        } else if (localReset > remoteReset) {
+          await rtdbFetch(`planners/${DEFAULT_SYNC_ID}/${slugOf(state.currentUser)}`, 'PUT', state.planner);
+        } else if (remoteUpdated !== localUpdated) {
+          const merged = mergePlannersWeb(state.planner, remote);
+          state.planner = ensureTasksForDate(merged, state.selectedDate);
+          saveLocalPlanner();
           await rtdbFetch(`planners/${DEFAULT_SYNC_ID}/${slugOf(state.currentUser)}`, 'PUT', state.planner);
         }
       }
@@ -1952,61 +2067,169 @@
     const timeSpec = computeTimeAxisSpec(maxRawSec);
     const maxSec = Math.max(1, timeSpec.axisMaxSec);
     const maxCount = Math.max(2, ...points.map(p => p.completedCount || 0));
-    const stepX = points.length > 1 ? plotW / (points.length - 1) : 0;
-
-    const coords = points.map((p, i) => {
-      const x = points.length > 1 ? padL + i * stepX : padL + plotW / 2;
-      const yTime = padT + plotH - (Math.min(maxSec, p.seconds || 0) / maxSec) * plotH;
-      const yDone = padT + plotH - (Math.min(maxCount, p.completedCount || 0) / maxCount) * plotH;
-      return { x, yTime, yDone, p };
-    });
-
-    const linePath = coords.map((c, i) => `${i === 0 ? 'M' : 'L'}${c.x.toFixed(1)},${c.yTime.toFixed(1)}`).join(' ');
-    const areaPath = coords.length
-      ? `${linePath} L${coords[coords.length - 1].x.toFixed(1)},${(padT + plotH).toFixed(1)} L${coords[0].x.toFixed(1)},${(padT + plotH).toFixed(1)} Z`
-      : '';
-    const donePath = coords.map((c, i) => `${i === 0 ? 'M' : 'L'}${c.x.toFixed(1)},${c.yDone.toFixed(1)}`).join(' ');
+    const count = Math.max(1, points.length);
+    const colW = plotW / count;
+    const pairGap = count <= 8 ? 2 : 0.8;
+    const barW = Math.max(1.5, Math.min(count <= 8 ? 5.5 : 2.8, colW * (count <= 8 ? 0.14 : 0.28)));
+    const base = padT + plotH;
 
     const gridYs = timeSpec.tickSecs.map(ts => {
       const f = ts / maxSec;
       const y = padT + plotH * (1 - f);
       const countAtF = Math.round(maxCount * f);
       return `<line x1="${padL}" y1="${y.toFixed(1)}" x2="${W - padR}" y2="${y.toFixed(1)}" stroke="currentColor" stroke-opacity="0.14" stroke-dasharray="3,3" />
-        <text x="${padL - 4}" y="${(y + 3).toFixed(1)}" text-anchor="end" font-size="8.5" fill="currentColor" fill-opacity="0.62">${esc(timeSpec.format(ts))}</text>
-        <text x="${W - padR + 4}" y="${(y + 3).toFixed(1)}" text-anchor="start" font-size="8.5" fill="#16A34A" fill-opacity="0.82">${countAtF}</text>`;
+        <text x="${padL - 4}" y="${(y + 3).toFixed(1)}" text-anchor="end" font-size="8.5" fill="#16A34A">${esc(timeSpec.format(ts))}</text>
+        <text x="${W - padR + 4}" y="${(y + 3).toFixed(1)}" text-anchor="start" font-size="8.5" fill="#2563EB">${countAtF}</text>`;
     }).join('');
 
-    const selCoord = coords.find(c => c.p.dateIso === selectedIso);
-    const selGuide = selCoord
-      ? `<line x1="${selCoord.x.toFixed(1)}" y1="${padT}" x2="${selCoord.x.toFixed(1)}" y2="${padT + plotH}" stroke="#8C5A48" stroke-width="1.5" stroke-dasharray="3,2" />`
-      : '';
-
-    const dotsAndLabels = coords.map((c, i) => {
-      const isSel = c.p.dateIso === selectedIso;
+    const timePts = [];
+    const compPts = [];
+    const barsAndLabels = points.map((p, i) => {
+      const cx = padL + (i + 0.5) * colW;
+      const isSel = p.dateIso === selectedIso;
       const showLbl = points.length <= 8 || i === 0 || i === points.length - 1 || i % 5 === 4 || isSel;
-      const rT = isSel ? 5.0 : (points.length <= 8 ? 3.8 : 2.5);
-      const rD = isSel ? 4.2 : (points.length <= 8 ? 3.0 : 2.0);
+      const tVal = p.seconds || 0;
+      const cVal = p.completedCount || 0;
+      const tRatio = Math.min(1, Math.max(0, tVal / maxSec));
+      const cRatio = Math.min(1, Math.max(0, cVal / maxCount));
+      const tY = base - tRatio * plotH;
+      const cY = base - cRatio * plotH;
+      timePts.push({ x: cx, y: tY, has: tVal > 0, isSel });
+      compPts.push({ x: cx, y: cY, has: cVal > 0, isSel });
+
+      const tH = tVal > 0 ? Math.max(2.5, tRatio * plotH) : 0;
+      const cH = cVal > 0 ? Math.max(2.5, cRatio * plotH) : 0;
+      const tX = cx - pairGap / 2 - barW;
+      const cX = cx + pairGap / 2;
+      const selBg = isSel
+        ? `<rect x="${(padL + i * colW + 1).toFixed(1)}" y="${padT}" width="${Math.max(4, colW - 2).toFixed(1)}" height="${plotH}" rx="4" fill="#2563EB" fill-opacity="0.06" />
+           <line x1="${cx.toFixed(1)}" y1="${padT}" x2="${cx.toFixed(1)}" y2="${base}" stroke="#2563EB" stroke-opacity="0.42" stroke-width="1.2" stroke-dasharray="4,4" />`
+        : '';
       return `
-        ${showLbl ? `<text x="${c.x.toFixed(1)}" y="${H - 5}" text-anchor="middle" font-size="8.5" font-weight="${isSel ? '800' : '600'}" fill="currentColor" fill-opacity="${isSel ? '1' : '0.68'}">${esc(c.p.label)}</text>` : ''}
-        <circle cx="${c.x.toFixed(1)}" cy="${c.yDone.toFixed(1)}" r="${rD}" fill="#16A34A" stroke="#fff" stroke-width="1.2" />
-        <circle cx="${c.x.toFixed(1)}" cy="${c.yTime.toFixed(1)}" r="${rT}" fill="${isSel ? '#6B4233' : '#8C5A48'}" stroke="#fff" stroke-width="1.4" />
-        <circle cx="${c.x.toFixed(1)}" cy="${c.yTime.toFixed(1)}" r="13" fill="transparent" data-graph-iso="${esc(c.p.dateIso)}" style="cursor:pointer" />
+        ${selBg}
+        ${tH > 0 ? `<rect x="${tX.toFixed(1)}" y="${(base - tH).toFixed(1)}" width="${barW.toFixed(1)}" height="${tH.toFixed(1)}" rx="1.5" fill="#16A34A" fill-opacity="${isSel ? '0.30' : '0.16'}" />` : ''}
+        ${cH > 0 ? `<rect x="${cX.toFixed(1)}" y="${(base - cH).toFixed(1)}" width="${barW.toFixed(1)}" height="${cH.toFixed(1)}" rx="1.5" fill="#2563EB" fill-opacity="${isSel ? '0.30' : '0.16'}" />` : ''}
+        ${showLbl ? `<text x="${cx.toFixed(1)}" y="${H - 5}" text-anchor="middle" font-size="8.5" font-weight="${isSel ? '800' : '600'}" fill="currentColor" fill-opacity="${isSel ? '1' : '0.68'}">${esc(p.label)}</text>` : ''}
       `;
     }).join('');
 
+    const hitTargets = points.map((p, i) =>
+      `<rect x="${(padL + i * colW).toFixed(1)}" y="${padT}" width="${colW.toFixed(1)}" height="${plotH + 16}" fill="transparent" data-graph-iso="${esc(p.dateIso)}" style="cursor:pointer" />`
+    ).join('');
+
+    const smoothPath = (pts) => {
+      if (!pts.length) return '';
+      let d = `M ${pts[0].x.toFixed(1)} ${pts[0].y.toFixed(1)}`;
+      for (let i = 1; i < pts.length; i++) {
+        const p0 = pts[i - 1], p1 = pts[i];
+        const mx = ((p0.x + p1.x) / 2).toFixed(1);
+        d += ` C ${mx} ${p0.y.toFixed(1)}, ${mx} ${p1.y.toFixed(1)}, ${p1.x.toFixed(1)} ${p1.y.toFixed(1)}`;
+      }
+      return d;
+    };
+
+    const areaPath = (pts) => {
+      if (pts.length < 2) return '';
+      return `${smoothPath(pts)} L ${pts[pts.length - 1].x.toFixed(1)} ${base.toFixed(1)} L ${pts[0].x.toFixed(1)} ${base.toFixed(1)} Z`;
+    };
+
+    const renderDots = (pts, color) => pts.map(pt => {
+      if (count > 8 && !pt.isSel && !pt.has) return '';
+      const r = pt.isSel ? (count <= 8 ? 4.4 : 4) : (count <= 8 ? 3.2 : 2.1);
+      return `<circle cx="${pt.x.toFixed(1)}" cy="${pt.y.toFixed(1)}" r="${r}" fill="var(--card, #fff)" stroke="${color}" stroke-width="${pt.isSel ? '2.2' : '1.8'}" />`;
+    }).join('');
+
+    const tLine = smoothPath(timePts);
+    const cLine = smoothPath(compPts);
+
     return `
-      <div class="row gap-8" style="justify-content:center;font-size:10px;font-weight:700;">
-        <span style="color:var(--primary);">● Study Time (Left)</span>
-        <span style="color:var(--success);">● Completed Units (Right)</span>
+      <div class="row gap-8" style="justify-content:center;font-size:10.5px;font-weight:800;">
+        <span style="color:#16A34A;">● Study Time (Left)</span>
+        <span style="color:#2563EB;">● Subjects / Done (Right)</span>
       </div>
-      <svg viewBox="0 0 ${W} ${H}" style="width:100%;height:152px;display:block;color:var(--text);">
+      <svg viewBox="0 0 ${W} ${H}" style="width:100%;height:156px;display:block;color:var(--text);">
+        <defs>
+          <linearGradient id="aksaraTimeGrad" x1="0" y1="${padT}" x2="0" y2="${base}" gradientUnits="userSpaceOnUse">
+            <stop offset="0%" stop-color="#16A34A" stop-opacity="0.14" />
+            <stop offset="100%" stop-color="#16A34A" stop-opacity="0" />
+          </linearGradient>
+          <linearGradient id="aksaraCompGrad" x1="0" y1="${padT}" x2="0" y2="${base}" gradientUnits="userSpaceOnUse">
+            <stop offset="0%" stop-color="#2563EB" stop-opacity="0.09" />
+            <stop offset="100%" stop-color="#2563EB" stop-opacity="0" />
+          </linearGradient>
+        </defs>
         ${gridYs}
-        ${selGuide}
-        ${areaPath ? `<path d="${areaPath}" fill="#8C5A48" fill-opacity="0.12" />` : ''}
-        ${linePath ? `<path d="${linePath}" fill="none" stroke="#8C5A48" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" />` : ''}
-        ${donePath ? `<path d="${donePath}" fill="none" stroke="#16A34A" stroke-width="2.0" stroke-dasharray="4,2" stroke-linecap="round" stroke-linejoin="round" />` : ''}
-        ${dotsAndLabels}
+        ${barsAndLabels}
+        ${timePts.length >= 2 ? `<path d="${areaPath(timePts)}" fill="url(#aksaraTimeGrad)" />` : ''}
+        ${compPts.length >= 2 ? `<path d="${areaPath(compPts)}" fill="url(#aksaraCompGrad)" />` : ''}
+        ${tLine ? `<path d="${tLine}" fill="none" stroke="#16A34A" stroke-width="${count <= 8 ? '2.3' : '1.9'}" stroke-linecap="round" stroke-linejoin="round" />` : ''}
+        ${cLine ? `<path d="${cLine}" fill="none" stroke="#2563EB" stroke-width="${count <= 8 ? '2.3' : '1.9'}" stroke-linecap="round" stroke-linejoin="round" />` : ''}
+        ${renderDots(timePts, '#16A34A')}
+        ${renderDots(compPts, '#2563EB')}
+        ${hitTargets}
       </svg>`;
+  }
+
+  function shareReportText(title, text) {
+    if (navigator.share) {
+      navigator.share({ title, text }).catch(() => {});
+    } else if (navigator.clipboard && navigator.clipboard.writeText) {
+      navigator.clipboard.writeText(text).then(() => showToast('📋 Report copied to share!')).catch(() => showToast('⚠️ Copy failed'));
+    } else {
+      showToast('📋 Copy not supported in this browser');
+    }
+  }
+
+  function buildDayReportTextWeb(p, iso) {
+    const secMap = (p.dailyStudySec || {})[iso] || {};
+    const totalSec = Object.values(secMap).reduce((a, b) => a + (Number(b) || 0), 0);
+    const subNameById = new Map((p.subjects || []).map(s => [s.id, s.name]));
+    const hist = (p.dailyHistory || {})[iso] || { completedLog: [] };
+    const recs = (p.dailyTestRecords || {})[iso] || [];
+    const lines = [
+      '📊 *AKSARA Daily Study Report*',
+      `👤 ${p.profile && p.profile.name || p.owner}`,
+      `📅 Date: ${iso}`,
+      `⏱️ Total Studied: ${formatHMS(totalSec)}`,
+      `🎯 Target: ${p.dailyTargetHours || 8}h`
+    ];
+    if (Object.keys(secMap).length) {
+      lines.push('', '📚 *Subject Breakdown:*');
+      Object.entries(secMap).filter(([, v]) => Number(v) > 0).sort((a, b) => Number(b[1]) - Number(a[1])).forEach(([sid, sc]) => {
+        lines.push(`• ${sid === BLANK_STUDY_KEY ? 'No Subject' : (subNameById.get(sid) || sid)}: ${formatHMS(sc)}`);
+      });
+    }
+    if ((hist.completedLog || []).length) {
+      lines.push('', `✅ *Completed (${hist.completedLog.length}):*`);
+      hist.completedLog.slice(0, 15).forEach(l => lines.push(`• ${l}`));
+    }
+    if (recs.length) {
+      lines.push('', '🏆 *Test Scores:*');
+      recs.forEach(r => lines.push(`• ${r.title}: ✅${r.correctCount} ❌${r.wrongCount} ⏭️${r.skippedCount}`));
+    }
+    lines.push('', '— Shared via AKSARA');
+    return lines.join('\n');
+  }
+
+  function buildRangeReportTextWeb(p, mode, points, label) {
+    const totalSec = points.reduce((a, b) => a + (b.seconds || 0), 0);
+    const totalDone = points.reduce((a, b) => a + (b.completedCount || 0), 0);
+    const activeDays = points.filter(pt => (pt.seconds || 0) > 0 || (pt.completedCount || 0) > 0).length;
+    const avg = activeDays > 0 ? Math.floor(totalSec / activeDays) : 0;
+    const lines = [
+      `📊 *AKSARA ${mode === 'week' ? 'Weekly' : 'Monthly'} Study Report*`,
+      `👤 ${p.profile && p.profile.name || p.owner}`,
+      `🗓️ Period: ${label}`,
+      `⏱️ Total Time: ${formatHMS(totalSec)}`,
+      `📈 Active Days: ${activeDays}/${points.length} | Avg: ${formatHMS(avg)}/day`,
+      `✅ Completed Items: ${totalDone}`,
+      ''
+    ];
+    points.filter(pt => mode === 'week' || pt.seconds > 0 || pt.completedCount > 0).forEach(pt => {
+      lines.push(`• ${pt.label} (${pt.dateIso.slice(-2)}): ${formatHMS(pt.seconds)} | ${pt.completedCount} done`);
+    });
+    lines.push('', '— Shared via AKSARA');
+    return lines.join('\n');
   }
 
   function buildDashboardSubjectGraphCard(p) {
@@ -2102,11 +2325,14 @@
           <div id="btn-edit-target" class="card flex-1 col" style="justify-content:space-between;padding:8px;cursor:pointer;${achieved ? 'background:var(--success-bg);border-color:var(--success-border);' : ''}">
             <div class="row-between">
               <span style="font-size:10.5px;font-weight:800;color:var(--muted);">📊 Today's Study</span>
-              <span class="pill" style="padding:1px 6px;font-size:9.5px;">🎯 ${hrsLbl}h ✏️ · ${pct}%</span>
+              <span style="font-size:10.5px;font-weight:900;color:${achieved ? 'var(--success)' : 'var(--primary)'};">${pct}%</span>
             </div>
             <div id="live-today-total" class="mono" style="font-size:14px;font-weight:900;">${formatHMS(todayLiveTotal)} / ${hrsLbl}h</div>
-            <div id="live-left-label" style="font-size:10px;font-weight:800;color:${achieved ? 'var(--success)' : 'var(--muted)'};">
-              ${achieved ? '🏆 Target Achieved!' : `⏳ Left: ${formatHMS(leftSec)}`}
+            <div class="row-between">
+              <span id="live-left-label" style="font-size:9.5px;font-weight:800;color:${achieved ? 'var(--success)' : 'var(--muted)'};">
+                ${achieved ? '🏆 Target Done!' : `⏳ ${formatHMS(leftSec)}`}
+              </span>
+              <span class="pill" style="padding:1px 6px;font-size:9px;">🎯 ${hrsLbl}h ✏️</span>
             </div>
           </div>
         </div>
@@ -2237,19 +2463,14 @@
     }).sort((a, b) => (subjectIsFullyComplete(a) ? 1 : 0) - (subjectIsFullyComplete(b) ? 1 : 0));
 
     return `
-      <div class="card col gap-8">
-        <div class="row-between">
-          <div>
-            <strong style="font-size:14px;">📊 Overall Syllabus Progress</strong>
-            <div class="muted">${overall.completedUnits} / ${overall.totalUnits} units finished across ${(p.subjects || []).length} items</div>
-          </div>
-          <div class="row gap-6">
-            <span class="pill pill-success">Done: ${overall.completedPercent}%</span>
-            <span class="pill pill-warn">Left: ${overall.remainingPercent}%</span>
-          </div>
+      <div class="card row-between">
+        <div>
+          <strong style="font-size:14px;">📊 Overall Syllabus Progress</strong>
+          <div class="muted">${overall.completedUnits} / ${overall.totalUnits} units finished across ${(p.subjects || []).length} items</div>
         </div>
-        <div class="progress-track">
-          <div class="progress-fill" style="width:${Math.max(2, overall.completedPercent)}%;background:linear-gradient(90deg,#16A34A,#4ADE80);"></div>
+        <div class="row gap-6">
+          <span class="pill pill-success">Done: ${overall.completedPercent}%</span>
+          <span class="pill pill-warn">Left: ${overall.remainingPercent}%</span>
         </div>
       </div>
 
@@ -2263,7 +2484,7 @@
         </div>
       </div>
 
-      ${list.map(sub => {
+      ${list.map((sub, idx) => {
         const doneCount = subjectCompletedCount(sub);
         const pct = subjectPct(sub);
         const cIdx = Math.min(sub.totalClasses - 1, Math.max(0, sub.currentClassIdx || 0));
@@ -2272,6 +2493,7 @@
           <div class="card col gap-8">
             <div class="row-between wrap">
               <div class="row gap-4 wrap flex-1">
+                <span class="pill" style="font-size:9.5px;font-weight:900;">#${idx + 1}</span>
                 <strong style="font-size:13.5px;">${esc(sub.name)}</strong>
                 <span class="pill" style="font-size:9px;">${kindBadgeFor(sub.kind)}</span>
                 <span class="pill" style="font-size:9.5px;">${doneCount}/${sub.totalClasses} (${pct}%)</span>
@@ -2346,7 +2568,6 @@
     const inspectedIso = state.inspectedGraphDate && points.some(pt => pt.dateIso === state.inspectedGraphDate)
       ? state.inspectedGraphDate
       : (points[points.length - 1] && points[points.length - 1].dateIso);
-    const inspectedPt = points.find(pt => pt.dateIso === inspectedIso);
 
     return `
       <div class="card col gap-8">
@@ -2368,21 +2589,14 @@
 
       <div class="card col gap-8">
         <div class="row-between">
-          <strong style="font-size:13.5px;">📈 Study Activity Graph</strong>
+          <strong style="font-size:13.5px;">📈 Study Report Graph</strong>
           <div class="row gap-4">
             <button class="pill ${state.chartMode === 'week' ? 'active' : ''}" data-chart-mode="week">7 Days</button>
             <button class="pill ${state.chartMode === 'month' ? 'active' : ''}" data-chart-mode="month">Month</button>
+            <button id="btn-share-period-report" class="btn btn-sm btn-outline">Share</button>
           </div>
         </div>
         ${buildStudyChartSvg(points, inspectedIso)}
-        ${inspectedPt ? `
-          <div class="row-between" style="background:var(--surface-var);border:1px solid var(--border);border-radius:10px;padding:8px 10px;">
-            <div>
-              <div style="font-size:12px;font-weight:800;">📅 ${esc(inspectedPt.dateIso)}</div>
-              <div class="muted">⏱️ ${formatHMS(inspectedPt.seconds)} · ✅ ${inspectedPt.completedCount} completed</div>
-            </div>
-            <button class="btn btn-sm" data-open-date-report="${esc(inspectedPt.dateIso)}">View Report →</button>
-          </div>` : ''}
       </div>
     `;
   }
@@ -2400,8 +2614,8 @@
 
     const routines = p.routineReminders || [];
     const doneMap = (p.dailyRoutineDoneByDate || {})[state.selectedDate] || {};
-    const pureNotes = (p.notes || []).filter(n => (n.category || 'NOTE') === 'NOTE');
-    const personalWork = (p.notes || []).filter(n => n.category === 'PERSONAL_WORK');
+    const pureNotes = (p.notes || []).filter(n => String(n.category || 'note').toLowerCase() !== 'personal_work');
+    const personalWork = (p.notes || []).filter(n => String(n.category || '').toLowerCase() === 'personal_work');
     const today = todayIso();
 
     const groups = new Map();
@@ -2848,23 +3062,23 @@
     }
 
     if (m.type === 'note_composer') {
-      const n = m.note || { title: '', content: '', colorKey: 'cream', category: 'NOTE' };
-      let selCat = m.cat || (n.category === 'PERSONAL_WORK' ? 'PERSONAL_WORK' : 'NOTE');
+      const n = m.note || { title: '', content: '', colorKey: 'cream', category: 'note' };
+      let selCat = m.cat || (String(n.category || '').toLowerCase() === 'personal_work' ? 'personal_work' : 'note');
       let selColor = n.colorKey || 'cream';
       const draw = () => {
         root.innerHTML = `
           <div class="modal-backdrop">
-            <div class="modal-card">
-              <strong style="font-size:15px;">${m.note ? '✏️ Edit Note' : '📝 Add Note / Task'}</strong>
+            <div class="modal-card note-modal-lg">
+              <strong style="font-size:16px;">${m.note ? '✏️ Edit Note' : '📝 Add Note / Task'}</strong>
               ${!m.note ? `
                 <div class="row gap-6">
-                  <button class="pill flex-1 ${selCat === 'NOTE' ? 'active' : ''}" data-ncat="NOTE">My Notes</button>
-                  <button class="pill flex-1 ${selCat === 'PERSONAL_WORK' ? 'active' : ''}" data-ncat="PERSONAL_WORK">Personal Work</button>
+                  <button class="pill flex-1 ${selCat === 'note' ? 'active' : ''}" data-ncat="note">My Notes</button>
+                  <button class="pill flex-1 ${selCat === 'personal_work' ? 'active' : ''}" data-ncat="personal_work">Personal Work</button>
                   <button class="pill flex-1 ${selCat === 'TASK' ? 'active' : ''}" data-ncat="TASK">Daily Task</button>
                 </div>` : ''}
               <input id="nc-title" class="input" placeholder="${selCat === 'TASK' ? 'Task title...' : 'Title...'}" value="${esc(n.title)}" />
               ${selCat !== 'TASK' ? `<textarea id="nc-content" class="textarea" placeholder="Write details...">${esc(n.content)}</textarea>` : ''}
-              ${selCat === 'NOTE' ? `
+              ${selCat === 'note' ? `
                 <div class="row gap-6 wrap">
                   ${NOTE_THEMES.map(t => `<button class="pill ${selColor === t.key ? 'active' : ''}" data-ncolor="${t.key}" style="background:${t.swatch};color:#2C2420;">${t.label}</button>`).join('')}
                 </div>` : ''}
@@ -3053,9 +3267,15 @@
                 <strong style="font-size:12px;">Completed Log</strong>
                 ${hist.completedLog.map(l => `<div class="muted">• ${esc(l)}</div>`).join('')}
               </div>` : ''}
+            <div class="row gap-8" style="justify-content:flex-end;">
+              <button id="m-share-day" class="btn btn-sm btn-outline">Share Day Report</button>
+              <button id="m-close-2" class="btn btn-sm">Done</button>
+            </div>
           </div>
         </div>`;
       document.getElementById('m-close').onclick = closeModal;
+      document.getElementById('m-close-2').onclick = closeModal;
+      document.getElementById('m-share-day').onclick = () => shareReportText(`Daily Study Report - ${iso}`, buildDayReportTextWeb(p, iso));
       return;
     }
 
@@ -3394,21 +3614,26 @@
               <button id="acc-export-json" class="btn btn-outline btn-sm flex-1">💾 Export JSON</button>
               <label class="btn btn-outline btn-sm flex-1" style="cursor:pointer;">📂 Import JSON<input id="acc-import-input" type="file" accept=".json,application/json" class="sr-file" /></label>
             </div>
-            <strong style="font-size:12.5px;">🔐 Locks &amp; Preferences</strong>
-            <div class="row gap-6">
-              <button id="acc-lock-app" class="btn btn-sm ${p.security.lockOnStart ? 'btn-success' : 'btn-outline'} flex-1">App Lock: ${p.security.lockOnStart ? 'ON' : 'OFF'}</button>
-              <button id="acc-lock-notes" class="btn btn-sm ${p.security.lockNotes ? 'btn-success' : 'btn-outline'} flex-1">Notes Lock: ${p.security.lockNotes ? 'ON' : 'OFF'}</button>
-              <button id="acc-lock-chat" class="btn btn-sm ${p.security.lockChat ? 'btn-success' : 'btn-outline'} flex-1">Chat Lock: ${p.security.lockChat ? 'ON' : 'OFF'}</button>
+            <button id="acc-toggle-security" class="btn btn-outline btn-sm" style="justify-content:space-between;">
+              <span>🔒 Security</span>
+              <span>Open ▾</span>
+            </button>
+            <div id="acc-security-panel" class="col gap-6" style="display:none;padding:8px;border:1px solid var(--border);border-radius:12px;background:var(--bg);">
+              <div class="row gap-6">
+                <button id="acc-lock-app" class="btn btn-sm ${p.security.lockOnStart ? 'btn-success' : 'btn-outline'} flex-1">App Lock: ${p.security.lockOnStart ? 'ON' : 'OFF'}</button>
+                <button id="acc-lock-notes" class="btn btn-sm ${p.security.lockNotes ? 'btn-success' : 'btn-outline'} flex-1">Notes Lock: ${p.security.lockNotes ? 'ON' : 'OFF'}</button>
+                <button id="acc-lock-chat" class="btn btn-sm ${p.security.lockChat ? 'btn-success' : 'btn-outline'} flex-1">Chat Lock: ${p.security.lockChat ? 'ON' : 'OFF'}</button>
+              </div>
+              ${isAdmin ? `
+                <button id="acc-master-passwords" class="btn btn-soft btn-sm">
+                  🛡️ Master Passwords &amp; Admin Controls
+                </button>` : ''}
             </div>
             <div class="row gap-6">
               <button id="acc-theme-toggle" class="btn btn-outline btn-sm flex-1">${state.isDark ? '☀️ Light Mode' : '🌙 Dark Mode'}</button>
               <button id="acc-notif-perm" class="btn btn-outline btn-sm flex-1">🔔 Browser Alerts</button>
               <button id="acc-logout" class="btn btn-danger btn-sm flex-1">🚪 Logout</button>
             </div>
-            ${isAdmin ? `
-              <button id="acc-master-passwords" class="btn btn-soft btn-sm">
-                🛡️ Master Passwords &amp; Admin Controls
-              </button>` : ''}
             <div class="col gap-4" style="align-items:center;padding-top:6px;">
               <div style="font-size:11px;font-weight:600;color:var(--muted);opacity:0.75;">Powered by Rahul Yadav</div>
               <div style="font-size:10.5px;font-weight:500;color:var(--muted);opacity:0.6;">AKSARA Version ${APP_VERSION}</div>
@@ -3495,6 +3720,15 @@
         };
         r.readAsText(file);
       };
+      const secToggleBtn = document.getElementById('acc-toggle-security');
+      const secPanel = document.getElementById('acc-security-panel');
+      if (secToggleBtn && secPanel) {
+        secToggleBtn.onclick = () => {
+          const open = secPanel.style.display !== 'none';
+          secPanel.style.display = open ? 'none' : 'flex';
+          secToggleBtn.lastElementChild.textContent = open ? 'Open ▾' : 'Close ▴';
+        };
+      }
       document.getElementById('acc-lock-app').onclick = () => openModal({ type: 'lock_settings', kind: 'app', returnTo: 'account' });
       document.getElementById('acc-lock-notes').onclick = () => openModal({ type: 'lock_settings', kind: 'notes', returnTo: 'account' });
       document.getElementById('acc-lock-chat').onclick = () => openModal({ type: 'lock_settings', kind: 'chat', returnTo: 'account' });
@@ -3791,6 +4025,36 @@
       render();
     });
     document.querySelectorAll('[data-open-date-report]').forEach(b => b.onclick = () => openModal({ type: 'date_detail', dateIso: b.dataset.openDateReport }));
+    const sharePeriodBtn = document.getElementById('btn-share-period-report');
+    if (sharePeriodBtn) {
+      sharePeriodBtn.onclick = () => {
+        const p = state.planner;
+        const year = state.calYear, month = state.calMonth;
+        const daysInMonth = new Date(year, month + 1, 0).getDate();
+        const pts = state.chartMode === 'week'
+          ? Array.from({ length: 7 }, (_, i) => {
+              const iso = shiftIso(state.selectedDate, i - 6);
+              const sec = Object.values((p.dailyStudySec || {})[iso] || {}).reduce((a, b) => a + (Number(b) || 0), 0);
+              const [yy, mm, dd] = iso.split('-').map(Number);
+              const lbl = new Intl.DateTimeFormat('en-US', { weekday: 'short', timeZone: 'Asia/Kolkata' }).format(new Date(Date.UTC(yy, mm - 1, dd, 12, 0, 0)));
+              const logs = (((p.dailyHistory || {})[iso] || {}).completedLog || []).filter(x => !x.startsWith('Task Done:')).length;
+              const tests = ((p.dailyTestRecords || {})[iso] || []).length;
+              return { dateIso: iso, label: lbl, seconds: sec, completedCount: logs + tests };
+            })
+          : Array.from({ length: daysInMonth }, (_, i) => {
+              const d = i + 1;
+              const iso = `${year}-${String(month + 1).padStart(2, '0')}-${String(d).padStart(2, '0')}`;
+              const sec = Object.values((p.dailyStudySec || {})[iso] || {}).reduce((a, b) => a + (Number(b) || 0), 0);
+              const logs = (((p.dailyHistory || {})[iso] || {}).completedLog || []).filter(x => !x.startsWith('Task Done:')).length;
+              const tests = ((p.dailyTestRecords || {})[iso] || []).length;
+              return { dateIso: iso, label: String(d), seconds: sec, completedCount: logs + tests };
+            });
+        const label = state.chartMode === 'week'
+          ? `${pts[0].dateIso} to ${pts[pts.length - 1].dateIso}`
+          : new Intl.DateTimeFormat('en-US', { month: 'long', year: 'numeric' }).format(new Date(year, month, 1));
+        shareReportText(`AKSARA ${state.chartMode === 'week' ? 'Weekly' : 'Monthly'} Report`, buildRangeReportTextWeb(p, state.chartMode, pts, label));
+      };
+    }
 
     // Notes controls
     const nUnlockBtn = document.getElementById('btn-notes-unlock');

@@ -245,7 +245,9 @@ class NotificationSyncService : Service() {
         planner.routineReminders.filter { it.enabled && it.hour == hh && it.minute == mm }.forEach { r ->
             if (RoutineReminderScheduler.markFiredIfFresh(context, r.id, today, hh, mm)) {
                 notifier.showRoutineReminderNotification(r.id, r.title, r.formattedTime12h())
-                notifier.playRoutineAlarmBurst()
+                if (!PlannerNotifier.isCallAudioActiveNow()) {
+                    notifier.playRoutineAlarmBurst()
+                }
             }
         }
     }

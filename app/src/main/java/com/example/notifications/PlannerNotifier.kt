@@ -48,8 +48,19 @@ class PlannerNotifier(private val context: Context) {
         const val EXTRA_CALL_ACTION = "call_action"
         const val EXTRA_CALL_ID = "call_id"
         const val CALL_ACTION_ACCEPT = "accept_call"
+        const val GROUP_CALLS = "aksara_group_calls"
+        const val GROUP_CHAT = "aksara_group_chat"
+        const val GROUP_ALARMS = "aksara_group_alarms"
+        const val GROUP_SYNC = "aksara_group_sync"
 
         private val toneLock = Any()
+
+        @Volatile
+        private var isCallAudioActive: Boolean = false
+
+        fun isCallAudioActiveNow(): Boolean = isCallAudioActive ||
+            (sharedCallRingtone?.isPlaying == true) ||
+            (sharedRingbackJob?.isActive == true)
 
         @Volatile
         private var sharedAlarmRingtone: Ringtone? = null
@@ -114,6 +125,7 @@ class PlannerNotifier(private val context: Context) {
                     sharedToneGenerator?.release()
                 }
                 sharedToneGenerator = null
+                isCallAudioActive = false
             }
             if (context != null) {
                 runCatching { getVibrator(context)?.cancel() }
@@ -154,13 +166,8 @@ class PlannerNotifier(private val context: Context) {
             setSound(ringtoneSoundUri, ringtoneAudioAttr)
         }
 
-        val chatAudioUsage = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
-            AudioAttributes.USAGE_NOTIFICATION_COMMUNICATION_INSTANT
-        } else {
-            AudioAttributes.USAGE_NOTIFICATION
-        }
         val chatAudioAttr = AudioAttributes.Builder()
-            .setUsage(chatAudioUsage)
+            .setUsage(AudioAttributes.USAGE_NOTIFICATION)
             .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
             .build()
         val chatChannel = NotificationChannel(
@@ -233,6 +240,8 @@ class PlannerNotifier(private val context: Context) {
             .setPriority(NotificationCompat.PRIORITY_MIN)
             .setOngoing(true)
             .setSilent(true)
+            .setGroup(GROUP_SYNC)
+            .setSortKey("9_sync")
             .setVisibility(NotificationCompat.VISIBILITY_SECRET)
             .setContentIntent(pi)
             .build()
@@ -318,14 +327,15 @@ class PlannerNotifier(private val context: Context) {
             .setContentText("AKSARA Call ringing...")
             .build()
 
-        val notification = NotificationCompat.Builder(context, CHANNEL_CALLS)
+        val callBuilder = NotificationCompat.Builder(context, CHANNEL_CALLS)
             .setSmallIcon(R.drawable.ic_stat_aksara)
             .setContentTitle(callTypeTitle)
             .setContentText("$callerLabel calling...")
             .setPriority(NotificationCompat.PRIORITY_MAX)
             .setCategory(NotificationCompat.CATEGORY_CALL)
-            .setSound(ringtoneUri)
-            .setVibrate(longArrayOf(0L, 600L, 400L, 600L, 400L))
+            .setGroup(GROUP_CALLS)
+            .setGroupAlertBehavior(NotificationCompat.GROUP_ALERT_ALL)
+            .setSortKey("0_call")
             .setDefaults(NotificationCompat.DEFAULT_LIGHTS)
             .setPublicVersion(publicVersion)
             .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
@@ -338,7 +348,11 @@ class PlannerNotifier(private val context: Context) {
             .setDeleteIntent(declinePi)
             .addAction(R.drawable.ic_stat_aksara, "Decline", declinePi)
             .addAction(R.drawable.ic_stat_aksara, "Answer", acceptPi)
-            .build()
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) {
+            callBuilder.setSound(ringtoneUri)
+            callBuilder.setVibrate(longArrayOf(0L, 600L, 400L, 600L, 400L))
+        }
+        val notification = callBuilder.build()
         notification.flags = notification.flags or Notification.FLAG_INSISTENT
 
         runCatching {
@@ -418,7 +432,7 @@ class PlannerNotifier(private val context: Context) {
             .build()
 
         val openPi = openChatPendingIntent(102)
-        val notification = NotificationCompat.Builder(context, CHANNEL_CHAT)
+        val chatBuilder = NotificationCompat.Builder(context, CHANNEL_CHAT)
             .setSmallIcon(R.drawable.ic_stat_aksara)
             .setContentTitle("AKSARA")
             .setContentText(countLabel)
@@ -426,8 +440,9 @@ class PlannerNotifier(private val context: Context) {
             .setStyle(NotificationCompat.BigTextStyle().bigText(countLabel))
             .setPriority(NotificationCompat.PRIORITY_MAX)
             .setCategory(NotificationCompat.CATEGORY_MESSAGE)
-            .setSound(msgSound)
-            .setVibrate(longArrayOf(0L, 180L, 90L, 220L))
+            .setGroup(GROUP_CHAT)
+            .setGroupAlertBehavior(NotificationCompat.GROUP_ALERT_ALL)
+            .setSortKey("2_chat")
             .setDefaults(NotificationCompat.DEFAULT_LIGHTS)
             .setPublicVersion(publicVersion)
             .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
@@ -438,7 +453,11 @@ class PlannerNotifier(private val context: Context) {
             .setAutoCancel(true)
             .addAction(R.drawable.ic_stat_aksara, "Open Chat", openPi)
             .setContentIntent(openPi)
-            .build()
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) {
+            chatBuilder.setSound(msgSound)
+            chatBuilder.setVibrate(longArrayOf(0L, 180L, 90L, 220L))
+        }
+        val notification = chatBuilder.build()
 
         return runCatching {
             NotificationManagerCompat.from(context).notify(NOTIF_ID_CHAT, notification)
@@ -478,23 +497,30 @@ class PlannerNotifier(private val context: Context) {
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
         val bodyText = "It's time ($timeLabel) — complete your routine and mark Done in Notes!"
-        val notification = NotificationCompat.Builder(context, CHANNEL_REMINDERS)
+        val callBusy = isCallAudioActiveNow()
+        val alarmBuilder = NotificationCompat.Builder(context, CHANNEL_REMINDERS)
             .setSmallIcon(R.drawable.ic_stat_aksara)
             .setContentTitle("⏰ AKSARA Routine: $title")
             .setContentText(bodyText)
             .setStyle(NotificationCompat.BigTextStyle().bigText(bodyText))
-            .setPriority(NotificationCompat.PRIORITY_MAX)
+            .setPriority(if (callBusy) NotificationCompat.PRIORITY_DEFAULT else NotificationCompat.PRIORITY_MAX)
             .setCategory(NotificationCompat.CATEGORY_ALARM)
+            .setGroup(GROUP_ALARMS)
+            .setGroupAlertBehavior(NotificationCompat.GROUP_ALERT_CHILDREN)
+            .setSortKey("1_alarm_${reminderId}")
             .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
-            .setSound(alarmSound)
-            .setVibrate(longArrayOf(0L, 450L, 200L, 450L, 200L, 450L))
             .setDefaults(NotificationCompat.DEFAULT_LIGHTS)
+            .setSilent(callBusy)
             .addAction(R.drawable.ic_stat_aksara, "Stop Alarm", stopPi)
             .setDeleteIntent(stopPi)
-            .setOnlyAlertOnce(false)
+            .setOnlyAlertOnce(true)
             .setAutoCancel(true)
             .setContentIntent(pi)
-            .build()
+        if (!callBusy && Build.VERSION.SDK_INT < Build.VERSION_CODES.O) {
+            alarmBuilder.setSound(alarmSound)
+            alarmBuilder.setVibrate(longArrayOf(0L, 450L, 200L, 450L, 200L, 450L))
+        }
+        val notification = alarmBuilder.build()
 
         return runCatching {
             NotificationManagerCompat.from(context).notify(notifId, notification)
@@ -504,6 +530,7 @@ class PlannerNotifier(private val context: Context) {
 
     fun playRoutineAlarmBurst() {
         val appCtx = context.applicationContext
+        if (isCallAudioActiveNow()) return
         stopRoutineAlarm(appCtx)
         runCatching {
             val pm = appCtx.getSystemService(Context.POWER_SERVICE) as? PowerManager
@@ -549,7 +576,9 @@ class PlannerNotifier(private val context: Context) {
 
     fun startIncomingRingtone() {
         val appCtx = context.applicationContext
+        stopRoutineAlarm(appCtx)
         stopCallTones(appCtx)
+        isCallAudioActive = true
         runCatching {
             val uri = RingtoneManager.getDefaultUri(RingtoneManager.TYPE_RINGTONE)
                 ?: RingtoneManager.getDefaultUri(RingtoneManager.TYPE_NOTIFICATION)
@@ -591,7 +620,10 @@ class PlannerNotifier(private val context: Context) {
     }
 
     fun startOutgoingRingback(scope: CoroutineScope) {
-        stopCallTones(context.applicationContext)
+        val appCtx = context.applicationContext
+        stopRoutineAlarm(appCtx)
+        stopCallTones(appCtx)
+        isCallAudioActive = true
         val job = scope.launch(Dispatchers.Default) {
             runCatching {
                 val tg = ToneGenerator(AudioManager.STREAM_VOICE_CALL, 55)

@@ -27,6 +27,7 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Fingerprint
+import androidx.compose.material.icons.filled.Share
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -61,6 +62,7 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
+import com.example.data.StudyAnalytics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextDecoration
 import com.example.data.CallMode
@@ -661,6 +663,7 @@ fun DateDetailDialog(
     data: PlannerAppData,
     onDismiss: () -> Unit
 ) {
+    val context = LocalContext.current
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text("📊 Daily Report — $dateStr", fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onPrimaryContainer) },
@@ -674,8 +677,34 @@ fun DateDetailDialog(
                 DateDetailContent(dateStr = dateStr, data = data)
             }
         },
+        dismissButton = {
+            OutlinedButton(
+                onClick = {
+                    val reportText = StudyAnalytics.buildDayReportText(
+                        data = data,
+                        dateIso = dateStr,
+                        ownerName = data.profile.name.ifBlank { data.owner }
+                    )
+                    sharePlainTextReport(context, "Share Daily Study Report", reportText)
+                },
+                modifier = Modifier
+                    .heightIn(min = 48.dp)
+                    .testTag("day_report_share_btn")
+            ) {
+                Icon(
+                    imageVector = Icons.Filled.Share,
+                    contentDescription = null,
+                    modifier = Modifier.size(16.dp)
+                )
+                Spacer(Modifier.width(6.dp))
+                Text("Share")
+            }
+        },
         confirmButton = {
-            Button(onClick = onDismiss) {
+            Button(
+                onClick = onDismiss,
+                modifier = Modifier.heightIn(min = 48.dp)
+            ) {
                 Text("Close")
             }
         }

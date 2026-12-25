@@ -26,6 +26,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
@@ -82,6 +83,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
 import androidx.core.content.ContextCompat
 import com.example.data.NoteItem
 import com.example.data.PlannerFormatting
@@ -240,7 +242,7 @@ fun NotesScreen(
     // Notes section holds only pure Thoughts / Notes
     val pureNotes = remember(state.plannerData.notes) {
         state.plannerData.notes
-            .filter { it.category != NoteItem.CATEGORY_PERSONAL_WORK }
+            .filter { it.category.lowercase() != NoteItem.CATEGORY_PERSONAL_WORK }
             .sortedByDescending { it.updatedAt }
     }
     val todayIso = PlannerFormatting.todayIso(state.liveClockMillis)
@@ -839,28 +841,33 @@ fun NotesScreen(
     if (showComposer) {
         val theme = resolvePalette(draftColorKey)
         val cardBg = if (isDark) theme.darkBg else theme.lightBg
-        Dialog(onDismissRequest = { showComposer = false }) {
+        Dialog(
+            onDismissRequest = { showComposer = false },
+            properties = DialogProperties(usePlatformDefaultWidth = false)
+        ) {
             Surface(
                 color = cardBg,
-                shape = RoundedCornerShape(18.dp),
+                shape = RoundedCornerShape(20.dp),
                 border = BorderStroke(1.2.dp, theme.border),
                 tonalElevation = 6.dp,
                 modifier = Modifier
-                    .fillMaxWidth()
+                    .fillMaxSize()
+                    .padding(horizontal = 8.dp, vertical = 14.dp)
+                    .imePadding()
                     .testTag("notes_composer_dialog")
             ) {
-                Column(modifier = Modifier.fillMaxWidth()) {
+                Column(modifier = Modifier.fillMaxSize()) {
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(start = 14.dp, end = 6.dp, top = 8.dp),
+                            .padding(start = 16.dp, end = 6.dp, top = 8.dp, bottom = 2.dp),
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Text(
                             text = "💭 New Thought / Note",
                             fontWeight = FontWeight.ExtraBold,
-                            fontSize = 15.sp,
+                            fontSize = 17.sp,
                             color = MaterialTheme.colorScheme.onPrimaryContainer
                         )
                         IconButton(
@@ -874,7 +881,12 @@ fun NotesScreen(
                             )
                         }
                     }
-                    Box(modifier = Modifier.testTag("notes_tab_composer")) {
+                    Box(
+                        modifier = Modifier
+                            .weight(1f)
+                            .fillMaxWidth()
+                            .testTag("notes_tab_composer")
+                    ) {
                         NotesScreenComposer(
                             title = draftTitle,
                             onTitleChange = { draftTitle = it },
@@ -898,7 +910,8 @@ fun NotesScreen(
                                     draftColorKey = "cream"
                                     showComposer = false
                                 }
-                            }
+                            },
+                            expandContent = true
                         )
                     }
                 }
@@ -1286,10 +1299,15 @@ private fun NotesScreenComposer(
     colorKey: String,
     onColorChange: (String) -> Unit,
     actionLabel: String?,
-    onSave: (() -> Unit)?
+    onSave: (() -> Unit)?,
+    expandContent: Boolean = false,
+    secondaryActionLabel: String? = null,
+    onSecondaryAction: (() -> Unit)? = null
 ) {
     Column(
-        modifier = Modifier.padding(12.dp),
+        modifier = Modifier
+            .then(if (expandContent) Modifier.fillMaxSize() else Modifier.fillMaxWidth())
+            .padding(horizontal = 14.dp, vertical = 10.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
         OutlinedTextField(
@@ -1298,8 +1316,8 @@ private fun NotesScreenComposer(
             label = { Text("Title") },
             singleLine = true,
             colors = OutlinedTextFieldDefaults.colors(
-                focusedContainerColor = MaterialTheme.colorScheme.surface.copy(alpha = 0.85f),
-                unfocusedContainerColor = MaterialTheme.colorScheme.surface.copy(alpha = 0.65f)
+                focusedContainerColor = MaterialTheme.colorScheme.surface.copy(alpha = 0.88f),
+                unfocusedContainerColor = MaterialTheme.colorScheme.surface.copy(alpha = 0.72f)
             ),
             modifier = Modifier
                 .fillMaxWidth()
@@ -1310,15 +1328,17 @@ private fun NotesScreenComposer(
             value = content,
             onValueChange = onContentChange,
             label = { Text("Write your thought or note...") },
-            minLines = 3,
-            maxLines = 6,
+            minLines = if (expandContent) 10 else 5,
             colors = OutlinedTextFieldDefaults.colors(
-                focusedContainerColor = MaterialTheme.colorScheme.surface.copy(alpha = 0.85f),
-                unfocusedContainerColor = MaterialTheme.colorScheme.surface.copy(alpha = 0.65f)
+                focusedContainerColor = MaterialTheme.colorScheme.surface.copy(alpha = 0.88f),
+                unfocusedContainerColor = MaterialTheme.colorScheme.surface.copy(alpha = 0.72f)
             ),
             modifier = Modifier
                 .fillMaxWidth()
-                .heightIn(min = 90.dp)
+                .then(
+                    if (expandContent) Modifier.weight(1f)
+                    else Modifier.heightIn(min = 180.dp)
+                )
                 .testTag("note_content_input")
         )
 
@@ -1356,16 +1376,33 @@ private fun NotesScreenComposer(
         }
 
         if (actionLabel != null && onSave != null) {
-            Button(
-                onClick = onSave,
-                enabled = title.isNotBlank() || content.isNotBlank(),
-                shape = RoundedCornerShape(10.dp),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .heightIn(min = 48.dp)
-                    .testTag("save_note_button")
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
             ) {
-                Text(actionLabel, fontWeight = FontWeight.Bold, fontSize = 13.sp)
+                if (secondaryActionLabel != null && onSecondaryAction != null) {
+                    OutlinedButton(
+                        onClick = onSecondaryAction,
+                        shape = RoundedCornerShape(10.dp),
+                        modifier = Modifier
+                            .weight(1f)
+                            .heightIn(min = 48.dp)
+                    ) {
+                        Text(secondaryActionLabel, fontWeight = FontWeight.Bold, fontSize = 13.sp)
+                    }
+                }
+                Button(
+                    onClick = onSave,
+                    enabled = title.isNotBlank() || content.isNotBlank(),
+                    shape = RoundedCornerShape(10.dp),
+                    modifier = Modifier
+                        .weight(if (secondaryActionLabel != null && onSecondaryAction != null) 1.4f else 1f)
+                        .fillMaxWidth()
+                        .heightIn(min = 48.dp)
+                        .testTag("save_note_button")
+                ) {
+                    Text(actionLabel, fontWeight = FontWeight.Bold, fontSize = 13.sp)
+                }
             }
         }
     }
@@ -1385,39 +1422,60 @@ private fun NotesTabEditorDialog(
     var colorKey by remember(initialColorKey) { mutableStateOf(initialColorKey) }
     val theme = resolvePalette(colorKey)
 
-    AlertDialog(
+    Dialog(
         onDismissRequest = onDismiss,
-        containerColor = if (isDark) theme.darkBg else theme.lightBg,
-        title = { Text("✏️ Edit Note", fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onPrimaryContainer) },
-        text = {
-            NotesScreenComposer(
-                title = title,
-                onTitleChange = { title = it },
-                content = content,
-                onContentChange = { content = it },
-                colorKey = colorKey,
-                onColorChange = { colorKey = it },
-                actionLabel = null,
-                onSave = null
-            )
-        },
-        confirmButton = {
-            Button(
-                onClick = { onConfirm(title, content, colorKey) },
-                enabled = title.isNotBlank() || content.isNotBlank(),
-                colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary),
-                modifier = Modifier.minimumInteractiveComponentSize()
-            ) {
-                Text("Update")
-            }
-        },
-        dismissButton = {
-            OutlinedButton(
-                onClick = onDismiss,
-                modifier = Modifier.minimumInteractiveComponentSize()
-            ) {
-                Text("Cancel")
+        properties = DialogProperties(usePlatformDefaultWidth = false)
+    ) {
+        Surface(
+            color = if (isDark) theme.darkBg else theme.lightBg,
+            shape = RoundedCornerShape(20.dp),
+            border = BorderStroke(1.2.dp, theme.border),
+            tonalElevation = 6.dp,
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(horizontal = 8.dp, vertical = 14.dp)
+                .imePadding()
+                .testTag("notes_editor_dialog")
+        ) {
+            Column(modifier = Modifier.fillMaxSize()) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(start = 16.dp, end = 6.dp, top = 8.dp, bottom = 2.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = "✏️ Edit Note",
+                        fontWeight = FontWeight.ExtraBold,
+                        fontSize = 17.sp,
+                        color = MaterialTheme.colorScheme.onPrimaryContainer
+                    )
+                    IconButton(
+                        onClick = onDismiss,
+                        modifier = Modifier.minimumInteractiveComponentSize()
+                    ) {
+                        Icon(
+                            imageVector = Icons.Filled.Close,
+                            contentDescription = "Close Note Editor",
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                }
+                NotesScreenComposer(
+                    title = title,
+                    onTitleChange = { title = it },
+                    content = content,
+                    onContentChange = { content = it },
+                    colorKey = colorKey,
+                    onColorChange = { colorKey = it },
+                    actionLabel = "Update Note",
+                    onSave = { onConfirm(title, content, colorKey) },
+                    expandContent = true,
+                    secondaryActionLabel = "Cancel",
+                    onSecondaryAction = onDismiss
+                )
             }
         }
-    )
+    }
 }

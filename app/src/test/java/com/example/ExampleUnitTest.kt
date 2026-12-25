@@ -1080,5 +1080,65 @@ class ExampleUnitTest {
         val webVersionIdx = html.lastIndexOf("AKSARA Version")
         assertTrue(webPoweredIdx in 0 until webVersionIdx)
     }
+
+    @Test
+    fun mergePlanners_unionsNotesAndDataAcrossLogins() {
+        val local = PlannerAppData(
+            owner = "Rahul Yadav",
+            subjects = listOf(
+                SubjectItem(id = "s1", name = "SOM", totalClasses = 2, classSteps = listOf(listOf(true, true, true), listOf(false, false, false)))
+            ),
+            notes = listOf(
+                NoteItem(id = "n1", title = "Master Note", content = "From Master", category = "NOTE", updatedAt = 200L)
+            ),
+            dailyStudySec = mapOf("2026-12-20" to mapOf("s1" to 3600L)),
+            updatedAt = 200L
+        )
+        val remote = PlannerAppData(
+            owner = "Rahul Yadav",
+            subjects = listOf(
+                SubjectItem(id = "s1", name = "SOM", totalClasses = 2, classSteps = listOf(listOf(true, false, false), listOf(true, true, true))),
+                SubjectItem(id = "s2", name = "FM", totalClasses = 2)
+            ),
+            notes = listOf(
+                NoteItem(id = "n2", title = "Google Note", content = "From Google", category = "note", updatedAt = 180L),
+                NoteItem(id = "n3", title = "Work", content = "Task", category = "PERSONAL_WORK", updatedAt = 190L)
+            ),
+            dailyStudySec = mapOf("2026-12-20" to mapOf("s1" to 1800L, "s2" to 1200L)),
+            updatedAt = 190L
+        )
+        val merged = PlannerJsonCodec.mergePlanners(local, remote)
+        assertEquals(2, merged.subjects.size)
+        assertEquals(2, merged.subjects.first { it.id == "s1" }.completedClassesCount())
+        assertEquals(3, merged.notes.size)
+        assertEquals("note", merged.notes.first { it.id == "n1" }.category)
+        assertEquals("personal_work", merged.notes.first { it.id == "n3" }.category)
+        assertEquals(3600L, merged.dailyStudySec["2026-12-20"]?.get("s1"))
+        assertEquals(1200L, merged.dailyStudySec["2026-12-20"]?.get("s2"))
+    }
+
+    @Test
+    fun reportShareBuilders_includePeriodSummaryAndMetrics() {
+        val data = PlannerAppData(
+            owner = "Rahul Yadav",
+            subjects = listOf(SubjectItem(id = "s1", name = "SOM", totalClasses = 5)),
+            dailyStudySec = mapOf("2026-12-20" to mapOf("s1" to 7200L)),
+            dailyHistory = mapOf("2026-12-20" to DayHistory(completedLog = listOf("SOM Class #1"))),
+            dailyTargetHours = 8.0
+        )
+        val dayText = StudyAnalytics.buildDayReportText(data, "2026-12-20", "Rahul Yadav")
+        assertTrue(dayText.contains("Daily Study Report"))
+        assertTrue(dayText.contains("02:00:00"))
+        assertTrue(dayText.contains("SOM"))
+
+        val weekText = StudyAnalytics.buildWeekReportText(data, "2026-12-20", "Rahul Yadav")
+        assertTrue(weekText.contains("Weekly Study Report"))
+        assertTrue(weekText.contains("Active Days: 1/7"))
+
+        val monthText = StudyAnalytics.buildMonthReportText(data, 2026, 11, "December", "Rahul Yadav")
+        assertTrue(monthText.contains("Monthly Study Report"))
+        assertTrue(monthText.contains("December 2026"))
+        assertTrue(monthText.contains("02:00:00"))
+    }
 }
 
