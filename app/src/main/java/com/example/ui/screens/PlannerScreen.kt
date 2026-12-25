@@ -602,7 +602,11 @@ private fun MasterSubjectCard(
                                 sub.isActiveOnDashboard -> "✓ Active"
                                 else -> "+ Add"
                             },
-                            color = if (fullDone) MaterialTheme.colorScheme.onSecondaryContainer else Color.White,
+                            color = when {
+                                fullDone -> MaterialTheme.colorScheme.onSecondaryContainer
+                                sub.isActiveOnDashboard -> Color.White
+                                else -> MaterialTheme.colorScheme.onPrimary
+                            },
                             fontSize = 10.5.sp,
                             fontWeight = FontWeight.Bold
                         )

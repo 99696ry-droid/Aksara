@@ -305,7 +305,9 @@ fun DashboardScreen(
                 val dailyTargetHours = data.dailyTargetHours.coerceIn(0.5, 24.0)
                 val targetTotalSec = (dailyTargetHours * 3600.0).toLong().coerceAtLeast(1L)
                 val todaySavedSubjectSec = (data.dailyStudySec[state.selectedDate]?.values?.sum() ?: 0L).coerceAtLeast(0L)
-                val todayLiveTotalSec = todaySavedSubjectSec + state.timerDisplaySeconds
+                val realTodayIso = PlannerFormatting.todayIso(state.liveClockMillis)
+                val timerBelongsToSelected = (data.timerSession.sessionDate ?: realTodayIso) == state.selectedDate
+                val todayLiveTotalSec = todaySavedSubjectSec + if (timerBelongsToSelected) state.timerDisplaySeconds else 0L
                 val remainingScheduleSec = (targetTotalSec - todayLiveTotalSec).coerceAtLeast(0L)
                 val scheduleFraction = (todayLiveTotalSec.toDouble() / targetTotalSec.toDouble()).toFloat().coerceIn(0f, 1f)
                 val schedulePct = ((todayLiveTotalSec * 100.0) / targetTotalSec.toDouble()).toInt().coerceIn(0, 100)
@@ -382,7 +384,7 @@ fun DashboardScreen(
                                         text = if (isRunning) "● Live Running" else "💾 Save -> Today's Study",
                                         fontSize = 9.5.sp,
                                         fontWeight = FontWeight.SemiBold,
-                                        color = if (isRunning) StatusSuccess else MaterialTheme.colorScheme.onSurfaceVariant,
+                                        color = if (isRunning) MaterialTheme.colorScheme.secondary else MaterialTheme.colorScheme.onSurfaceVariant,
                                         maxLines = 1
                                     )
                                 }
@@ -426,12 +428,13 @@ fun DashboardScreen(
                                             text = "$schedulePct%",
                                             fontSize = 10.5.sp,
                                             fontWeight = FontWeight.ExtraBold,
-                                            color = if (targetAchieved) StatusSuccess else MaterialTheme.colorScheme.primary
+                                            color = if (targetAchieved) MaterialTheme.colorScheme.secondary else MaterialTheme.colorScheme.primary
                                         )
                                     }
                                     Text(
                                         text = "${PlannerFormatting.formatHMS(todayLiveTotalSec)} / ${targetHrsLabel}h",
-                                        fontSize = 13.5.sp,
+                                        fontSize = 12.5.sp,
+                                        letterSpacing = (-0.3).sp,
                                         fontWeight = FontWeight.ExtraBold,
                                         fontFamily = FontFamily.Monospace,
                                         color = MaterialTheme.colorScheme.onPrimaryContainer,
@@ -446,7 +449,7 @@ fun DashboardScreen(
                                             text = if (targetAchieved) "🏆 Target Done!" else "⏳ ${PlannerFormatting.formatHMS(remainingScheduleSec)}",
                                             fontSize = 9.5.sp,
                                             fontWeight = FontWeight.Bold,
-                                            color = if (targetAchieved) StatusSuccess else MaterialTheme.colorScheme.onSurfaceVariant,
+                                            color = if (targetAchieved) MaterialTheme.colorScheme.secondary else MaterialTheme.colorScheme.onSurfaceVariant,
                                             maxLines = 1,
                                             modifier = Modifier.weight(1f, fill = false)
                                         )
@@ -510,7 +513,7 @@ fun DashboardScreen(
                                             onShowMessage("⏱️ No Subject mode is selected — press ▶ Start to begin")
                                         } else {
                                             val switchMsg = if (state.timerDisplaySeconds > 0L) {
-                                                "Save ${PlannerFormatting.formatHMS(state.timerDisplaySeconds)} for \"${activeTimerSub?.name ?: "current timer"}\" and switch to No Subject timer? (It won't be added to any subject)"
+                                                "Save ${PlannerFormatting.formatHMS(state.timerDisplaySeconds)} for \"${activeTimerSub.name}\" and switch to No Subject timer? (It won't be added to any subject)"
                                             } else {
                                                 "Select stopwatch without a subject? Time will only count toward Today's Study."
                                             }
@@ -526,7 +529,7 @@ fun DashboardScreen(
                                     text = "⏱️ No Subject",
                                     fontSize = 10.sp,
                                     fontWeight = FontWeight.Bold,
-                                    color = if (isBlankMode) Color.White else MaterialTheme.colorScheme.onSurface,
+                                    color = if (isBlankMode) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface,
                                     modifier = Modifier.padding(horizontal = 9.dp, vertical = 3.dp)
                                 )
                             }
@@ -567,7 +570,7 @@ fun DashboardScreen(
                                         text = "📘 ${sub.name}",
                                         fontSize = 10.sp,
                                         fontWeight = FontWeight.Bold,
-                                        color = if (isSubSelected) Color.White else MaterialTheme.colorScheme.onSurface,
+                                        color = if (isSubSelected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface,
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis,
                                         modifier = Modifier.padding(horizontal = 9.dp, vertical = 3.dp)
@@ -659,7 +662,7 @@ fun DashboardScreen(
                                             message = "Do you want to pause the running timer?"
                                         ) { onPauseTimer() }
                                     },
-                                    colors = ButtonDefaults.buttonColors(containerColor = StatusWarning),
+                                    colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFB45309)),
                                     shape = RoundedCornerShape(10.dp),
                                     contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp),
                                     modifier = Modifier
@@ -1024,10 +1027,11 @@ fun DashboardScreen(
     if (showSaveTimeConfirm) {
         val formatted = PlannerFormatting.formatHMS(state.timerDisplaySeconds)
         val bucketLabel = activeTimerSub?.name ?: "No Subject (General Study)"
+        val targetSaveDate = data.timerSession.effectiveDate(PlannerFormatting.todayIso(state.liveClockMillis))
         val targetHint = if (activeTimerSub != null) {
-            "Save $formatted to $bucketLabel for ${state.selectedDate}? This will be added to Today's Study and reset the stopwatch to 00:00:00."
+            "Save $formatted to $bucketLabel for $targetSaveDate? This will be added to Today's Study and reset the stopwatch to 00:00:00."
         } else {
-            "Save $formatted to $bucketLabel for ${state.selectedDate}? This counts only toward Today's Study (not tied to a subject)."
+            "Save $formatted to $bucketLabel for $targetSaveDate? This counts only toward Today's Study (not tied to a subject)."
         }
         ConfirmActionDialog(
             title = "💾 Confirm Save Study Time",
@@ -1182,7 +1186,11 @@ private fun ActiveSubjectCard(
                                 },
                                 fontSize = 9.sp,
                                 fontWeight = FontWeight.ExtraBold,
-                                color = if (isSelectedTimer) Color.White else MaterialTheme.colorScheme.primary,
+                                color = when {
+                                    isSelectedTimer && isTimerRunning -> Color.White
+                                    isSelectedTimer -> MaterialTheme.colorScheme.onPrimary
+                                    else -> MaterialTheme.colorScheme.primary
+                                },
                                 modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp)
                             )
                         }

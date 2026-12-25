@@ -23,6 +23,7 @@ import com.example.data.StudyAnalytics
 import com.example.data.StudyTaskPlanner
 import com.example.data.SubjectItem
 import com.example.data.TestRecordEntry
+import com.example.data.TimerRolloverHelper
 import com.example.data.TimerSession
 import java.io.File
 import java.util.Calendar
@@ -1074,6 +1075,9 @@ class ExampleUnitTest {
         assertTrue(html.contains("Chat Lock Settings"))
         assertTrue(html.contains("Master Passwords"))
         assertTrue(html.contains("userChatNotificationsDisabled"))
+        assertFalse(html.contains("data-nav=\"chat\""))
+        assertTrue(html.contains("data-nav=\"login\""))
+        assertTrue(html.contains("loginTapTimestamps"))
         assertFalse(html.contains("15 sec", ignoreCase = true))
         assertFalse(html.contains("Live Time", ignoreCase = true))
         val webPoweredIdx = html.lastIndexOf("Powered by Rahul Yadav")
@@ -1140,5 +1144,188 @@ class ExampleUnitTest {
         assertTrue(monthText.contains("December 2026"))
         assertTrue(monthText.contains("02:00:00"))
     }
-}
 
+    @Test
+    fun splitSecondsByIstDay_splitsAcrossMidnightAndMultipleDays() {
+        val cal = PlannerFormatting.istCalendar(0L).apply {
+            set(2026, 11, 24, 23, 40, 0)
+            set(java.util.Calendar.MILLISECOND, 0)
+        }
+        val startMs = cal.timeInMillis
+        val endOneNight = startMs + (35L * 60L * 1000L) // 00:15 next day
+        val split1 = PlannerFormatting.splitSecondsByIstDay(startMs, endOneNight)
+        assertEquals(1200L, split1["2026-12-24"])
+        assertEquals(900L, split1["2026-12-25"])
+
+        val endMultiDay = startMs + (26L * 3600L * 1000L) // 2026-12-26 01:40 IST
+        val split2 = PlannerFormatting.splitSecondsByIstDay(startMs, endMultiDay)
+        assertEquals(1200L, split2["2026-12-24"])
+        assertEquals(86400L, split2["2026-12-25"])
+        assertEquals(6000L, split2["2026-12-26"])
+    }
+
+    @Test
+    fun timerRollover_runningAcrossMidnightMovesYesterdaySecondsAndContinuesToday() {
+        val startCal = PlannerFormatting.istCalendar(0L).apply {
+            set(2026, 11, 24, 23, 40, 0)
+            set(java.util.Calendar.MILLISECOND, 0)
+        }
+        val nowCal = PlannerFormatting.istCalendar(0L).apply {
+            set(2026, 11, 25, 0, 15, 0)
+            set(java.util.Calendar.MILLISECOND, 0)
+        }
+        val initial = PlannerAppData(
+            owner = "Rahul Yadav",
+            subjects = listOf(SubjectItem(id = "s1", name = "SOM", totalClasses = 5)),
+            dailyStudySec = mapOf("2026-12-24" to mapOf("s1" to 300L)),
+            timerSession = TimerSession(
+                running = true,
+                startedAt = startCal.timeInMillis,
+                accumulatedSec = 600L,
+                subId = "s1",
+                sessionDate = "2026-12-24"
+            )
+        )
+        val (rolled, changed) = TimerRolloverHelper.rolloverToToday(initial, "2026-12-25", nowCal.timeInMillis)
+        assertTrue(changed)
+        // Yesterday: 300 (existing) + 600 (accumulated) + 1200 (23:40..00:00) = 2100s
+        assertEquals(2100L, rolled.dailyStudySec["2026-12-24"]?.get("s1"))
+        // Today's running timer carries ONLY 900s (00:00..00:15)
+        assertTrue(rolled.timerSession.running)
+        assertEquals("2026-12-25", rolled.timerSession.sessionDate)
+        assertEquals(900L, rolled.timerSession.accumulatedSec)
+        assertEquals(nowCal.timeInMillis, rolled.timerSession.startedAt)
+    }
+
+    @Test
+    fun timerRollover_pausedFromYesterdayFlushesToYesterdayAndResetsToday() {
+        val initial = PlannerAppData(
+            owner = "Rahul Yadav",
+            subjects = listOf(SubjectItem(id = "s1", name = "SOM", totalClasses = 5)),
+            dailyStudySec = emptyMap(),
+            timerSession = TimerSession(
+                running = false,
+                startedAt = null,
+                accumulatedSec = 1800L,
+                subId = "s1",
+                sessionDate = "2026-12-24"
+            )
+        )
+        val (rolled, changed) = TimerRolloverHelper.rolloverToToday(initial, "2026-12-25", System.currentTimeMillis())
+        assertTrue(changed)
+        assertEquals(1800L, rolled.dailyStudySec["2026-12-24"]?.get("s1"))
+        assertEquals(0L, rolled.timerSession.accumulatedSec)
+        assertEquals("2026-12-25", rolled.timerSession.sessionDate)
+    }
+
+    @Test
+    fun chatReceipts_mergeMonotonicallyAndPreserveWebAndLegacyDefaults() {
+        val pendingLocal = ChatMessage(
+            id = "m_pending",
+            sender = AuthCredentials.USER_RAHUL,
+            text = "Offline msg",
+            sentAt = 1000L,
+            sentToServer = false,
+            delivered = false,
+            deliveredAt = 0L,
+            seen = false
+        )
+        val sentRemote = ChatMessage(
+            id = "m_sent",
+            sender = AuthCredentials.USER_RAHUL,
+            text = "Sent msg",
+            sentAt = 2000L,
+            sentToServer = true,
+            delivered = false,
+            deliveredAt = 0L,
+            seen = false
+        )
+        val deliveredRemote = ChatMessage(
+            id = "m_delivered",
+            sender = AuthCredentials.USER_RAHUL,
+            text = "Delivered msg",
+            sentAt = 3000L,
+            sentToServer = true,
+            delivered = true,
+            deliveredAt = 3500L,
+            seen = false
+        )
+        val seenLocal = ChatMessage(
+            id = "m_seen",
+            sender = AuthCredentials.USER_RAHUL,
+            text = "Seen msg",
+            sentAt = 4000L,
+            sentToServer = true,
+            delivered = true,
+            deliveredAt = 4100L,
+            seen = true
+        )
+
+        val local = ChatState(
+            messages = listOf(
+                pendingLocal,
+                sentRemote.copy(sentToServer = false),
+                deliveredRemote.copy(delivered = true, deliveredAt = 3200L, seen = false),
+                seenLocal
+            ),
+            updatedAt = 4200L
+        )
+        val remote = ChatState(
+            messages = listOf(
+                sentRemote,
+                deliveredRemote.copy(delivered = false, deliveredAt = 3900L, seen = false),
+                seenLocal.copy(delivered = false, deliveredAt = 4500L, seen = false)
+            ),
+            updatedAt = 4000L
+        )
+
+        val merged = PlannerJsonCodec.mergeChatStates(local, remote)
+        val byId = merged.messages.associateBy { it.id }
+
+        // Local unsent message stays pending until server confirms
+        val mPending = byId.getValue("m_pending")
+        assertFalse(mPending.sentToServer)
+        assertFalse(mPending.delivered)
+        assertFalse(mPending.seen)
+
+        // Remote confirmation upgrades sentToServer monotonically
+        val mSent = byId.getValue("m_sent")
+        assertTrue(mSent.sentToServer)
+        assertFalse(mSent.delivered)
+        assertFalse(mSent.seen)
+
+        // Delivered never downgrades and keeps earliest positive deliveredAt
+        val mDelivered = byId.getValue("m_delivered")
+        assertTrue(mDelivered.sentToServer)
+        assertTrue(mDelivered.delivered)
+        assertEquals(3200L, mDelivered.deliveredAt)
+        assertFalse(mDelivered.seen)
+
+        // Seen never downgrades and implies sent + delivered
+        val mSeen = byId.getValue("m_seen")
+        assertTrue(mSeen.sentToServer)
+        assertTrue(mSeen.delivered)
+        assertEquals(4100L, mSeen.deliveredAt)
+        assertTrue(mSeen.seen)
+
+        // Check Android ChatMessage defaults and JSON codec source defaults for legacy records
+        val defaultMsg = ChatMessage(id = "d", sender = AuthCredentials.USER_RAHUL, text = "Legacy")
+        assertTrue(defaultMsg.sentToServer)
+        assertFalse(defaultMsg.delivered)
+        assertFalse(defaultMsg.seen)
+
+        val modelsSrc = listOf(
+            "src/main/java/com/example/data/PlannerModels.kt",
+            "app/src/main/java/com/example/data/PlannerModels.kt"
+        ).first { File(it).exists() }.let { File(it).readText() }
+        assertTrue(modelsSrc.contains("if (m.has(\"sentToServer\")) m.optBoolean(\"sentToServer\", true) else true"))
+        assertTrue(modelsSrc.contains("put(\"delivered\", m.delivered || m.seen)"))
+
+        val indexFile = listOf("index.html", "../index.html").first { File(it).exists() }
+        val html = File(indexFile).readText()
+        assertTrue(html.contains("--blue-tick: #0284C7;"))
+        assertTrue(html.contains("--blue-tick: #38BDF8;"))
+        assertTrue(html.contains("sentToServer"))
+        assertTrue(html.contains("deliveredAt"))
+    }
+}

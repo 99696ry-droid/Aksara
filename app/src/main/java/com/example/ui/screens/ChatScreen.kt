@@ -56,8 +56,11 @@ import androidx.compose.material.icons.filled.CallEnd
 import androidx.compose.material.icons.filled.Cameraswitch
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.Done
+import androidx.compose.material.icons.filled.DoneAll
 import androidx.compose.material.icons.filled.EmojiEmotions
 import androidx.compose.material.icons.filled.Hearing
+import androidx.compose.material.icons.outlined.Schedule
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.Mic
 import androidx.compose.material.icons.filled.MicOff
@@ -2306,12 +2309,33 @@ private fun RoundedChatBubble(
                     }
                     Text(msg.time, fontSize = 10.sp, color = subtleTextColor)
                     if (isMine) {
-                        Text(
-                            text = if (msg.seen) "✓✓" else "✓",
-                            fontSize = 11.sp,
-                            fontWeight = FontWeight.Bold,
-                            color = if (msg.seen) WaBlueTick else subtleTextColor
-                        )
+                        val blueTickColor = if (isDark) Color(0xFF38BDF8) else WaBlueTick
+                        when {
+                            msg.seen -> Icon(
+                                imageVector = Icons.Filled.DoneAll,
+                                contentDescription = "Read",
+                                tint = blueTickColor,
+                                modifier = Modifier.size(15.dp)
+                            )
+                            msg.delivered -> Icon(
+                                imageVector = Icons.Filled.DoneAll,
+                                contentDescription = "Delivered",
+                                tint = subtleTextColor,
+                                modifier = Modifier.size(15.dp)
+                            )
+                            msg.sentToServer -> Icon(
+                                imageVector = Icons.Filled.Done,
+                                contentDescription = "Sent",
+                                tint = subtleTextColor,
+                                modifier = Modifier.size(14.dp)
+                            )
+                            else -> Icon(
+                                imageVector = Icons.Outlined.Schedule,
+                                contentDescription = "Sending",
+                                tint = subtleTextColor,
+                                modifier = Modifier.size(12.dp)
+                            )
+                        }
                     }
                 }
             }

@@ -131,30 +131,52 @@ class BackgroundSyncReceiver : BroadcastReceiver() {
             return
         }
 
-        if (!notifier.hasNotificationPermission()) return
-
-        // 1. Check for fresh incoming messages
+        // 1. Check for fresh incoming messages & acknowledge delivery when data is connected
+        val nowSync = System.currentTimeMillis()
         val remoteChat = rtdb.fetchChat().getOrNull()
         if (remoteChat != null) {
             val localChat = storage.loadChatState()
-            val merged = PlannerJsonCodec.mergeChatStates(localChat, remoteChat)
+            var merged = PlannerJsonCodec.mergeChatStates(localChat, remoteChat)
+            var deliveredChanged = false
+            val ackedMessages = merged.messages.map { m ->
+                if (m.sender != activeUser && !m.delivered) {
+                    deliveredChanged = true
+                    m.copy(
+                        sentToServer = true,
+                        delivered = true,
+                        deliveredAt = if (m.deliveredAt > 0L) m.deliveredAt else nowSync
+                    )
+                } else if (!m.sentToServer && remoteChat.messages.any { it.id == m.id }) {
+                    m.copy(sentToServer = true)
+                } else m
+            }
+            if (deliveredChanged) {
+                merged = merged.copy(messages = ackedMessages, updatedAt = maxOf(nowSync, merged.updatedAt + 1L))
+            }
             storage.saveChatState(merged)
+            if (deliveredChanged) {
+                runCatching { rtdb.saveChat(merged) }
+            }
 
-            val notifiedMsgIds = storage.loadNotifiedMessageIds()
-            val unseenIncoming = merged.messages.filter { it.sender != activeUser && !it.seen }
-            val fresh = unseenIncoming.filter { it.id !in notifiedMsgIds }
-            if (fresh.isNotEmpty()) {
-                val posted = notifier.showChatMessageNotification(
-                    sender = "AKSARA",
-                    preview = "New message received",
-                    unreadCount = unseenIncoming.size,
-                    isPrivateLockActive = true
-                )
-                if (posted) {
-                    storage.saveNotifiedMessageIds(notifiedMsgIds + fresh.map { it.id })
+            if (notifier.hasNotificationPermission()) {
+                val notifiedMsgIds = storage.loadNotifiedMessageIds()
+                val unseenIncoming = merged.messages.filter { it.sender != activeUser && !it.seen }
+                val fresh = unseenIncoming.filter { it.id !in notifiedMsgIds }
+                if (fresh.isNotEmpty()) {
+                    val posted = notifier.showChatMessageNotification(
+                        sender = "AKSARA",
+                        preview = "New message received",
+                        unreadCount = unseenIncoming.size,
+                        isPrivateLockActive = true
+                    )
+                    if (posted) {
+                        storage.saveNotifiedMessageIds(notifiedMsgIds + fresh.map { it.id })
+                    }
                 }
             }
         }
+
+        if (!notifier.hasNotificationPermission()) return
 
         // 2. Check for fresh incoming ringing call
         val remoteCall = rtdb.fetchCallSignal().getOrNull()

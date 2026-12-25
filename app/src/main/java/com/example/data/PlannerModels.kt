@@ -479,7 +479,8 @@ data class TimerSession(
     val running: Boolean = false,
     val startedAt: Long? = null,
     val accumulatedSec: Long = 0L,
-    val subId: String? = null
+    val subId: String? = null,
+    val sessionDate: String? = null
 ) {
     fun currentSeconds(nowMillis: Long = System.currentTimeMillis()): Long {
         return if (running && startedAt != null) {
@@ -487,6 +488,98 @@ data class TimerSession(
         } else {
             accumulatedSec.coerceAtLeast(0L)
         }
+    }
+
+    fun effectiveDate(fallbackDateIso: String = PlannerFormatting.todayIso()): String {
+        val explicit = sessionDate?.trim().orEmpty()
+        if (explicit.length == 10) return explicit
+        if (startedAt != null && startedAt > 0L) return PlannerFormatting.todayIso(startedAt)
+        return fallbackDateIso
+    }
+}
+
+object TimerRolloverHelper {
+    /**
+     * Rolls over any stopwatch time belonging to an earlier IST calendar day into that day's
+     * [PlannerAppData.dailyStudySec] so yesterday's elapsed seconds never leak into today.
+     *
+     * Returns `(updatedData, changed)`.
+     */
+    fun rolloverToToday(
+        data: PlannerAppData,
+        todayIso: String = PlannerFormatting.todayIso(),
+        nowMillis: Long = System.currentTimeMillis()
+    ): Pair<PlannerAppData, Boolean> {
+        val ts = data.timerSession
+        val bucketKey = ts.subId?.takeIf { id -> data.subjects.any { it.id == id } }
+            ?: DefaultCivilData.BLANK_STUDY_KEY
+
+        // Case 1: Timer is actively running and started on a previous IST day (or crosses >=1 midnight)
+        if (ts.running && ts.startedAt != null && ts.startedAt > 0L) {
+            val startedDay = ts.sessionDate?.takeIf { it.length == 10 }
+                ?: PlannerFormatting.todayIso(ts.startedAt)
+            val wallDay = PlannerFormatting.todayIso(ts.startedAt)
+            val earliestDay = if (wallDay < startedDay) wallDay else startedDay
+
+            if (earliestDay < todayIso) {
+                val updatedStudy = data.dailyStudySec.mapValues { it.value.toMutableMap() }.toMutableMap()
+                if (ts.accumulatedSec > 0L) {
+                    val m = updatedStudy.getOrPut(startedDay) { mutableMapOf() }
+                    m[bucketKey] = (m[bucketKey] ?: 0L) + ts.accumulatedSec
+                }
+                val chunks = PlannerFormatting.splitSecondsByIstDay(ts.startedAt, nowMillis)
+                var todayCarrySec = 0L
+                chunks.forEach { (dateIso, sec) ->
+                    if (sec <= 0L) return@forEach
+                    if (dateIso < todayIso) {
+                        val m = updatedStudy.getOrPut(dateIso) { mutableMapOf() }
+                        m[bucketKey] = (m[bucketKey] ?: 0L) + sec
+                    } else if (dateIso == todayIso) {
+                        todayCarrySec += sec
+                    }
+                }
+                val nextData = data.copy(
+                    dailyStudySec = updatedStudy.mapValues { it.value.toMap() },
+                    timerSession = ts.copy(
+                        running = true,
+                        startedAt = nowMillis,
+                        accumulatedSec = todayCarrySec,
+                        sessionDate = todayIso
+                    )
+                )
+                return nextData to true
+            }
+            if (ts.sessionDate != todayIso) {
+                return data.copy(timerSession = ts.copy(sessionDate = todayIso)) to true
+            }
+            return data to false
+        }
+
+        // Case 2: Timer is paused with leftover seconds from an earlier IST day
+        if (!ts.running && ts.accumulatedSec > 0L) {
+            val oldDate = ts.sessionDate?.takeIf { it.length == 10 }
+            if (oldDate != null && oldDate < todayIso) {
+                val updatedStudy = data.dailyStudySec.toMutableMap()
+                val dayMap = (updatedStudy[oldDate] ?: emptyMap()).toMutableMap()
+                dayMap[bucketKey] = (dayMap[bucketKey] ?: 0L) + ts.accumulatedSec
+                updatedStudy[oldDate] = dayMap
+                val nextData = data.copy(
+                    dailyStudySec = updatedStudy,
+                    timerSession = ts.copy(
+                        running = false,
+                        startedAt = null,
+                        accumulatedSec = 0L,
+                        sessionDate = todayIso
+                    )
+                )
+                return nextData to true
+            }
+            if (oldDate == null) {
+                return data.copy(timerSession = ts.copy(sessionDate = todayIso)) to false
+            }
+        }
+
+        return data to false
     }
 }
 
@@ -638,6 +731,9 @@ data class ChatMessage(
     val marked: Boolean = false,
     val edited: Boolean = false,
     val editedAt: String = "",
+    val sentToServer: Boolean = true,
+    val delivered: Boolean = false,
+    val deliveredAt: Long = 0L,
     val seen: Boolean = false
 ) {
     fun summaryLabel(): String {
@@ -858,6 +954,42 @@ object PlannerFormatting {
             timeZone = IST_TIMEZONE
         }
         return sdf.format(Date(nowMillis))
+    }
+
+    /** Returns exact epoch millis of the next IST midnight (00:00:00.000) strictly after [epochMillis]. */
+    fun startOfNextIstDayMillis(epochMillis: Long): Long {
+        val cal = istCalendar(epochMillis).apply {
+            set(java.util.Calendar.HOUR_OF_DAY, 0)
+            set(java.util.Calendar.MINUTE, 0)
+            set(java.util.Calendar.SECOND, 0)
+            set(java.util.Calendar.MILLISECOND, 0)
+            add(java.util.Calendar.DAY_OF_MONTH, 1)
+        }
+        return cal.timeInMillis
+    }
+
+    /**
+     * Splits elapsed seconds in `[startMillis, endMillis]` across IST calendar days (`yyyy-MM-dd`).
+     * Ensures yesterday's study time never leaks into a new day across midnight.
+     */
+    fun splitSecondsByIstDay(startMillis: Long, endMillis: Long): Map<String, Long> {
+        if (endMillis <= startMillis) return emptyMap()
+        val result = LinkedHashMap<String, Long>()
+        var cursor = startMillis
+        var guard = 0
+        while (cursor < endMillis && guard < 366) {
+            val nextMidnight = startOfNextIstDayMillis(cursor)
+            val segmentEnd = minOf(endMillis, nextMidnight)
+            val sec = ((segmentEnd - cursor) / 1000L).coerceAtLeast(0L)
+            if (sec > 0L) {
+                val dateIso = todayIso(cursor)
+                result[dateIso] = (result[dateIso] ?: 0L) + sec
+            }
+            if (nextMidnight <= cursor) break
+            cursor = nextMidnight
+            guard++
+        }
+        return result
     }
 
     fun formatLiveDate(millis: Long): String {
@@ -1125,6 +1257,7 @@ object PlannerJsonCodec {
                 put("startedAt", data.timerSession.startedAt ?: JSONObject.NULL)
                 put("accumulatedSec", data.timerSession.accumulatedSec)
                 put("subId", data.timerSession.subId ?: JSONObject.NULL)
+                put("sessionDate", data.timerSession.sessionDate ?: JSONObject.NULL)
             })
             put("statsResetVersion", data.statsResetVersion)
             put("plannerResetAt", data.plannerResetAt)
@@ -1360,7 +1493,8 @@ object PlannerJsonCodec {
             running = tsObj?.optBoolean("running", false) ?: false,
             startedAt = if (tsObj != null && !tsObj.isNull("startedAt")) tsObj.optLong("startedAt") else null,
             accumulatedSec = tsObj?.optLong("accumulatedSec", 0L) ?: 0L,
-            subId = if (tsObj != null && !tsObj.isNull("subId")) tsObj.optString("subId").ifBlank { null } else null
+            subId = if (tsObj != null && !tsObj.isNull("subId")) tsObj.optString("subId").ifBlank { null } else null,
+            sessionDate = if (tsObj != null && !tsObj.isNull("sessionDate")) tsObj.optString("sessionDate").ifBlank { null } else null
         )
 
         val dailyTargetHrs = raw.optDouble("dailyTargetHours", 8.0)
@@ -1466,6 +1600,9 @@ object PlannerJsonCodec {
                         put("marked", m.marked)
                         put("edited", m.edited)
                         put("editedAt", m.editedAt)
+                        put("sentToServer", m.sentToServer)
+                        put("delivered", m.delivered || m.seen)
+                        put("deliveredAt", m.deliveredAt)
                         put("seen", m.seen)
                     })
                 }
@@ -1539,6 +1676,9 @@ object PlannerJsonCodec {
                             marked = m.optBoolean("marked", false),
                             edited = m.optBoolean("edited", false),
                             editedAt = m.optString("editedAt", ""),
+                            sentToServer = if (m.has("sentToServer")) m.optBoolean("sentToServer", true) else true,
+                            delivered = m.optBoolean("delivered", false) || m.optBoolean("seen", false),
+                            deliveredAt = m.optLong("deliveredAt", 0L),
                             seen = m.optBoolean("seen", false)
                         )
                     )
@@ -1746,6 +1886,13 @@ object PlannerJsonCodec {
                         marked = m.marked,
                         edited = existing.edited || m.edited,
                         editedAt = m.editedAt.ifBlank { existing.editedAt },
+                        sentToServer = existing.sentToServer || m.sentToServer || existing.delivered || m.delivered || existing.seen || m.seen,
+                        delivered = existing.delivered || m.delivered || existing.seen || m.seen,
+                        deliveredAt = when {
+                            existing.deliveredAt > 0L && m.deliveredAt > 0L -> minOf(existing.deliveredAt, m.deliveredAt)
+                            existing.deliveredAt > 0L -> existing.deliveredAt
+                            else -> m.deliveredAt
+                        },
                         seen = existing.seen || m.seen
                     )
                 }

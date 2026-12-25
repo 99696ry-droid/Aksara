@@ -46,6 +46,7 @@ import com.example.data.SecuritySettings
 import com.example.data.StudyTaskPlanner
 import com.example.data.SubjectItem
 import com.example.data.TestRecordEntry
+import com.example.data.TimerRolloverHelper
 import com.example.data.TimerSession
 import com.example.data.UserProfile
 import com.example.data.VerifiedGoogleAccount
@@ -550,11 +551,19 @@ class PlannerViewModel(application: Application) : AndroidViewModel(application)
                     firedRoutineKeysToday.clear()
                 }
                 var timedOutRinging = false
+                var timerRolledOverPersist: PlannerAppData? = null
                 _uiState.update { state ->
                     val nextSelectedDate = if (rolledOver && state.currentUser != null) today else state.selectedDate
-                    val nextData = if (state.currentUser != null && rolledOver) {
+                    var nextData = if (state.currentUser != null && rolledOver) {
                         ensureTasksForDate(state.plannerData, today)
                     } else state.plannerData
+                    if (state.currentUser != null) {
+                        val (rolledData, didRollTimer) = TimerRolloverHelper.rolloverToToday(nextData, today, now)
+                        if (didRollTimer) {
+                            nextData = rolledData
+                            timerRolledOverPersist = rolledData
+                        }
+                    }
                     val activeCall = state.activeCallSignal
                     if (activeCall != null &&
                         activeCall.status == CallSignalStatus.RINGING &&
@@ -575,6 +584,17 @@ class PlannerViewModel(application: Application) : AndroidViewModel(application)
                         plannerData = nextData,
                         callSeconds = nextCallSeconds
                     )
+                }
+                timerRolledOverPersist?.let { rolled ->
+                    val u = _uiState.value.currentUser
+                    if (u != null) {
+                        val stamped = rolled.copy(owner = u, updatedAt = maxOf(now, rolled.updatedAt + 1L))
+                        storage.saveUserPlanner(u, stamped)
+                        storage.setPendingPlannerPush(u, true)
+                        _uiState.update { it.copy(plannerData = stamped, timerDisplaySeconds = stamped.timerSession.currentSeconds(now)) }
+                        viewModelScope.launch { flushPendingPlannerPush(u) }
+                        showToast("🕛 Day changed — previous day's stopwatch saved automatically")
+                    }
                 }
                 if (timedOutRinging) {
                     stopCall(recordSummary = true)
@@ -879,7 +899,14 @@ class PlannerViewModel(application: Application) : AndroidViewModel(application)
             loadedLocal
         }
         val localPlanner = if (hasSaved) {
-            ensureTasksForDate(migratedLocal, today)
+            val withTasks = ensureTasksForDate(migratedLocal, today)
+            val (rolled, didRoll) = TimerRolloverHelper.rolloverToToday(withTasks, today, now)
+            if (didRoll) {
+                val stamped = rolled.copy(owner = userName, updatedAt = maxOf(now, rolled.updatedAt + 1L))
+                storage.saveUserPlanner(userName, stamped)
+                storage.setPendingPlannerPush(userName, true)
+                stamped
+            } else withTasks
         } else {
             migratedLocal
         }
@@ -1463,10 +1490,15 @@ class PlannerViewModel(application: Application) : AndroidViewModel(application)
                         }
                     }
                     !hasLocalSaved -> {
-                        val hydrated = ensureTasksForDate(remote, _uiState.value.selectedDate)
+                        val todayNow = PlannerFormatting.todayIso()
+                        val (rolledRemote, didRollRemote) = TimerRolloverHelper.rolloverToToday(
+                            ensureTasksForDate(remote, _uiState.value.selectedDate),
+                            todayNow
+                        )
+                        val hydrated = rolledRemote
                         storage.saveUserPlanner(userName, hydrated)
-                        storage.setPendingPlannerPush(userName, false)
-                        if (rawRemote != null && rawRemote.statsResetVersion < DefaultCivilData.CURRENT_STATS_RESET_VERSION) {
+                        storage.setPendingPlannerPush(userName, didRollRemote)
+                        if (didRollRemote || rawRemote.statsResetVersion < DefaultCivilData.CURRENT_STATS_RESET_VERSION) {
                             storage.setPendingPlannerPush(userName, true)
                             flushPendingPlannerPush(userName)
                         }
@@ -1482,7 +1514,7 @@ class PlannerViewModel(application: Application) : AndroidViewModel(application)
                         syncRoutineAlarmSchedule(hydrated.routineReminders)
                         if (notify) showToast("☁️ Loaded saved data for $userName")
                     }
-                    local.statsResetVersion > (rawRemote?.statsResetVersion ?: 0) -> {
+                    local.statsResetVersion > rawRemote.statsResetVersion -> {
                         val hydrated = ensureTasksForDate(local, _uiState.value.selectedDate)
                         storage.saveUserPlanner(userName, hydrated)
                         storage.setPendingPlannerPush(userName, true)
@@ -1529,9 +1561,13 @@ class PlannerViewModel(application: Application) : AndroidViewModel(application)
                         if (notify) showToast("☁️ Loaded cloud data for $userName")
                     }
                     needsSafeMerge && local.updatedAt != remote.updatedAt -> {
-                        val merged = ensureTasksForDate(
-                            PlannerJsonCodec.mergePlanners(local, remote),
-                            _uiState.value.selectedDate
+                        val todayNow = PlannerFormatting.todayIso()
+                        val (merged, _) = TimerRolloverHelper.rolloverToToday(
+                            ensureTasksForDate(
+                                PlannerJsonCodec.mergePlanners(local, remote),
+                                _uiState.value.selectedDate
+                            ),
+                            todayNow
                         )
                         storage.saveUserPlanner(userName, merged)
                         val validSub = resolveActiveTimerSubId(merged)
@@ -1548,9 +1584,14 @@ class PlannerViewModel(application: Application) : AndroidViewModel(application)
                         if (notify) showToast("☁️ Merged & synced $userName data")
                     }
                     remote.updatedAt > local.updatedAt -> {
-                        val hydrated = ensureTasksForDate(remote, _uiState.value.selectedDate)
+                        val todayNow = PlannerFormatting.todayIso()
+                        val (hydrated, didRollRemote) = TimerRolloverHelper.rolloverToToday(
+                            ensureTasksForDate(remote, _uiState.value.selectedDate),
+                            todayNow
+                        )
                         storage.saveUserPlanner(userName, hydrated)
-                        storage.setPendingPlannerPush(userName, false)
+                        storage.setPendingPlannerPush(userName, didRollRemote)
+                        if (didRollRemote) flushPendingPlannerPush(userName)
                         val validSub = resolveActiveTimerSubId(hydrated)
                         _uiState.update {
                             it.copy(
@@ -1625,18 +1666,31 @@ class PlannerViewModel(application: Application) : AndroidViewModel(application)
             }
 
             var changed = false
-            if (markSeenIfInChat && canReadChat) {
-                val updatedMsgs = merged.messages.map { m ->
-                    if (m.sender != user && !m.seen) {
-                        changed = true
-                        m.copy(seen = true)
-                    } else m
-                }
-                recordNotifiedMessages(merged.messages.map { it.id })
-                if (changed) {
-                    merged = merged.copy(messages = updatedMsgs, updatedAt = System.currentTimeMillis())
-                }
+            val nowTs = System.currentTimeMillis()
+            val remoteIds = remote?.messages?.map { it.id }.orEmpty().toSet()
+            val hasUnsentLocal = local.messages.any { !it.sentToServer && it.sender == user }
+            val updatedMsgs = merged.messages.map { m ->
+                val isFromPartner = m.sender != user
+                val needDelivered = isFromPartner && !m.delivered
+                val needSeen = markSeenIfInChat && canReadChat && isFromPartner && !m.seen
+                val needSentFlag = !m.sentToServer && (m.id in remoteIds || needDelivered || needSeen)
+                if (needDelivered || needSeen || needSentFlag) {
+                    if (needDelivered || needSeen) changed = true
+                    m.copy(
+                        sentToServer = true,
+                        delivered = m.delivered || needDelivered || needSeen,
+                        deliveredAt = if (needDelivered && m.deliveredAt <= 0L) nowTs else m.deliveredAt,
+                        seen = m.seen || needSeen
+                    )
+                } else m
             }
+            if (markSeenIfInChat && canReadChat) {
+                recordNotifiedMessages(updatedMsgs.map { it.id })
+            }
+            merged = merged.copy(
+                messages = updatedMsgs,
+                updatedAt = if (changed) maxOf(nowTs, merged.updatedAt + 1L) else merged.updatedAt
+            )
             storage.saveChatState(merged)
             _uiState.update {
                 it.copy(
@@ -1647,10 +1701,18 @@ class PlannerViewModel(application: Application) : AndroidViewModel(application)
             val cloudNeedsPush = remote == null ||
                 local.clearedAt > remote.clearedAt ||
                 changed ||
+                hasUnsentLocal ||
                 merged.messages.size > remote.messages.size ||
                 merged.deletedMessageIds.size > remote.deletedMessageIds.size
             if (cloudNeedsPush) {
-                rtdb.saveChat(merged)
+                val uploadPayload = merged.copy(
+                    messages = merged.messages.map { if (!it.sentToServer) it.copy(sentToServer = true) else it },
+                    updatedAt = maxOf(nowTs, merged.updatedAt + 1L)
+                )
+                if (rtdb.saveChat(uploadPayload).isSuccess) {
+                    storage.saveChatState(uploadPayload)
+                    _uiState.update { it.copy(chatState = uploadPayload) }
+                }
             }
         }
     }
@@ -1779,43 +1841,48 @@ class PlannerViewModel(application: Application) : AndroidViewModel(application)
         startIfStopped: Boolean
     ): Pair<PlannerAppData, String?> {
         val now = System.currentTimeMillis()
-        val oldSubId = data.timerSession.subId
+        val today = PlannerFormatting.todayIso(now)
+        val (rolledData, _) = TimerRolloverHelper.rolloverToToday(data, today, now)
+        val oldSubId = rolledData.timerSession.subId
         if (oldSubId == targetSubId) {
-            return if (startIfStopped && !data.timerSession.running) {
-                data.copy(
-                    timerSession = data.timerSession.copy(
+            return if (startIfStopped && !rolledData.timerSession.running) {
+                rolledData.copy(
+                    timerSession = rolledData.timerSession.copy(
                         running = true,
                         startedAt = now,
-                        subId = targetSubId
+                        subId = targetSubId,
+                        sessionDate = today
                     )
                 ) to null
             } else {
-                data to null
+                rolledData to null
             }
         }
 
-        val elapsed = data.timerSession.currentSeconds(now)
-        val wasRunning = data.timerSession.running
+        val elapsed = rolledData.timerSession.currentSeconds(now)
+        val wasRunning = rolledData.timerSession.running
         val nextRunning = wasRunning || startIfStopped
         val nextStartedAt = if (nextRunning) now else null
-        val targetName = data.subjects.find { it.id == targetSubId }?.name
+        val targetName = rolledData.subjects.find { it.id == targetSubId }?.name
+        val saveDate = rolledData.timerSession.effectiveDate(today)
 
         if (elapsed > 0L) {
             val prevBucket = oldSubId ?: DefaultCivilData.BLANK_STUDY_KEY
             val prevName = if (oldSubId != null) {
-                data.subjects.find { it.id == oldSubId }?.name ?: "Previous"
+                rolledData.subjects.find { it.id == oldSubId }?.name ?: "Previous"
             } else {
                 "Study"
             }
-            val dayMap = (data.dailyStudySec[date] ?: emptyMap()).toMutableMap()
+            val dayMap = (rolledData.dailyStudySec[saveDate] ?: emptyMap()).toMutableMap()
             dayMap[prevBucket] = (dayMap[prevBucket] ?: 0L) + elapsed
-            val nextData = data.copy(
-                dailyStudySec = data.dailyStudySec + (date to dayMap),
+            val nextData = rolledData.copy(
+                dailyStudySec = rolledData.dailyStudySec + (saveDate to dayMap),
                 timerSession = TimerSession(
                     running = nextRunning,
                     startedAt = nextStartedAt,
                     accumulatedSec = 0L,
-                    subId = targetSubId
+                    subId = targetSubId,
+                    sessionDate = today
                 )
             )
             val msg = if (targetName != null) {
@@ -1826,11 +1893,12 @@ class PlannerViewModel(application: Application) : AndroidViewModel(application)
             return nextData to msg
         }
 
-        val nextData = data.copy(
-            timerSession = data.timerSession.copy(
+        val nextData = rolledData.copy(
+            timerSession = rolledData.timerSession.copy(
                 running = nextRunning,
                 startedAt = nextStartedAt,
-                subId = targetSubId
+                subId = targetSubId,
+                sessionDate = today
             )
         )
         val msg = when {
@@ -1902,16 +1970,20 @@ class PlannerViewModel(application: Application) : AndroidViewModel(application)
     fun startTimer(explicitSubId: String? = null) {
         val cur = _uiState.value
         if (cur.plannerData.timerSession.running) return
+        val now = System.currentTimeMillis()
+        val today = PlannerFormatting.todayIso(now)
         val subId = explicitSubId
             ?: cur.activeTimerSubId?.takeIf { id ->
                 cur.plannerData.subjects.any { it.id == id && !it.isFullyComplete() }
             }
         updatePlannerAndPersist { data ->
-            data.copy(
-                timerSession = data.timerSession.copy(
+            val (rolled, _) = TimerRolloverHelper.rolloverToToday(data, today, now)
+            rolled.copy(
+                timerSession = rolled.timerSession.copy(
                     running = true,
-                    startedAt = System.currentTimeMillis(),
-                    subId = subId
+                    startedAt = now,
+                    subId = subId,
+                    sessionDate = today
                 )
             )
         }
@@ -1919,13 +1991,17 @@ class PlannerViewModel(application: Application) : AndroidViewModel(application)
     }
 
     fun pauseTimer() {
-        val totalNow = _uiState.value.plannerData.timerSession.currentSeconds()
+        val now = System.currentTimeMillis()
+        val today = PlannerFormatting.todayIso(now)
         updatePlannerAndPersist { data ->
-            data.copy(
-                timerSession = data.timerSession.copy(
+            val (rolled, _) = TimerRolloverHelper.rolloverToToday(data, today, now)
+            val totalNow = rolled.timerSession.currentSeconds(now)
+            rolled.copy(
+                timerSession = rolled.timerSession.copy(
                     running = false,
                     startedAt = null,
-                    accumulatedSec = totalNow
+                    accumulatedSec = totalNow,
+                    sessionDate = today
                 )
             )
         }
@@ -1936,12 +2012,14 @@ class PlannerViewModel(application: Application) : AndroidViewModel(application)
             showToast("⏸️ Timer is running — Pause before resetting")
             return
         }
+        val today = PlannerFormatting.todayIso()
         updatePlannerAndPersist { data ->
             data.copy(
                 timerSession = data.timerSession.copy(
                     running = false,
                     startedAt = null,
-                    accumulatedSec = 0L
+                    accumulatedSec = 0L,
+                    sessionDate = today
                 )
             )
         }
@@ -1949,28 +2027,39 @@ class PlannerViewModel(application: Application) : AndroidViewModel(application)
     }
 
     fun saveStudyTime() {
+        val now = System.currentTimeMillis()
+        val today = PlannerFormatting.todayIso(now)
         val state = _uiState.value
-        val secToSave = state.plannerData.timerSession.currentSeconds()
+        val (preRolled, didRoll) = TimerRolloverHelper.rolloverToToday(state.plannerData, today, now)
+        val secToSave = preRolled.timerSession.currentSeconds(now)
         if (secToSave <= 0L) {
-            showToast("⚠️ Start the timer first")
+            if (didRoll) {
+                updatePlannerAndPersist { preRolled }
+                showToast("🕛 Previous day's time was saved to its own day")
+            } else {
+                showToast("⚠️ Start the timer first")
+            }
             return
         }
-        val targetSubId = (state.activeTimerSubId ?: state.plannerData.timerSession.subId)?.takeIf { id ->
-            state.plannerData.subjects.any { it.id == id }
+        val targetSubId = (state.activeTimerSubId ?: preRolled.timerSession.subId)?.takeIf { id ->
+            preRolled.subjects.any { it.id == id }
         }
         val bucketKey = targetSubId ?: DefaultCivilData.BLANK_STUDY_KEY
-        val date = state.selectedDate
-        val subName = targetSubId?.let { id -> state.plannerData.subjects.find { it.id == id }?.name }
+        val saveDate = preRolled.timerSession.effectiveDate(today)
+        val subName = targetSubId?.let { id -> preRolled.subjects.find { it.id == id }?.name }
         updatePlannerAndPersist { data ->
-            val dayMap = (data.dailyStudySec[date] ?: emptyMap()).toMutableMap()
-            dayMap[bucketKey] = (dayMap[bucketKey] ?: 0L) + secToSave
-            data.copy(
-                dailyStudySec = data.dailyStudySec + (date to dayMap),
-                timerSession = data.timerSession.copy(
+            val (rolled, _) = TimerRolloverHelper.rolloverToToday(data, today, now)
+            val sec = rolled.timerSession.currentSeconds(now)
+            val dayMap = (rolled.dailyStudySec[saveDate] ?: emptyMap()).toMutableMap()
+            dayMap[bucketKey] = (dayMap[bucketKey] ?: 0L) + sec
+            rolled.copy(
+                dailyStudySec = rolled.dailyStudySec + (saveDate to dayMap),
+                timerSession = rolled.timerSession.copy(
                     running = false,
                     startedAt = null,
                     accumulatedSec = 0L,
-                    subId = targetSubId
+                    subId = targetSubId,
+                    sessionDate = today
                 )
             )
         }
@@ -3341,6 +3430,9 @@ class PlannerViewModel(application: Application) : AndroidViewModel(application)
             sentAt = now.time,
             marked = false,
             edited = false,
+            sentToServer = false,
+            delivered = false,
+            deliveredAt = 0L,
             seen = false
         )
         val partner = AuthCredentials.partnerOf(user)
@@ -3387,6 +3479,9 @@ class PlannerViewModel(application: Application) : AndroidViewModel(application)
             sentAt = now.time,
             marked = false,
             edited = false,
+            sentToServer = false,
+            delivered = false,
+            deliveredAt = 0L,
             seen = false
         )
         val partner = AuthCredentials.partnerOf(user)
@@ -3719,12 +3814,17 @@ class PlannerViewModel(application: Application) : AndroidViewModel(application)
         viewModelScope.launch {
             val remote = rtdb.fetchChat().getOrNull()
             val merged = if (remote != null) PlannerJsonCodec.mergeChatStates(nextChat, remote) else nextChat
-            val stamped = merged.copy(updatedAt = System.currentTimeMillis())
-            recordNotifiedMessages(stamped.messages.map { it.id })
-            storage.saveChatState(stamped)
-            _uiState.update { it.copy(chatState = stamped) }
-            rtdb.saveChat(stamped)
-            triggerSilentAutoBackup()
+            val nowTs = System.currentTimeMillis()
+            val uploadPayload = merged.copy(
+                messages = merged.messages.map { if (!it.sentToServer) it.copy(sentToServer = true) else it },
+                updatedAt = maxOf(nowTs, merged.updatedAt + 1L)
+            )
+            if (rtdb.saveChat(uploadPayload).isSuccess) {
+                recordNotifiedMessages(uploadPayload.messages.map { it.id })
+                storage.saveChatState(uploadPayload)
+                _uiState.update { it.copy(chatState = uploadPayload) }
+                triggerSilentAutoBackup()
+            }
         }
     }
 

@@ -21,6 +21,7 @@
     --card: #FFFFFF;
     --surface-var: #F5EDE4;
     --primary: #8C5A48;
+    --on-primary: #FFFFFF;
     --primary-dark: #6B4233;
     --primary-container: #F4E4D8;
     --on-primary-container: #3D231A;
@@ -46,6 +47,7 @@
     --wa-out: #D9FDD3;
     --wa-out-border: #B7EBAE;
     --wa-in: #FFFFFF;
+    --blue-tick: #0284C7;
     --cal-done-bg: #DCECD8;
     --cal-done-border: #7BAE7F;
     --cal-done-text: #235D33;
@@ -67,6 +69,7 @@
     --card: #1A1715;
     --surface-var: #25201D;
     --primary: #D7A089;
+    --on-primary: #28160E;
     --primary-dark: #F3D5C8;
     --primary-container: #3B2921;
     --on-primary-container: #F7E9E1;
@@ -85,6 +88,7 @@
     --wa-out: #005C4B;
     --wa-out-border: #0F766E;
     --wa-in: #1F2C34;
+    --blue-tick: #38BDF8;
     --cal-done-bg: #1E3425;
     --cal-done-border: #4B8A5C;
     --cal-done-text: #9CE0AA;
@@ -175,19 +179,98 @@
     align-items: center;
     justify-content: center;
     gap: 2px;
-    padding: 6px 10px;
-    min-width: 54px;
-    min-height: 46px;
-    border-radius: 999px;
-    font-size: 10.5px;
-    font-weight: 700;
+    flex: 1;
+    padding: 6px 2px;
+    min-width: 0;
+    min-height: 52px;
+    border-radius: 14px;
+    font-size: 10px;
+    font-weight: 600;
     cursor: pointer;
     position: relative;
+    transition: background 0.15s ease, color 0.15s ease;
   }
+  .nav-btn svg { width: 20px; height: 20px; flex-shrink: 0; }
+  .nav-btn span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 100%; }
   .nav-btn.active {
     background: var(--nav-pill);
-    color: var(--primary-dark);
+    color: var(--on-primary-container);
     font-weight: 800;
+  }
+  .planner-header {
+    background: linear-gradient(135deg, #FDF5EC 0%, #F5E5D5 100%);
+    border-radius: 16px;
+    border: 1px solid var(--border);
+    padding: 10px;
+  }
+  html.dark .planner-header {
+    background: linear-gradient(135deg, #282019 0%, #1B1714 100%);
+  }
+  .stat-tile {
+    border-radius: 11px;
+    padding: 7px 6px;
+    text-align: center;
+    border: 1px solid var(--border);
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 2px;
+  }
+  .cal-banner {
+    background: linear-gradient(90deg, #F3F7F0 0%, #E6EFE0 100%);
+    border: 1px solid rgba(123, 174, 127, 0.45);
+    border-radius: 12px;
+    padding: 8px 10px;
+  }
+  html.dark .cal-banner {
+    background: linear-gradient(90deg, #1B251D 0%, #141C16 100%);
+    border-color: rgba(75, 138, 92, 0.45);
+  }
+  .cal-nav-circle {
+    width: 40px;
+    height: 40px;
+    border-radius: 50%;
+    border: 1px solid var(--cal-done-border);
+    background: var(--card);
+    color: var(--cal-done-text);
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    cursor: pointer;
+    font-weight: 900;
+    font-size: 14px;
+  }
+  .profile-hero {
+    background: linear-gradient(135deg, #FDF6EF 0%, #F5E7D9 100%);
+    border: 1px solid var(--border);
+    border-radius: 14px;
+    padding: 10px;
+  }
+  html.dark .profile-hero {
+    background: linear-gradient(135deg, #241D18 0%, #1A1614 100%);
+  }
+  .popup-row {
+    width: 100%;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 11px 12px;
+    border-radius: 14px;
+    border: 1px solid var(--border);
+    background: var(--card);
+    color: var(--on-primary-container);
+    cursor: pointer;
+    font-family: inherit;
+    font-size: 13px;
+    font-weight: 800;
+  }
+  .popup-row-badge {
+    font-size: 10.5px;
+    font-weight: 700;
+    padding: 3px 9px;
+    border-radius: 999px;
+    background: var(--primary-container);
+    color: var(--on-primary-container);
   }
   .nav-badge {
     position: absolute;
@@ -241,12 +324,12 @@
     align-items: center;
     justify-content: center;
     gap: 5px;
-    color: #fff;
+    color: var(--on-primary);
     background: var(--primary);
   }
   .btn:disabled { opacity: 0.5; cursor: not-allowed; }
   .btn-success { background: var(--success); color: #fff; }
-  .btn-warning { background: var(--warning); color: #fff; }
+  .btn-warning { background: #B45309; color: #fff; }
   .btn-danger { background: var(--danger); color: #fff; }
   .btn-wa { background: var(--wa-teal); color: #fff; }
   .btn-outline {
@@ -277,7 +360,7 @@
   }
   .pill.active {
     background: var(--primary);
-    color: #fff;
+    color: var(--on-primary);
     border-color: var(--primary);
   }
   .pill-success { background: var(--success-bg); color: var(--success-text); border-color: var(--success-border); }
@@ -787,6 +870,94 @@
     return `${p.year}-${p.month}-${p.day}`;
   }
 
+  function startOfNextIstDayMs(epochMs) {
+    const p = istParts(epochMs);
+    const y = Number(p.year), m = Number(p.month), d = Number(p.day);
+    // IST is fixed UTC+05:30 (no DST): midnight IST of (y, m, d+1) in UTC
+    const utcMidnightMs = Date.UTC(y, m - 1, d + 1, 0, 0, 0, 0);
+    return utcMidnightMs - (5.5 * 3600 * 1000);
+  }
+
+  function splitSecondsByIstDayWeb(startMs, endMs) {
+    if (!(endMs > startMs)) return {};
+    const out = {};
+    let cursor = startMs;
+    let guard = 0;
+    while (cursor < endMs && guard < 366) {
+      const nextMid = startOfNextIstDayMs(cursor);
+      const segEnd = Math.min(endMs, nextMid);
+      const sec = Math.max(0, Math.floor((segEnd - cursor) / 1000));
+      if (sec > 0) {
+        const iso = todayIso(cursor);
+        out[iso] = (Number(out[iso]) || 0) + sec;
+      }
+      if (nextMid <= cursor) break;
+      cursor = nextMid;
+      guard++;
+    }
+    return out;
+  }
+
+  function rolloverTimerIfNeeded(p, nowMs = Date.now()) {
+    if (!p || !p.timerSession) return false;
+    const today = todayIso(nowMs);
+    const ts = p.timerSession;
+    const bucket = ts.subId && (p.subjects || []).some(s => s.id === ts.subId) ? ts.subId : BLANK_STUDY_KEY;
+
+    if (ts.running && ts.startedAt != null && Number(ts.startedAt) > 0) {
+      const startedAtNum = Number(ts.startedAt);
+      const startedDay = (ts.sessionDate && ts.sessionDate.length === 10) ? ts.sessionDate : todayIso(startedAtNum);
+      const wallDay = todayIso(startedAtNum);
+      const earliest = wallDay < startedDay ? wallDay : startedDay;
+      if (earliest < today) {
+        const study = { ...(p.dailyStudySec || {}) };
+        const acc = Math.max(0, Number(ts.accumulatedSec) || 0);
+        if (acc > 0) {
+          const dm = { ...(study[startedDay] || {}) };
+          dm[bucket] = (Number(dm[bucket]) || 0) + acc;
+          study[startedDay] = dm;
+        }
+        const chunks = splitSecondsByIstDayWeb(startedAtNum, nowMs);
+        let todayCarry = 0;
+        Object.entries(chunks).forEach(([iso, sec]) => {
+          if (sec <= 0) return;
+          if (iso < today) {
+            const dm = { ...(study[iso] || {}) };
+            dm[bucket] = (Number(dm[bucket]) || 0) + sec;
+            study[iso] = dm;
+          } else if (iso === today) {
+            todayCarry += sec;
+          }
+        });
+        p.dailyStudySec = study;
+        p.timerSession = { ...ts, running: true, startedAt: nowMs, accumulatedSec: todayCarry, sessionDate: today };
+        return true;
+      }
+      if (ts.sessionDate !== today) {
+        p.timerSession = { ...ts, sessionDate: today };
+        return true;
+      }
+      return false;
+    }
+
+    if (!ts.running && (Number(ts.accumulatedSec) || 0) > 0) {
+      const oldDate = (ts.sessionDate && ts.sessionDate.length === 10) ? ts.sessionDate : null;
+      if (oldDate && oldDate < today) {
+        const study = { ...(p.dailyStudySec || {}) };
+        const dm = { ...(study[oldDate] || {}) };
+        dm[bucket] = (Number(dm[bucket]) || 0) + Math.max(0, Number(ts.accumulatedSec) || 0);
+        study[oldDate] = dm;
+        p.dailyStudySec = study;
+        p.timerSession = { ...ts, running: false, startedAt: null, accumulatedSec: 0, sessionDate: today };
+        return true;
+      }
+      if (!oldDate) {
+        p.timerSession = { ...ts, sessionDate: today };
+      }
+    }
+    return false;
+  }
+
   function yesterdayIsoFor(baseIso) {
     const [y, m, d] = baseIso.split('-').map(Number);
     if (!y || !m || !d) return '';
@@ -1011,7 +1182,7 @@
       routineReminders: defaultRoutineReminders(),
       dailyRoutineDoneByDate: {},
       dailyTargetHours: 8.0,
-      timerSession: { running: false, startedAt: null, accumulatedSec: 0, subId: 'sub_1' },
+      timerSession: { running: false, startedAt: null, accumulatedSec: 0, subId: 'sub_1', sessionDate: null },
       statsResetVersion: 3,
       plannerResetAt: 0,
       updatedAt: 0
@@ -1082,7 +1253,8 @@
         running: Boolean(ts.running),
         startedAt: ts.startedAt != null ? Number(ts.startedAt) : null,
         accumulatedSec: Number(ts.accumulatedSec) || 0,
-        subId: ts.subId || null
+        subId: ts.subId || null,
+        sessionDate: (typeof ts.sessionDate === 'string' && ts.sessionDate.length === 10) ? ts.sessionDate : null
       },
       statsResetVersion: Number(raw.statsResetVersion) || 0,
       plannerResetAt: Number(raw.plannerResetAt) || 0,
@@ -1252,6 +1424,9 @@
           sentAt: prev.sentAt > 0 ? prev.sentAt : (m.sentAt || 0),
           marked: Boolean(m.marked),
           edited: Boolean(prev.edited || m.edited),
+          sentToServer: Boolean((prev.sentToServer !== false) || (m.sentToServer !== false) || prev.delivered || m.delivered || prev.seen || m.seen),
+          delivered: Boolean(prev.delivered || m.delivered || prev.seen || m.seen),
+          deliveredAt: (prev.deliveredAt > 0 && m.deliveredAt > 0) ? Math.min(prev.deliveredAt, m.deliveredAt) : (prev.deliveredAt || m.deliveredAt || 0),
           seen: Boolean(prev.seen || m.seen)
         });
       }
@@ -1313,6 +1488,7 @@
     chartMode: 'week',
     inspectedGraphDate: null,
     plannerFilter: 'All',
+    plannerKindFilter: 'ALL',
     plannerSearch: '',
     isAppLocked: false,
     isChatUnlocked: false,
@@ -1351,6 +1527,7 @@
   }
 
   let chatBannerTimer = null;
+  let loginTapTimestamps = [];
   function renderChatBanner() {
     const root = document.getElementById('banner-root');
     if (!root) return;
@@ -1624,12 +1801,16 @@
         const remoteReset = remote.plannerResetAt || 0;
         if (remoteReset > localReset || localUpdated === 0) {
           state.planner = ensureTasksForDate(remote, state.selectedDate);
+          const didRoll = rolloverTimerIfNeeded(state.planner, Date.now());
           saveLocalPlanner();
+          if (didRoll) await rtdbFetch(`planners/${DEFAULT_SYNC_ID}/${slugOf(state.currentUser)}`, 'PUT', state.planner);
         } else if (localReset > remoteReset) {
+          rolloverTimerIfNeeded(state.planner, Date.now());
           await rtdbFetch(`planners/${DEFAULT_SYNC_ID}/${slugOf(state.currentUser)}`, 'PUT', state.planner);
         } else if (remoteUpdated !== localUpdated) {
           const merged = mergePlannersWeb(state.planner, remote);
           state.planner = ensureTasksForDate(merged, state.selectedDate);
+          rolloverTimerIfNeeded(state.planner, Date.now());
           saveLocalPlanner();
           await rtdbFetch(`planners/${DEFAULT_SYNC_ID}/${slugOf(state.currentUser)}`, 'PUT', state.planner);
         }
@@ -1662,16 +1843,30 @@
 
       if (remoteChat) {
         const prevIds = new Set((state.chat.messages || []).map(m => m.id));
+        const remoteIds = new Set((remoteChat.messages || []).map(m => m.id));
+        const hasUnsentLocal = (state.chat.messages || []).some(m => m.sender === state.currentUser && m.sentToServer === false);
         let merged = mergeChatStates(state.chat, remoteChat);
         const canRead = state.tab === 'chat' && !state.isAppLocked && (!state.planner.security.lockChat || state.isChatUnlocked);
         const incomingNew = merged.messages.filter(m => !prevIds.has(m.id) && m.sender !== state.currentUser && !m.seen);
-        let sawChange = false;
-        if (canRead) {
-          merged.messages = merged.messages.map(m => {
-            if (m.sender !== state.currentUser && !m.seen) { sawChange = true; return { ...m, seen: true }; }
-            return m;
-          });
-        }
+        const nowAck = Date.now();
+        let receiptChanged = false;
+        merged.messages = merged.messages.map(m => {
+          const isIncoming = m.sender !== state.currentUser;
+          const needDelivered = isIncoming && !m.delivered;
+          const needSeen = canRead && isIncoming && !m.seen;
+          const needSent = m.sentToServer === false && (remoteIds.has(m.id) || needDelivered || needSeen);
+          if (needDelivered || needSeen || needSent) {
+            if (needDelivered || needSeen) receiptChanged = true;
+            return {
+              ...m,
+              sentToServer: true,
+              delivered: Boolean(m.delivered || needDelivered || needSeen),
+              deliveredAt: (needDelivered && !(m.deliveredAt > 0)) ? nowAck : (m.deliveredAt || 0),
+              seen: Boolean(m.seen || needSeen)
+            };
+          }
+          return m;
+        });
         state.chat = merged;
         saveJson(LS.chat, state.chat);
         if (incomingNew.length > 0 && state.authConfig.userChatNotificationsDisabled !== true) {
@@ -1686,9 +1881,17 @@
             triggerBrowserNotification(`💬 ${state.partnerProfile.name || partner}`, preview);
           }
         }
-        if (sawChange) {
-          state.chat.updatedAt = Date.now();
-          await rtdbFetch('chats/shared_dual_chat', 'PUT', state.chat);
+        if (receiptChanged || hasUnsentLocal) {
+          const uploadPayload = {
+            ...state.chat,
+            messages: state.chat.messages.map(m => m.sentToServer === false ? { ...m, sentToServer: true } : m),
+            updatedAt: Date.now()
+          };
+          const ok = await rtdbFetch('chats/shared_dual_chat', 'PUT', uploadPayload).then(() => true).catch(() => false);
+          if (ok) {
+            state.chat = uploadPayload;
+            saveJson(LS.chat, state.chat);
+          }
         }
       }
 
@@ -1949,6 +2152,10 @@
 
     const savedLocal = loadJson(LS.plannerPrefix + slugOf(userName), null);
     state.planner = ensureTasksForDate(normalizePlanner(savedLocal, userName), state.selectedDate);
+    if (rolloverTimerIfNeeded(state.planner, Date.now())) {
+      state.planner.updatedAt = Math.max(Date.now(), (state.planner.updatedAt || 0) + 1);
+      saveLocalPlanner();
+    }
     state.isAppLocked = Boolean(state.planner.security.lockOnStart);
     state.isNotesUnlocked = !Boolean(state.planner.security.lockNotes);
     state.isChatUnlocked = !Boolean(state.planner.security.lockChat);
@@ -2297,7 +2504,8 @@
     const targetSec = Math.max(1, Math.round(dailyTarget * 3600));
     const savedToday = Object.values(p.dailyStudySec[state.selectedDate] || {}).reduce((a, b) => a + (Number(b) || 0), 0);
     const liveTimerSec = currentTimerSeconds(p.timerSession);
-    const todayLiveTotal = savedToday + liveTimerSec;
+    const timerDay = (p.timerSession && p.timerSession.sessionDate) || todayIso();
+    const todayLiveTotal = savedToday + (timerDay === state.selectedDate ? liveTimerSec : 0);
     const leftSec = Math.max(0, targetSec - todayLiveTotal);
     const pct = Math.min(100, Math.floor((todayLiveTotal * 100) / targetSec));
     const achieved = todayLiveTotal >= targetSec;
@@ -2448,47 +2656,82 @@
 
   function renderPlanner(p) {
     const overall = overallSyllabusProgress(p.subjects || []);
-    const filters = ['All', 'Active', 'Subject', 'Testbook', 'Practice', 'Weak', 'Completed'];
+    const totalItems = (p.subjects || []).length;
+    const completedItems = (p.subjects || []).filter(s => subjectIsFullyComplete(s)).length;
+    const pendingItems = Math.max(0, totalItems - completedItems);
+    const filters = [
+      { key: 'All', label: 'All' },
+      { key: 'Completed', label: 'Completed ✓' },
+      { key: 'Pending', label: 'Pending ⏳' }
+    ];
+    const kindTabs = [
+      { key: 'ALL', label: 'All Types' },
+      { key: 'SUBJECT', label: '📘 Subject' },
+      { key: 'PRACTICE', label: '✍️ Practice' },
+      { key: 'BOOK', label: '📖 Book' },
+      { key: 'TESTBOOK', label: '📝 Testbook' }
+    ];
     const query = state.plannerSearch.trim().toLowerCase();
     const list = (p.subjects || []).filter(s => {
       if (query && !s.name.toLowerCase().includes(query)) return false;
       const f = state.plannerFilter;
-      if (f === 'Active') return s.isActiveOnDashboard && !subjectIsFullyComplete(s);
-      if (f === 'Subject') return s.kind === 'SUBJECT' || s.kind === 'BOOK';
-      if (f === 'Testbook') return s.kind === 'TESTBOOK';
-      if (f === 'Practice') return s.kind === 'PRACTICE';
-      if (f === 'Weak') return s.weakTopic;
-      if (f === 'Completed') return subjectIsFullyComplete(s);
+      if (f === 'Completed' && !subjectIsFullyComplete(s)) return false;
+      if (f === 'Pending' && subjectIsFullyComplete(s)) return false;
+      const kf = state.plannerKindFilter || 'ALL';
+      if (kf !== 'ALL' && s.kind !== kf) return false;
       return true;
     }).sort((a, b) => (subjectIsFullyComplete(a) ? 1 : 0) - (subjectIsFullyComplete(b) ? 1 : 0));
 
     return `
-      <div class="card row-between">
-        <div>
-          <strong style="font-size:14px;">📊 Overall Syllabus Progress</strong>
-          <div class="muted">${overall.completedUnits} / ${overall.totalUnits} units finished across ${(p.subjects || []).length} items</div>
+      <div class="planner-header col gap-8">
+        <div class="row-between">
+          <div>
+            <strong style="font-size:14.5px;color:var(--on-primary-container);">📚 Study Planner</strong>
+            <div class="muted" style="font-size:10px;">Add items and activate on Dashboard anytime</div>
+          </div>
+          <button id="btn-add-subject" class="btn btn-sm">+ Add</button>
         </div>
+
         <div class="row gap-6">
-          <span class="pill pill-success">Done: ${overall.completedPercent}%</span>
-          <span class="pill pill-warn">Left: ${overall.remainingPercent}%</span>
+          <div class="stat-tile flex-1" style="background:var(--bg);color:var(--on-primary-container);">
+            <strong style="font-size:15px;">${totalItems}</strong>
+            <span style="font-size:9.5px;font-weight:700;opacity:0.85;">Total Items</span>
+          </div>
+          <div class="stat-tile flex-1" style="background:var(--success-bg);color:var(--success-text);border-color:var(--success-border);">
+            <strong style="font-size:15px;">${completedItems}</strong>
+            <span style="font-size:9.5px;font-weight:700;">Completed</span>
+          </div>
+          <div class="stat-tile flex-1" style="background:var(--warning-bg);color:var(--warning-text);border-color:var(--warning-border);">
+            <strong style="font-size:15px;">${pendingItems}</strong>
+            <span style="font-size:9.5px;font-weight:700;">Remaining</span>
+          </div>
         </div>
-      </div>
 
-      <div class="card col gap-8">
-        <div class="row gap-8">
-          <input id="planner-search-input" class="input flex-1" type="search" placeholder="Search subjects, books, or tests..." value="${esc(state.plannerSearch)}" />
-          <button id="btn-add-subject" class="btn">+ Add</button>
+        <div class="row-between" style="background:var(--bg);border:1px solid var(--border);border-radius:10px;padding:7px 10px;">
+          <span style="font-size:11px;font-weight:700;color:var(--on-primary-container);">📊 Overall Progress (${overall.completedUnits}/${overall.totalUnits} units)</span>
+          <span style="font-size:10.5px;font-weight:800;">
+            <span style="color:var(--success);">${overall.completedPercent}% Done</span>
+            <span style="color:var(--warning);"> · ${overall.remainingPercent}% Left</span>
+          </span>
         </div>
+
+        <input id="planner-search-input" class="input" type="search" placeholder="Search subjects, books, or tests..." value="${esc(state.plannerSearch)}" style="padding:7px 10px;font-size:12px;" />
+
+        <div class="row gap-6">
+          ${filters.map(f => `<button class="pill flex-1 ${state.plannerFilter === f.key ? 'active' : ''}" data-planner-filter="${f.key}" style="justify-content:center;padding:6px 4px;">${f.label}</button>`).join('')}
+        </div>
+
         <div class="h-scroll">
-          ${filters.map(f => `<button class="pill ${state.plannerFilter === f ? 'active' : ''}" data-planner-filter="${f}">${f}</button>`).join('')}
+          ${kindTabs.map(k => `<button class="pill ${(state.plannerKindFilter || 'ALL') === k.key ? 'active' : ''}" data-planner-kind="${k.key}" style="font-size:10px;padding:5px 9px;">${k.label}</button>`).join('')}
         </div>
       </div>
 
-      ${list.map((sub, idx) => {
+      ${list.length ? list.map((sub, idx) => {
         const doneCount = subjectCompletedCount(sub);
         const pct = subjectPct(sub);
         const cIdx = Math.min(sub.totalClasses - 1, Math.max(0, sub.currentClassIdx || 0));
         const steps = (sub.classSteps || [])[cIdx] || [false, false, false];
+        const showScore = sub.kind === 'TESTBOOK' || sub.kind === 'PRACTICE';
         return `
           <div class="card col gap-8">
             <div class="row-between wrap">
@@ -2496,18 +2739,25 @@
                 <span class="pill" style="font-size:9.5px;font-weight:900;">#${idx + 1}</span>
                 <strong style="font-size:13.5px;">${esc(sub.name)}</strong>
                 <span class="pill" style="font-size:9px;">${kindBadgeFor(sub.kind)}</span>
-                <span class="pill" style="font-size:9.5px;">${doneCount}/${sub.totalClasses} (${pct}%)</span>
+                <span class="pill ${subjectIsFullyComplete(sub) ? 'pill-success' : ''}" style="font-size:9.5px;">${doneCount}/${sub.totalClasses} (${pct}%)</span>
                 ${sub.weakTopic ? `<span class="pill pill-danger" style="font-size:9px;">Weak</span>` : ''}
               </div>
               <div class="row gap-4">
+                ${showScore ? `<button class="btn btn-sm btn-soft" data-log-score="${esc(sub.id)}">📝 Score</button>` : ''}
                 <button class="btn btn-sm ${sub.isActiveOnDashboard ? 'btn-success' : 'btn-outline'}" data-toggle-active="${esc(sub.id)}">${sub.isActiveOnDashboard ? 'Active ✓' : 'Activate'}</button>
-                <button class="btn btn-sm btn-outline" data-edit-subject="${esc(sub.id)}">✏️</button>
-                <button class="btn btn-sm btn-outline" data-toggle-weak="${esc(sub.id)}">⚠️</button>
               </div>
             </div>
-            <div class="row gap-4 wrap">
-              <span class="muted" style="margin-right:4px;">Revisions:</span>
-              ${['1d', '3d', '7d', '15d'].map(rk => `<button class="pill ${sub.revisions && sub.revisions[rk] ? 'pill-success' : ''}" data-toggle-rev="${esc(sub.id)}:${rk}">${rk}${sub.revisions && sub.revisions[rk] ? ' ✓' : ''}</button>`).join('')}
+            <div class="row-between wrap">
+              <div class="row gap-4 wrap">
+                <span class="muted" style="margin-right:2px;">Rev:</span>
+                ${['1d', '3d', '7d', '15d'].map(rk => `<button class="pill ${sub.revisions && sub.revisions[rk] ? 'pill-success' : ''}" data-toggle-rev="${esc(sub.id)}:${rk}" style="font-size:9.5px;padding:3px 7px;">${rk}${sub.revisions && sub.revisions[rk] ? ' ✓' : ''}</button>`).join('')}
+              </div>
+              <div class="row gap-4">
+                <button class="btn btn-sm btn-outline" data-toggle-weak="${esc(sub.id)}" title="Mark Weak">⚠️</button>
+                <button class="btn btn-sm btn-outline" data-edit-subject="${esc(sub.id)}" title="Edit">✏️</button>
+                <button class="btn btn-sm btn-outline" data-reset-subject="${esc(sub.id)}" title="Reset Progress">↺</button>
+                <button class="btn btn-sm btn-outline" data-del-subject="${esc(sub.id)}" title="Delete">🗑️</button>
+              </div>
             </div>
             <div class="step-grid">
               ${[0, 1, 2].map(st => `<div class="step-box ${steps[st] ? 'done' : ''}" data-dash-step="${esc(sub.id)}:${st}">${steps[st] ? '✓ ' : ''}${esc(stepShortLabelsFor(sub.kind)[st])}</div>`).join('')}
@@ -2520,7 +2770,7 @@
               }).join('')}
             </div>
           </div>`;
-      }).join('')}
+      }).join('') : `<div class="card muted" style="text-align:center;padding:18px;">No matching items. Try another filter or tap + Add.</div>`}
     `;
   }
 
@@ -2537,8 +2787,14 @@
     for (let d = 1; d <= daysInMonth; d++) {
       const iso = `${year}-${String(month + 1).padStart(2, '0')}-${String(d).padStart(2, '0')}`;
       const sec = Object.values((p.dailyStudySec || {})[iso] || {}).reduce((a, b) => a + (Number(b) || 0), 0);
+      const hist = (p.dailyHistory || {})[iso];
+      const hasCompleted = Boolean(hist && (hist.completedLog || []).some(x => !x.startsWith('⏰ ')));
+      const hasTasksDone = Boolean(((p.dailyTasksByDate || {})[iso] || []).some(t => t.done));
+      const hasTests = Boolean(((p.dailyTestRecords || {})[iso] || []).length > 0);
+      const isDoneDay = sec >= 3600 || hasCompleted;
+      const isActiveDay = !isDoneDay && (sec > 0 || hasTasksDone || hasTests);
       const isFuture = iso > today;
-      const cls = isFuture ? 'future' : sec >= (p.dailyTargetHours || 8) * 3600 ? 'done' : sec > 0 ? 'active' : '';
+      const cls = isDoneDay ? 'done' : isActiveDay ? 'active' : (isFuture ? 'future' : '');
       calCells += `
         <div class="cal-day ${cls} ${iso === state.selectedDate ? 'selected' : ''} ${iso === today ? 'today' : ''}" data-cal-day="${iso}">
           <span>${d}</span>
@@ -2571,19 +2827,24 @@
 
     return `
       <div class="card col gap-8">
-        <div class="row-between">
-          <button id="cal-prev" class="btn btn-outline btn-sm">◀</button>
-          <strong style="font-size:14px;">📅 ${esc(monthTitle)}</strong>
-          <button id="cal-next" class="btn btn-outline btn-sm">▶</button>
+        <div class="cal-banner row-between">
+          <div>
+            <strong style="font-size:15px;color:var(--cal-done-text);">📅 ${esc(monthTitle)}</strong>
+            <div class="muted" style="font-size:10px;">Daily Report • Tap a date</div>
+          </div>
+          <div class="row gap-6">
+            <button id="cal-prev" class="cal-nav-circle" aria-label="Previous month">‹</button>
+            <button id="cal-next" class="cal-nav-circle" aria-label="Next month">›</button>
+          </div>
         </div>
         <div class="cal-grid">
           ${['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'].map(w => `<div class="cal-head">${w}</div>`).join('')}
           ${calCells}
         </div>
         <div class="row gap-6 wrap" style="justify-content:center;font-size:10px;">
-          <span class="pill" style="background:var(--cal-done-bg);color:var(--cal-done-text);border-color:var(--cal-done-border);">🌿 Goal Met</span>
-          <span class="pill" style="background:var(--cal-active-bg);color:var(--cal-active-text);border-color:var(--cal-active-border);">🌤️ Partial</span>
-          <span class="pill" style="background:var(--cal-miss-bg);color:var(--cal-miss-text);border-color:var(--cal-miss-border);">🌫️ No Study</span>
+          <span class="pill" style="background:var(--cal-done-bg);color:var(--cal-done-text);border-color:var(--cal-done-border);">🌿 Done</span>
+          <span class="pill" style="background:var(--cal-active-bg);color:var(--cal-active-text);border-color:var(--cal-active-border);">🌤️ Active</span>
+          <span class="pill" style="background:var(--cal-miss-bg);color:var(--cal-miss-text);border-color:var(--cal-miss-border);">🌫️ Missed</span>
         </div>
       </div>
 
@@ -2627,11 +2888,30 @@
 
     const visibleTasks = (p.notesTasks || []).filter(t => !t.done || !t.completedDateIso || t.completedDateIso === state.selectedDate);
 
+    const routineDoneCount = routines.filter(rr => Boolean(doneMap[rr.id])).length;
+    const nowIst = istParts();
+    const nowMinOfDay = Number(nowIst.hour) * 60 + Number(nowIst.minute);
+    const nextRoutine = routines
+      .filter(rr => rr.enabled)
+      .map(rr => {
+        let diffMin = (rr.hour * 60 + rr.minute) - nowMinOfDay;
+        if (diffMin <= 0) diffMin += 24 * 60;
+        return { rr, diffMin };
+      })
+      .sort((a, b) => a.diffMin - b.diffMin)[0] || null;
+    const nextCountdown = nextRoutine ? `${Math.floor(nextRoutine.diffMin / 60)}h ${nextRoutine.diffMin % 60}m` : '';
+
     return `
       <div class="card col gap-8">
-        <div class="row-between">
-          <strong style="font-size:13.5px;">⏰ Routine Reminders</strong>
-          <button id="btn-add-routine" class="btn btn-sm btn-soft">+ Routine</button>
+        <div class="row-between wrap">
+          <div style="min-width:0;flex:1;">
+            <strong style="font-size:14px;">⏰ Daily Routine (${routineDoneCount}/${routines.length})</strong>
+            ${nextRoutine ? `<div class="mono" style="font-size:10.5px;font-weight:800;color:var(--primary);">⏳ Next: ${esc(nextRoutine.rr.title)} (${nextCountdown})</div>` : ''}
+          </div>
+          <div class="row gap-6">
+            <button id="btn-test-routine" class="btn btn-sm btn-outline">🔔 Test</button>
+            <button id="btn-add-routine" class="btn btn-sm">+ Add</button>
+          </div>
         </div>
         ${routines.map(rr => {
           const ampm = rr.hour < 12 ? 'AM' : 'PM';
@@ -2649,7 +2929,8 @@
               </div>
               <div class="row gap-4">
                 <button class="pill ${rr.enabled ? 'pill-success' : ''}" data-toggle-routine-en="${esc(rr.id)}">${rr.enabled ? 'ON' : 'OFF'}</button>
-                <button class="btn btn-sm btn-outline" data-del-routine="${esc(rr.id)}">🗑️</button>
+                <button class="btn btn-sm btn-outline" data-edit-routine="${esc(rr.id)}" title="Edit">✏️</button>
+                <button class="btn btn-sm btn-outline" data-del-routine="${esc(rr.id)}" title="Delete">🗑️</button>
               </div>
             </div>`;
         }).join('')}
@@ -2769,7 +3050,16 @@
               ${m.marked ? '<span>⭐</span>' : ''}
               ${m.edited ? '<span>edited</span>' : ''}
               <span>${esc(m.time || '')}</span>
-              ${isMe ? `<span style="color:${m.seen ? '#0284C7' : 'var(--muted)'};font-weight:900;">${m.seen ? '✓✓' : '✓'}</span>` : ''}
+              ${isMe ? (() => {
+                const tickColor = m.seen ? 'var(--blue-tick)' : 'var(--muted)';
+                if (m.seen || m.delivered) {
+                  return `<span title="${m.seen ? 'Read' : 'Delivered'}" style="display:inline-flex;align-items:center;color:${tickColor};"><svg width="16" height="11" viewBox="0 0 18 12" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M1.5 6.5l3.2 3.2L11.5 2.5"/><path d="M6.8 6.5l3.2 3.2L16.5 2.5"/></svg></span>`;
+                }
+                if (m.sentToServer !== false) {
+                  return `<span title="Sent" style="display:inline-flex;align-items:center;color:var(--muted);"><svg width="12" height="11" viewBox="0 0 13 12" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M1.5 6.5l3.2 3.2L11.5 2.5"/></svg></span>`;
+                }
+                return `<span title="Sending" style="display:inline-flex;align-items:center;color:var(--muted);"><svg width="11" height="11" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><circle cx="8" cy="8" r="6"/><path d="M8 4.8V8l2.2 1.4"/></svg></span>`;
+              })() : ''}
             </div>
           </div>
         </div>`;
@@ -3400,8 +3690,8 @@
             </div>
           </div>
         </div>`;
-      document.getElementById('m-close').onclick = () => openModal({ type: 'account' });
-      document.getElementById('m-cancel').onclick = () => openModal({ type: 'account' });
+      document.getElementById('m-close').onclick = () => { if (m.returnTo) openModal({ type: m.returnTo }); else closeModal(); };
+      document.getElementById('m-cancel').onclick = () => { if (m.returnTo) openModal({ type: m.returnTo }); else closeModal(); };
       document.getElementById('mp-toggle-master').onclick = async () => {
         state.authConfig.adminMasterLoginEnabled = state.authConfig.adminMasterLoginEnabled === false;
         state.authConfig.updatedAt = Date.now();
@@ -3433,7 +3723,7 @@
         saveJson(LS.authCfg, state.authConfig);
         await rtdbFetch('auth/credentials_config', 'PUT', state.authConfig).catch(() => {});
         showToast('🛡️ Master Passwords updated');
-        openModal({ type: 'account' });
+        if (m.returnTo) openModal({ type: m.returnTo }); else closeModal();
       };
       return;
     }
@@ -3585,96 +3875,73 @@
       return;
     }
 
-    if (m.type === 'account') {
-      const p = state.planner;
-      const isAdmin = state.currentUser === USER_RAHUL;
+    if (m.type === 'routine_editor') {
+      const rr = m.routine || { title: 'Morning Revision', hour: 6, minute: 30, enabled: true };
       root.innerHTML = `
         <div class="modal-backdrop">
           <div class="modal-card">
-            <div class="row-between">
-              <div class="row gap-10">
-                <label style="cursor:pointer;">${avatarHtml(p.profile.photo, p.profile.name, 48)}<input id="acc-dp-input" type="file" accept="image/*" class="sr-file" /></label>
-                <div>
-                  <strong style="font-size:15px;">${esc(p.profile.name)}</strong>
-                  <div class="muted">${esc(state.currentEmail || state.currentUser)}</div>
-                </div>
+            <strong style="font-size:15px;">${m.routine ? '✏️ Edit Routine Reminder' : '⏰ Add Routine Reminder'}</strong>
+            <input id="rr-title" class="input" placeholder="Routine Title" value="${esc(rr.title)}" />
+            <div class="row gap-8">
+              <div class="col gap-4 flex-1">
+                <span class="muted">Hour (0–23)</span>
+                <input id="rr-hour" class="input" type="number" min="0" max="23" value="${rr.hour}" />
               </div>
-              <button id="m-close" class="btn btn-sm btn-outline">✕</button>
-            </div>
-            <div class="row gap-6">
-              <button id="acc-edit-name" class="btn btn-sm btn-outline flex-1">✏️ Profile Name</button>
-              <button id="acc-edit-title" class="btn btn-sm btn-outline flex-1">🎯 Dashboard Title</button>
-            </div>
-            <strong style="font-size:12.5px;">☁️ Backup &amp; Restore</strong>
-            <div class="row gap-6">
-              <button id="acc-cloud-backup" class="btn btn-wa btn-sm flex-1">☁️ Cloud Backup</button>
-              <button id="acc-cloud-restore" class="btn btn-outline btn-sm flex-1">⬇️ Cloud Restore</button>
-            </div>
-            <div class="row gap-6">
-              <button id="acc-export-json" class="btn btn-outline btn-sm flex-1">💾 Export JSON</button>
-              <label class="btn btn-outline btn-sm flex-1" style="cursor:pointer;">📂 Import JSON<input id="acc-import-input" type="file" accept=".json,application/json" class="sr-file" /></label>
-            </div>
-            <button id="acc-toggle-security" class="btn btn-outline btn-sm" style="justify-content:space-between;">
-              <span>🔒 Security</span>
-              <span>Open ▾</span>
-            </button>
-            <div id="acc-security-panel" class="col gap-6" style="display:none;padding:8px;border:1px solid var(--border);border-radius:12px;background:var(--bg);">
-              <div class="row gap-6">
-                <button id="acc-lock-app" class="btn btn-sm ${p.security.lockOnStart ? 'btn-success' : 'btn-outline'} flex-1">App Lock: ${p.security.lockOnStart ? 'ON' : 'OFF'}</button>
-                <button id="acc-lock-notes" class="btn btn-sm ${p.security.lockNotes ? 'btn-success' : 'btn-outline'} flex-1">Notes Lock: ${p.security.lockNotes ? 'ON' : 'OFF'}</button>
-                <button id="acc-lock-chat" class="btn btn-sm ${p.security.lockChat ? 'btn-success' : 'btn-outline'} flex-1">Chat Lock: ${p.security.lockChat ? 'ON' : 'OFF'}</button>
+              <div class="col gap-4 flex-1">
+                <span class="muted">Minute (0–59)</span>
+                <input id="rr-min" class="input" type="number" min="0" max="59" value="${rr.minute}" />
               </div>
-              ${isAdmin ? `
-                <button id="acc-master-passwords" class="btn btn-soft btn-sm">
-                  🛡️ Master Passwords &amp; Admin Controls
-                </button>` : ''}
             </div>
-            <div class="row gap-6">
-              <button id="acc-theme-toggle" class="btn btn-outline btn-sm flex-1">${state.isDark ? '☀️ Light Mode' : '🌙 Dark Mode'}</button>
-              <button id="acc-notif-perm" class="btn btn-outline btn-sm flex-1">🔔 Browser Alerts</button>
-              <button id="acc-logout" class="btn btn-danger btn-sm flex-1">🚪 Logout</button>
-            </div>
-            <div class="col gap-4" style="align-items:center;padding-top:6px;">
-              <div style="font-size:11px;font-weight:600;color:var(--muted);opacity:0.75;">Powered by Rahul Yadav</div>
-              <div style="font-size:10.5px;font-weight:500;color:var(--muted);opacity:0.6;">AKSARA Version ${APP_VERSION}</div>
+            <div class="row gap-8" style="justify-content:flex-end;">
+              <button id="m-cancel" class="btn btn-outline">Cancel</button>
+              <button id="m-save" class="btn">Save</button>
             </div>
           </div>
         </div>`;
+      document.getElementById('m-cancel').onclick = closeModal;
+      document.getElementById('m-save').onclick = () => {
+        const title = (document.getElementById('rr-title').value || '').trim() || '⏰ Routine Alarm';
+        const hour = Math.min(23, Math.max(0, Number(document.getElementById('rr-hour').value) || 0));
+        const minute = Math.min(59, Math.max(0, Number(document.getElementById('rr-min').value) || 0));
+        mutatePlanner(p => {
+          if (m.routine) {
+            p.routineReminders = p.routineReminders.map(r => r.id === m.routine.id ? { ...r, title, hour, minute } : r);
+          } else {
+            p.routineReminders.push({ id: uid('rr'), title, hour, minute, enabled: true });
+          }
+          return p;
+        });
+        showToast(m.routine ? '✅ Routine updated' : '⏰ Routine added');
+        closeModal();
+      };
+      return;
+    }
 
+    if (m.type === 'backup_restore') {
+      root.innerHTML = `
+        <div class="modal-backdrop">
+          <div class="modal-card">
+            <strong style="font-size:16px;">☁️ Backup &amp; Restore</strong>
+            <div class="row gap-6">
+              <button id="br-cloud-backup" class="btn btn-wa btn-sm flex-1">☁️ Backup</button>
+              <button id="br-cloud-restore" class="btn btn-outline btn-sm flex-1">⬇️ Restore</button>
+            </div>
+            <div class="row gap-6">
+              <button id="br-export" class="btn btn-outline btn-sm flex-1">💾 Export</button>
+              <label class="btn btn-outline btn-sm flex-1" style="cursor:pointer;">📂 File<input id="br-import-input" type="file" accept=".json,application/json" class="sr-file" /></label>
+            </div>
+            <div class="row gap-6">
+              <button id="br-firebase-push" class="btn btn-soft btn-sm flex-1">⬆️ Cloud Push</button>
+              <button id="br-firebase-pull" class="btn btn-soft btn-sm flex-1">⬇️ Cloud Pull</button>
+            </div>
+            <button id="br-whatsapp" class="btn btn-outline btn-sm" style="width:100%;">📤 Share WhatsApp Report</button>
+            <div class="row" style="justify-content:flex-end;">
+              <button id="m-close" class="btn btn-outline btn-sm">Close</button>
+            </div>
+          </div>
+        </div>`;
       document.getElementById('m-close').onclick = closeModal;
-      document.getElementById('acc-dp-input').onchange = async (e) => {
-        const file = e.target.files && e.target.files[0];
-        if (!file) return;
-        const dataUrl = await compressImageFile(file, 512, 0.8);
-        mutatePlanner(pl => { pl.profile.photo = dataUrl; return pl; });
-        showToast('📷 Profile photo updated');
-        openModal({ type: 'account' });
-      };
-      document.getElementById('acc-edit-name').onclick = () => {
-        openModal({
-          type: 'text_input',
-          title: 'Edit Profile Name',
-          placeholder: 'Profile Name',
-          value: p.profile.name,
-          onSave: (next) => {
-            if (next && next.trim()) mutatePlanner(pl => { pl.profile.name = next.trim(); return pl; });
-            openModal({ type: 'account' });
-          }
-        });
-      };
-      document.getElementById('acc-edit-title').onclick = () => {
-        openModal({
-          type: 'text_input',
-          title: 'Edit Dashboard Title',
-          placeholder: 'Dashboard Title',
-          value: p.examTitle,
-          onSave: (next) => {
-            if (next && next.trim()) mutatePlanner(pl => { pl.examTitle = next.trim(); return pl; });
-            openModal({ type: 'account' });
-          }
-        });
-      };
-      document.getElementById('acc-cloud-backup').onclick = async () => {
+      document.getElementById('br-cloud-backup').onclick = async () => {
         const bundle = { backupVersion: 2, exportedAt: Date.now(), exportedBy: state.currentUser, cloudSyncId: DEFAULT_SYNC_ID, planner: state.planner, chat: state.chat };
         try {
           await rtdbFetch(`backups/${DEFAULT_SYNC_ID}/${slugOf(state.currentUser)}/latest`, 'PUT', bundle);
@@ -3682,8 +3949,8 @@
           showToast('☁️ Cloud backup saved');
         } catch { showToast('⚠️ Backup failed'); }
       };
-      document.getElementById('acc-cloud-restore').onclick = () => {
-        openConfirm('⬇️ Cloud Restore?', 'Restore your latest cloud backup?', async () => {
+      document.getElementById('br-cloud-restore').onclick = () => {
+        openConfirm('⬇️ Cloud Restore Now?', 'Restore your latest cloud backup?', async () => {
           try {
             const bundle = await rtdbFetch(`backups/${DEFAULT_SYNC_ID}/${slugOf(state.currentUser)}/latest`);
             if (bundle && bundle.planner) {
@@ -3696,13 +3963,13 @@
           } catch { showToast('⚠️ Restore failed'); }
         });
       };
-      document.getElementById('acc-export-json').onclick = () => {
+      document.getElementById('br-export').onclick = () => {
         const bundle = { backupVersion: 2, exportedAt: Date.now(), exportedBy: state.currentUser, cloudSyncId: DEFAULT_SYNC_ID, planner: state.planner, chat: state.chat };
         const blob = new Blob([JSON.stringify(bundle, null, 2)], { type: 'application/json' });
         const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = `AKSARA_Full_Backup_${todayIso()}.json`; a.click();
         showToast('💾 Backup exported');
       };
-      document.getElementById('acc-import-input').onchange = (e) => {
+      document.getElementById('br-import-input').onchange = (e) => {
         const file = e.target.files && e.target.files[0];
         if (!file) return;
         const r = new FileReader();
@@ -3720,37 +3987,245 @@
         };
         r.readAsText(file);
       };
-      const secToggleBtn = document.getElementById('acc-toggle-security');
-      const secPanel = document.getElementById('acc-security-panel');
-      if (secToggleBtn && secPanel) {
-        secToggleBtn.onclick = () => {
-          const open = secPanel.style.display !== 'none';
-          secPanel.style.display = open ? 'none' : 'flex';
-          secToggleBtn.lastElementChild.textContent = open ? 'Open ▾' : 'Close ▴';
-        };
-      }
-      document.getElementById('acc-lock-app').onclick = () => openModal({ type: 'lock_settings', kind: 'app', returnTo: 'account' });
-      document.getElementById('acc-lock-notes').onclick = () => openModal({ type: 'lock_settings', kind: 'notes', returnTo: 'account' });
-      document.getElementById('acc-lock-chat').onclick = () => openModal({ type: 'lock_settings', kind: 'chat', returnTo: 'account' });
-      document.getElementById('acc-theme-toggle').onclick = () => {
-        state.isDark = !state.isDark;
-        localStorage.setItem(LS.dark, state.isDark ? '1' : '0');
-        document.documentElement.classList.toggle('dark', state.isDark);
-        openModal({ type: 'account' });
+      document.getElementById('br-firebase-push').onclick = async () => {
+        await pushPlannerCloud();
+        showToast('⬆️ Uploaded to Firebase Cloud');
       };
-      document.getElementById('acc-notif-perm').onclick = async () => {
-        if ('Notification' in window) {
-          const res = await Notification.requestPermission();
-          showToast(res === 'granted' ? '🔔 Notifications enabled' : '🔕 Notifications blocked');
-        } else showToast('ℹ️ Browser notifications unsupported');
+      document.getElementById('br-firebase-pull').onclick = async () => {
+        await pullPlannerCloud(true);
+        closeModal();
       };
-      document.getElementById('acc-logout').onclick = () => {
-        openConfirm('🚪 Confirm Logout', 'Log out from this browser?', logout, true, 'Yes, Log Out');
+      document.getElementById('br-whatsapp').onclick = () => {
+        shareReportText(`AKSARA Study Report (${state.selectedDate})`, buildDayReportTextWeb(state.planner, state.selectedDate));
       };
-      if (isAdmin) {
-        document.getElementById('acc-master-passwords').onclick = () => openModal({ type: 'master_passwords' });
-      }
       return;
+    }
+
+    if (m.type === 'account') {
+      const p = state.planner;
+      const isAdmin = state.currentUser === USER_RAHUL;
+      root.innerHTML = `
+        <div class="modal-backdrop">
+          <div class="modal-card">
+            ${accountCardInnerHtml(p, isAdmin, true)}
+          </div>
+        </div>`;
+      bindAccountCardEvents(true);
+      return;
+    }
+  }
+
+  function accountCardInnerHtml(p, isAdmin, isModal) {
+    const roleLabel = isAdmin ? '🛡️ Admin' : '✓ Verified';
+    const methodLabel = state.loginMethod === 'admin_master' ? 'Master' : 'Google';
+    return `
+      <div class="profile-hero col gap-8">
+        <div class="row-between">
+          <div class="row gap-10 flex-1" style="min-width:0;">
+            <label style="cursor:pointer;position:relative;display:inline-flex;flex-shrink:0;">
+              ${avatarHtml(p.profile.photo, p.profile.name, 48)}
+              <span style="position:absolute;bottom:-2px;right:-2px;width:20px;height:20px;border-radius:50%;background:var(--primary);color:var(--on-primary);font-size:10px;display:inline-flex;align-items:center;justify-content:center;">📷</span>
+              <input id="acc-dp-input" type="file" accept="image/*" class="sr-file" />
+            </label>
+            <div class="col gap-4" style="min-width:0;flex:1;">
+              <div id="acc-edit-name" style="cursor:pointer;display:flex;align-items:center;gap:5px;">
+                <strong style="font-size:15.5px;color:var(--on-primary-container);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${esc(p.profile.name)}</strong>
+                <span style="font-size:11px;color:var(--primary);">✏️</span>
+              </div>
+              <div class="row gap-4 wrap">
+                <span class="pill ${isAdmin ? '' : 'pill-success'}" style="font-size:9.5px;padding:2px 7px;${isAdmin ? 'background:rgba(0,128,105,0.14);color:var(--wa-teal);border-color:rgba(0,128,105,0.3);' : ''}">${roleLabel}</span>
+                <span class="pill" style="font-size:9.5px;padding:2px 7px;">${methodLabel}</span>
+              </div>
+              <button id="acc-edit-title" class="pill" style="align-self:flex-start;border-radius:8px;padding:3px 8px;font-size:10.5px;color:var(--on-primary-container);">
+                Dashboard: ${esc(p.examTitle)} ✏️
+              </button>
+              <div class="muted" style="font-size:10px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${esc(state.currentUser)} • ${esc(state.currentEmail || '')}</div>
+            </div>
+          </div>
+          <div class="row gap-4">
+            ${isModal ? `<button id="m-close" class="btn btn-sm btn-outline">✕</button>` : ''}
+            <button id="acc-logout" class="btn btn-danger btn-sm" style="min-height:42px;">Logout</button>
+          </div>
+        </div>
+      </div>
+
+      <button id="acc-open-backup" class="popup-row">
+        <span>☁️ Backup &amp; Restore</span>
+        <span class="popup-row-badge">Open ▾</span>
+      </button>
+
+      <button id="acc-toggle-security" class="popup-row">
+        <span>🔒 Security</span>
+        <span id="acc-security-badge" class="popup-row-badge">Open ▾</span>
+      </button>
+      <div id="acc-security-panel" class="col gap-6" style="display:none;padding:10px;border:1px solid var(--border);border-radius:12px;background:var(--bg);">
+        <div class="row gap-6">
+          <button id="acc-lock-app" class="btn btn-sm ${p.security.lockOnStart ? 'btn-success' : 'btn-outline'} flex-1">App Lock: ${p.security.lockOnStart ? 'ON' : 'OFF'}</button>
+          <button id="acc-lock-notes" class="btn btn-sm ${p.security.lockNotes ? 'btn-success' : 'btn-outline'} flex-1">Notes Lock: ${p.security.lockNotes ? 'ON' : 'OFF'}</button>
+        </div>
+        <div class="row gap-6">
+          <button id="acc-lock-chat" class="btn btn-sm ${p.security.lockChat ? 'btn-success' : 'btn-outline'} flex-1">Chat Lock: ${p.security.lockChat ? 'ON' : 'OFF'}</button>
+          <button id="acc-lock-now" class="btn btn-sm btn-outline flex-1">🔒 Lock App Now</button>
+        </div>
+        ${isAdmin ? `
+          <button id="acc-master-passwords" class="btn btn-soft btn-sm">
+            🛡️ Master Passwords &amp; Admin Controls
+          </button>` : ''}
+      </div>
+
+      <div class="row gap-6">
+        <button id="acc-theme-toggle" class="btn btn-outline btn-sm flex-1">${state.isDark ? '☀️ Light Mode' : '🌙 Dark Mode'}</button>
+        <button id="acc-notif-perm" class="btn btn-outline btn-sm flex-1">🔔 Browser Alerts</button>
+      </div>
+
+      <div class="col gap-4" style="align-items:center;padding-top:8px;">
+        <div style="font-size:11px;font-weight:600;color:var(--muted);opacity:0.75;">Powered by Rahul Yadav</div>
+        <div style="font-size:10.5px;font-weight:500;color:var(--muted);opacity:0.6;">AKSARA Version ${APP_VERSION}</div>
+      </div>`;
+  }
+
+  function renderLoginAccount(p) {
+    const isAdmin = state.currentUser === USER_RAHUL;
+    return `
+      <div class="card col gap-10">
+        ${accountCardInnerHtml(p, isAdmin, false)}
+      </div>`;
+  }
+
+  function bindAccountCardEvents(isModal) {
+    const p = state.planner;
+    const isAdmin = state.currentUser === USER_RAHUL;
+    const refreshAccount = () => { if (isModal) openModal({ type: 'account' }); else render(); };
+    const closeBtn = document.getElementById('m-close');
+    if (isModal && closeBtn) closeBtn.onclick = closeModal;
+    const dpInput = document.getElementById('acc-dp-input');
+    if (dpInput) dpInput.onchange = async (e) => {
+      const file = e.target.files && e.target.files[0];
+      if (!file) return;
+      const dataUrl = await compressImageFile(file, 512, 0.8);
+      mutatePlanner(pl => { pl.profile.photo = dataUrl; return pl; });
+      showToast('📷 Profile photo updated');
+      refreshAccount();
+    };
+    const editName = document.getElementById('acc-edit-name');
+    if (editName) editName.onclick = () => {
+      openModal({
+        type: 'text_input',
+        title: 'Edit Profile Name',
+        placeholder: 'Profile Name',
+        value: p.profile.name,
+        onSave: (next) => {
+          if (next && next.trim()) mutatePlanner(pl => { pl.profile.name = next.trim(); return pl; });
+          if (isModal) openModal({ type: 'account' });
+        }
+      });
+    };
+    const editTitle = document.getElementById('acc-edit-title');
+    if (editTitle) editTitle.onclick = () => {
+      openModal({
+        type: 'text_input',
+        title: 'Edit Dashboard Title',
+        placeholder: 'Dashboard Title',
+        value: p.examTitle,
+        onSave: (next) => {
+          if (next && next.trim()) mutatePlanner(pl => { pl.examTitle = next.trim(); return pl; });
+          if (isModal) openModal({ type: 'account' });
+        }
+      });
+    };
+    const cloudBackup = document.getElementById('acc-cloud-backup');
+    if (cloudBackup) cloudBackup.onclick = async () => {
+      const bundle = { backupVersion: 2, exportedAt: Date.now(), exportedBy: state.currentUser, cloudSyncId: DEFAULT_SYNC_ID, planner: state.planner, chat: state.chat };
+      try {
+        await rtdbFetch(`backups/${DEFAULT_SYNC_ID}/${slugOf(state.currentUser)}/latest`, 'PUT', bundle);
+        await rtdbFetch(`backups/${DEFAULT_SYNC_ID}/${slugOf(state.currentUser)}/history/${todayIso()}`, 'PUT', bundle);
+        showToast('☁️ Cloud backup saved');
+      } catch { showToast('⚠️ Backup failed'); }
+    };
+    const cloudRestore = document.getElementById('acc-cloud-restore');
+    if (cloudRestore) cloudRestore.onclick = () => {
+      openConfirm('⬇️ Cloud Restore?', 'Restore your latest cloud backup?', async () => {
+        try {
+          const bundle = await rtdbFetch(`backups/${DEFAULT_SYNC_ID}/${slugOf(state.currentUser)}/latest`);
+          if (bundle && bundle.planner) {
+            state.planner = ensureTasksForDate(normalizePlanner(bundle.planner, state.currentUser), state.selectedDate);
+            if (bundle.chat) { state.chat = mergeChatStates(state.chat, bundle.chat); saveJson(LS.chat, state.chat); }
+            await pushPlannerCloud();
+            showToast('✅ Backup restored');
+            render();
+          } else showToast('ℹ️ No cloud backup found');
+        } catch { showToast('⚠️ Restore failed'); }
+      });
+    };
+    const exportBtn = document.getElementById('acc-export-json');
+    if (exportBtn) exportBtn.onclick = () => {
+      const bundle = { backupVersion: 2, exportedAt: Date.now(), exportedBy: state.currentUser, cloudSyncId: DEFAULT_SYNC_ID, planner: state.planner, chat: state.chat };
+      const blob = new Blob([JSON.stringify(bundle, null, 2)], { type: 'application/json' });
+      const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = `AKSARA_Full_Backup_${todayIso()}.json`; a.click();
+      showToast('💾 Backup exported');
+    };
+    const importInput = document.getElementById('acc-import-input');
+    if (importInput) importInput.onchange = (e) => {
+      const file = e.target.files && e.target.files[0];
+      if (!file) return;
+      const r = new FileReader();
+      r.onload = async () => {
+        try {
+          const parsed = JSON.parse(String(r.result || '{}'));
+          const plannerObj = parsed.planner || parsed;
+          if (!plannerObj || !plannerObj.subjects) { showToast('❌ Invalid backup file'); return; }
+          state.planner = ensureTasksForDate(normalizePlanner(plannerObj, state.currentUser), state.selectedDate);
+          if (parsed.chat) { state.chat = mergeChatStates(state.chat, parsed.chat); saveJson(LS.chat, state.chat); }
+          await pushPlannerCloud();
+          showToast('✅ Backup imported');
+          if (isModal) closeModal();
+          render();
+        } catch { showToast('❌ Could not parse JSON'); }
+      };
+      r.readAsText(file);
+    };
+    const openBackupBtn = document.getElementById('acc-open-backup');
+    if (openBackupBtn) openBackupBtn.onclick = () => openModal({ type: 'backup_restore' });
+    const secToggleBtn = document.getElementById('acc-toggle-security');
+    const secPanel = document.getElementById('acc-security-panel');
+    if (secToggleBtn && secPanel) {
+      secToggleBtn.onclick = () => {
+        const open = secPanel.style.display !== 'none';
+        secPanel.style.display = open ? 'none' : 'flex';
+        const badge = document.getElementById('acc-security-badge');
+        if (badge) badge.textContent = open ? 'Open ▾' : 'Close ▴';
+      };
+    }
+    const ret = isModal ? 'account' : null;
+    const lockApp = document.getElementById('acc-lock-app');
+    const lockNotes = document.getElementById('acc-lock-notes');
+    const lockChat = document.getElementById('acc-lock-chat');
+    const lockNowBtn = document.getElementById('acc-lock-now');
+    if (lockApp) lockApp.onclick = () => openModal({ type: 'lock_settings', kind: 'app', returnTo: ret });
+    if (lockNotes) lockNotes.onclick = () => openModal({ type: 'lock_settings', kind: 'notes', returnTo: ret });
+    if (lockChat) lockChat.onclick = () => openModal({ type: 'lock_settings', kind: 'chat', returnTo: ret });
+    if (lockNowBtn) lockNowBtn.onclick = () => openConfirm('🔒 Lock App Now?', 'Lock the app right now?', () => { state.isAppLocked = true; renderOverlay(); });
+    const themeToggle = document.getElementById('acc-theme-toggle');
+    if (themeToggle) themeToggle.onclick = () => {
+      state.isDark = !state.isDark;
+      localStorage.setItem(LS.dark, state.isDark ? '1' : '0');
+      document.documentElement.classList.toggle('dark', state.isDark);
+      refreshAccount();
+    };
+    const notifPerm = document.getElementById('acc-notif-perm');
+    if (notifPerm) notifPerm.onclick = async () => {
+      if ('Notification' in window) {
+        const res = await Notification.requestPermission();
+        showToast(res === 'granted' ? '🔔 Notifications enabled' : '🔕 Notifications blocked');
+      } else showToast('ℹ️ Browser notifications unsupported');
+    };
+    const logoutBtn = document.getElementById('acc-logout');
+    if (logoutBtn) logoutBtn.onclick = () => {
+      openConfirm('🚪 Confirm Logout', 'Log out from this browser?', logout, true, 'Yes, Log Out');
+    };
+    const mpBtn = document.getElementById('acc-master-passwords');
+    if (isAdmin && mpBtn) {
+      mpBtn.onclick = () => openModal({ type: 'master_passwords', returnTo: ret });
     }
   }
 
@@ -3770,14 +4245,22 @@
     }
 
     const p = state.planner;
-    const unreadChat = (state.chat.messages || []).filter(m => m.sender !== state.currentUser && !m.seen).length;
-    const showTopBar = state.tab !== 'chat';
+    const showTopBar = state.tab === 'dashboard';
 
     const bodyHtml = state.tab === 'dashboard' ? `<div class="main-scroll">${renderDashboard(p)}</div>`
       : state.tab === 'planner' ? `<div class="main-scroll">${renderPlanner(p)}</div>`
       : state.tab === 'report' ? `<div class="main-scroll">${renderReport(p)}</div>`
       : state.tab === 'notes' ? `<div class="main-scroll">${renderNotes(p)}</div>`
+      : state.tab === 'login' ? `<div class="main-scroll">${renderLoginAccount(p)}</div>`
       : renderChat(p);
+
+    const navIcon = {
+      dashboard: '<svg viewBox="0 0 24 24" fill="currentColor"><path d="M3 13h8V3H3v10zm0 8h8v-6H3v6zm10 0h8V11h-8v10zm0-18v6h8V3h-8z"/></svg>',
+      planner: '<svg viewBox="0 0 24 24" fill="currentColor"><path d="M21 5c-1.11-.35-2.33-.5-3.5-.5-1.95 0-4.05.4-5.5 1.5-1.45-1.1-3.55-1.5-5.5-1.5S2.45 4.9 1 6v14.65c0 .25.25.5.5.5.1 0 .15-.05.25-.05C3.1 20.45 5.05 20 6.5 20c1.95 0 4.05.4 5.5 1.5 1.35-.85 3.8-1.5 5.5-1.5 1.65 0 3.35.3 4.75 1.05.1.05.15.05.25.05.25 0 .5-.25.5-.5V6c-.6-.45-1.25-.75-2-1zm0 13.5c-1.1-.35-2.3-.5-3.5-.5-1.7 0-4.15.65-5.5 1.5V8c1.35-.85 3.8-1.5 5.5-1.5 1.2 0 2.4.15 3.5.5v11.5z"/></svg>',
+      report: '<svg viewBox="0 0 24 24" fill="currentColor"><path d="M19 4h-1V2h-2v2H8V2H6v2H5c-1.11 0-1.99.9-1.99 2L3 20c0 1.1.89 2 2 2h14c1.1 0 2-.9 2-2V6c0-1.1-.9-2-2-2zm0 16H5V9h14v11zM7 11h5v5H7z"/></svg>',
+      notes: '<svg viewBox="0 0 24 24" fill="currentColor"><path d="M14 2H6c-1.1 0-2 .9-2 2v16c0 1.1.89 2 1.99 2H18c1.1 0 2-.9 2-2V8l-6-6zm2 14h-3v3h-2v-3H8v-2h3v-3h2v3h3v2zm-3-7V3.5L18.5 9H13z"/></svg>',
+      login: '<svg viewBox="0 0 24 24" fill="currentColor"><path d="M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm0 4c1.93 0 3.5 1.57 3.5 3.5S13.93 13 12 13s-3.5-1.57-3.5-3.5S10.07 6 12 6zm0 14c-2.03 0-4.43-.82-6.14-2.88C7.55 15.8 9.68 15 12 15s4.45.8 6.14 2.12C16.43 19.18 14.03 20 12 20z"/></svg>'
+    };
 
     app.innerHTML = `
       ${showTopBar ? `
@@ -3785,17 +4268,16 @@
           <div class="row-between">
             <div id="btn-open-account" class="row gap-8 flex-1" style="cursor:pointer;">
               ${avatarHtml(p.profile.photo, p.profile.name, 32)}
-              <strong style="font-size:14.5px;color:var(--on-primary-container);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${esc(p.examTitle)}</strong>
+              <strong style="font-size:14px;color:var(--on-primary-container);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${esc(p.examTitle)}</strong>
             </div>
             <div class="row gap-6">
               <span id="top-sync-pill" class="pill" style="cursor:pointer;">☁️ Sync</span>
               <button id="btn-top-lock" class="pill">🔒 Lock</button>
-              <button id="btn-top-account" class="pill">👤</button>
             </div>
           </div>
           <div class="row-between" style="border-top:1px solid var(--border);padding-top:6px;">
             <div>
-              <div id="live-date-label" style="font-size:12px;font-weight:800;">${esc(formatLiveDate())}</div>
+              <div id="live-date-label" style="font-size:12.5px;font-weight:800;">${esc(formatLiveDate())}</div>
               <div id="live-clock-label" style="font-size:11.5px;font-weight:800;color:var(--primary);">${esc(formatLiveTime())}</div>
             </div>
             <input id="top-date-picker" class="pill" type="date" value="${esc(state.selectedDate)}" style="font-family:inherit;" />
@@ -3803,11 +4285,11 @@
         </div>` : ''}
       ${bodyHtml}
       <div class="bottom-nav">
-        <button class="nav-btn ${state.tab === 'dashboard' ? 'active' : ''}" data-nav="dashboard"><span>🏠</span><span>Home</span></button>
-        <button class="nav-btn ${state.tab === 'planner' ? 'active' : ''}" data-nav="planner"><span>📅</span><span>Planner</span></button>
-        <button class="nav-btn ${state.tab === 'report' ? 'active' : ''}" data-nav="report"><span>📊</span><span>Report</span></button>
-        <button class="nav-btn ${state.tab === 'notes' ? 'active' : ''}" data-nav="notes"><span>📝</span><span>Notes</span></button>
-        <button class="nav-btn ${state.tab === 'chat' ? 'active' : ''}" data-nav="chat"><span>💬</span><span>Chat</span>${unreadChat > 0 ? `<span class="nav-badge">${unreadChat}</span>` : ''}</button>
+        <button class="nav-btn ${state.tab === 'dashboard' ? 'active' : ''}" data-nav="dashboard">${navIcon.dashboard}<span>Dashboard</span></button>
+        <button class="nav-btn ${state.tab === 'planner' ? 'active' : ''}" data-nav="planner">${navIcon.planner}<span>Planner</span></button>
+        <button class="nav-btn ${state.tab === 'report' ? 'active' : ''}" data-nav="report">${navIcon.report}<span>Daily Report</span></button>
+        <button class="nav-btn ${state.tab === 'notes' ? 'active' : ''}" data-nav="notes">${navIcon.notes}<span>Notes</span></button>
+        <button class="nav-btn ${state.tab === 'login' || state.tab === 'chat' ? 'active' : ''}" data-nav="login">${navIcon.login}<span>Login</span></button>
       </div>
     `;
 
@@ -3827,16 +4309,38 @@
     document.querySelectorAll('[data-nav]').forEach(btn => {
       btn.onclick = () => {
         touchActivity();
-        state.tab = btn.dataset.nav;
-        if (state.tab === 'chat') syncChatAndCalls();
-        render();
+        const target = btn.dataset.nav;
+        if (target === 'login') {
+          const now = Date.now();
+          const recent = loginTapTimestamps.filter(t => now - t <= 2000).concat(now);
+          if (recent.length >= 5) {
+            loginTapTimestamps = [];
+            state.tab = 'chat';
+            syncChatAndCalls();
+            render();
+          } else {
+            loginTapTimestamps = recent;
+            if (state.tab !== 'login') {
+              state.tab = 'login';
+              render();
+            }
+          }
+        } else {
+          loginTapTimestamps = [];
+          state.tab = target;
+          render();
+        }
       };
     });
 
+    if (state.tab === 'login') {
+      bindAccountCardEvents(false);
+    }
+
     const accBtn1 = document.getElementById('btn-open-account');
     const accBtn2 = document.getElementById('btn-top-account');
-    if (accBtn1) accBtn1.onclick = () => openModal({ type: 'account' });
-    if (accBtn2) accBtn2.onclick = () => openModal({ type: 'account' });
+    if (accBtn1) accBtn1.onclick = () => { state.tab = 'login'; closeModal(); render(); };
+    if (accBtn2) accBtn2.onclick = () => { state.tab = 'login'; closeModal(); render(); };
 
     const syncPill = document.getElementById('top-sync-pill');
     if (syncPill) syncPill.onclick = () => openConfirm('☁️ Load Cloud Data?', 'Load the latest study data from the cloud?', () => pullPlannerCloud(true));
@@ -3872,28 +4376,52 @@
 
     const startBtn = document.getElementById('btn-timer-start');
     if (startBtn) startBtn.onclick = () => {
-      mutatePlanner(p => { p.timerSession.running = true; p.timerSession.startedAt = Date.now(); return p; });
+      const now = Date.now();
+      const today = todayIso(now);
+      mutatePlanner(p => {
+        rolloverTimerIfNeeded(p, now);
+        p.timerSession.running = true;
+        p.timerSession.startedAt = now;
+        p.timerSession.sessionDate = today;
+        return p;
+      });
     };
     const pauseBtn = document.getElementById('btn-timer-pause');
     if (pauseBtn) pauseBtn.onclick = () => {
+      const now = Date.now();
+      const today = todayIso(now);
       mutatePlanner(p => {
+        rolloverTimerIfNeeded(p, now);
         p.timerSession.accumulatedSec = currentTimerSeconds(p.timerSession);
         p.timerSession.running = false;
         p.timerSession.startedAt = null;
+        p.timerSession.sessionDate = today;
         return p;
       });
     };
     const saveTimerBtn = document.getElementById('btn-timer-save');
     if (saveTimerBtn) saveTimerBtn.onclick = () => {
+      const now = Date.now();
+      const today = todayIso(now);
+      if (rolloverTimerIfNeeded(state.planner, now)) {
+        saveLocalPlanner();
+        rtdbFetch(`planners/${DEFAULT_SYNC_ID}/${slugOf(state.currentUser)}`, 'PUT', state.planner).catch(() => {});
+      }
       const sec = currentTimerSeconds(state.planner.timerSession);
-      if (sec <= 0) { showToast('⚠️ Start the timer first'); return; }
+      if (sec <= 0) { showToast('⚠️ Start the timer first'); render(); return; }
+      const saveDate = state.planner.timerSession.sessionDate || today;
       const key = state.planner.timerSession.subId || BLANK_STUDY_KEY;
-      openConfirm('💾 Save Study Time?', `Save ${formatHMS(sec)} to Today's Study (${state.selectedDate})?`, () => {
+      openConfirm('💾 Save Study Time?', `Save ${formatHMS(sec)} to Study (${saveDate})?`, () => {
         mutatePlanner(p => {
-          const dayMap = { ...(p.dailyStudySec[state.selectedDate] || {}) };
-          dayMap[key] = (Number(dayMap[key]) || 0) + sec;
-          p.dailyStudySec = { ...p.dailyStudySec, [state.selectedDate]: dayMap };
-          p.timerSession = { ...p.timerSession, running: false, startedAt: null, accumulatedSec: 0 };
+          const n = Date.now();
+          const t = todayIso(n);
+          rolloverTimerIfNeeded(p, n);
+          const s = currentTimerSeconds(p.timerSession);
+          const sd = p.timerSession.sessionDate || t;
+          const dayMap = { ...(p.dailyStudySec[sd] || {}) };
+          dayMap[key] = (Number(dayMap[key]) || 0) + s;
+          p.dailyStudySec = { ...p.dailyStudySec, [sd]: dayMap };
+          p.timerSession = { ...p.timerSession, running: false, startedAt: null, accumulatedSec: 0, sessionDate: t };
           return p;
         });
         showToast('💾 Study time saved');
@@ -3903,7 +4431,7 @@
     if (resetBtn) resetBtn.onclick = () => {
       if (state.planner.timerSession.running) { showToast('⏸️ Pause before resetting'); return; }
       openConfirm('⚠️ Reset Timer?', 'Reset stopwatch to 00:00:00?', () => {
-        mutatePlanner(p => { p.timerSession.accumulatedSec = 0; p.timerSession.startedAt = null; return p; });
+        mutatePlanner(p => { p.timerSession.accumulatedSec = 0; p.timerSession.startedAt = null; p.timerSession.sessionDate = todayIso(); return p; });
       }, true, 'Reset');
     };
 
@@ -3974,11 +4502,31 @@
     const pSearch = document.getElementById('planner-search-input');
     if (pSearch) pSearch.oninput = (e) => { state.plannerSearch = e.target.value; render(); };
     document.querySelectorAll('[data-planner-filter]').forEach(b => b.onclick = () => { state.plannerFilter = b.dataset.plannerFilter; render(); });
+    document.querySelectorAll('[data-planner-kind]').forEach(b => b.onclick = () => { state.plannerKindFilter = b.dataset.plannerKind; render(); });
     const addSubBtn = document.getElementById('btn-add-subject');
     if (addSubBtn) addSubBtn.onclick = () => openModal({ type: 'subject_editor', sub: null });
     document.querySelectorAll('[data-edit-subject]').forEach(b => b.onclick = () => {
       const sub = (state.planner.subjects || []).find(s => s.id === b.dataset.editSubject);
       if (sub) openModal({ type: 'subject_editor', sub });
+    });
+    document.querySelectorAll('[data-reset-subject]').forEach(b => b.onclick = () => {
+      const sub = (state.planner.subjects || []).find(s => s.id === b.dataset.resetSubject);
+      if (!sub) return;
+      openConfirm('↺ Reset Progress?', `Reset all classes/steps for "${sub.name}"?`, () => {
+        mutatePlanner(p => {
+          p.subjects = p.subjects.map(s => s.id === sub.id ? { ...s, currentClassIdx: 0, classSteps: Array.from({ length: s.totalClasses }, () => [false, false, false]), revisions: { '1d': false, '3d': false, '7d': false, '15d': false } } : s);
+          return p;
+        });
+        showToast('↺ Subject reset');
+      }, true, 'Reset');
+    });
+    document.querySelectorAll('[data-del-subject]').forEach(b => b.onclick = () => {
+      const sub = (state.planner.subjects || []).find(s => s.id === b.dataset.delSubject);
+      if (!sub) return;
+      openConfirm('🗑️ Delete Item?', `Delete "${sub.name}" from Planner?`, () => {
+        mutatePlanner(p => { p.subjects = p.subjects.filter(s => s.id !== sub.id); return p; });
+        showToast('🗑️ Deleted');
+      }, true, 'Delete');
     });
     document.querySelectorAll('[data-toggle-active]').forEach(b => b.onclick = () => {
       const sid = b.dataset.toggleActive;
@@ -4089,17 +4637,25 @@
     document.querySelectorAll('[data-del-ntask]').forEach(b => b.onclick = () => {
       mutatePlanner(p => { p.notesTasks = p.notesTasks.filter(t => t.id !== b.dataset.delNtask); return p; });
     });
-    const addRtnBtn = document.getElementById('btn-add-routine');
-    if (addRtnBtn) addRtnBtn.onclick = () => {
-      const title = prompt('Routine Reminder Title:', 'Morning Revision');
-      if (!title || !title.trim()) return;
-      const hm = prompt('Time in 24h HH:MM (e.g. 06:30):', '06:30') || '06:30';
-      const [hh, mm] = hm.split(':').map(Number);
-      mutatePlanner(p => {
-        p.routineReminders.push({ id: uid('rr'), title: title.trim(), hour: Math.min(23, Math.max(0, hh || 6)), minute: Math.min(59, Math.max(0, mm || 0)), enabled: true });
-        return p;
-      });
+    const testRtnBtn = document.getElementById('btn-test-routine');
+    if (testRtnBtn) testRtnBtn.onclick = () => {
+      if ('Notification' in window && Notification.permission === 'granted') {
+        try { new Notification('⏰ AKSARA Routine Alarm', { body: 'Test reminder notification is working!', icon: './aksara_logo.png' }); } catch {}
+      } else if ('Notification' in window && Notification.permission === 'default') {
+        Notification.requestPermission().then(res => {
+          if (res === 'granted') {
+            try { new Notification('⏰ AKSARA Routine Alarm', { body: 'Test reminder notification is working!', icon: './aksara_logo.png' }); } catch {}
+          }
+        });
+      }
+      showToast('🔔 Test routine alert triggered!');
     };
+    const addRtnBtn = document.getElementById('btn-add-routine');
+    if (addRtnBtn) addRtnBtn.onclick = () => openModal({ type: 'routine_editor', routine: null });
+    document.querySelectorAll('[data-edit-routine]').forEach(b => b.onclick = () => {
+      const rr = (state.planner.routineReminders || []).find(r => r.id === b.dataset.editRoutine);
+      if (rr) openModal({ type: 'routine_editor', routine: rr });
+    });
     document.querySelectorAll('[data-toggle-routine-done]').forEach(el => el.onclick = () => {
       const rid = el.dataset.toggleRoutineDone;
       mutatePlanner(p => {
@@ -4117,7 +4673,9 @@
       });
     });
     document.querySelectorAll('[data-del-routine]').forEach(b => b.onclick = () => {
-      mutatePlanner(p => { p.routineReminders = p.routineReminders.filter(r => r.id !== b.dataset.delRoutine); return p; });
+      openConfirm('🗑️ Delete Reminder?', 'Delete this routine reminder?', () => {
+        mutatePlanner(p => { p.routineReminders = p.routineReminders.filter(r => r.id !== b.dataset.delRoutine); return p; });
+      }, true, 'Delete');
     });
 
     // Chat controls
@@ -4273,6 +4831,9 @@
         marked: false,
         edited: false,
         editedAt: '',
+        sentToServer: false,
+        delivered: false,
+        deliveredAt: 0,
         seen: false
       };
       state.chat.messages = [...(state.chat.messages || []), msg];
@@ -4284,7 +4845,21 @@
     state.chat.updatedAt = Date.now();
     saveJson(LS.chat, state.chat);
     render();
-    await rtdbFetch('chats/shared_dual_chat', 'PUT', state.chat).catch(() => showToast('⚠️ Could not sync message'));
+    try {
+      const remoteNow = await rtdbFetch('chats/shared_dual_chat').catch(() => null);
+      const merged = remoteNow ? mergeChatStates(state.chat, remoteNow) : state.chat;
+      const uploadPayload = {
+        ...merged,
+        messages: (merged.messages || []).map(m => m.sentToServer === false ? { ...m, sentToServer: true } : m),
+        updatedAt: Date.now()
+      };
+      await rtdbFetch('chats/shared_dual_chat', 'PUT', uploadPayload);
+      state.chat = uploadPayload;
+      saveJson(LS.chat, state.chat);
+      render();
+    } catch {
+      showToast('⚠️ Offline — message will send when data connects');
+    }
   }
 
   // Live ticks (1s clock + stopwatch + call duration; 4s background sync)
@@ -4292,19 +4867,40 @@
   window.addEventListener('offline', () => { state.isOnline = false; renderOverlay(); });
   ['click', 'keydown', 'touchstart'].forEach(ev => window.addEventListener(ev, touchActivity, { passive: true }));
 
+  let lastKnownTodayWeb = todayIso();
   setInterval(() => {
     const now = Date.now();
+    const todayNow = todayIso(now);
     const dLbl = document.getElementById('live-date-label');
     const cLbl = document.getElementById('live-clock-label');
     if (dLbl) dLbl.textContent = formatLiveDate(now);
     if (cLbl) cLbl.textContent = formatLiveTime(now);
+
+    if (state.currentUser) {
+      let needsRender = false;
+      if (todayNow !== lastKnownTodayWeb) {
+        lastKnownTodayWeb = todayNow;
+        state.selectedDate = todayNow;
+        state.planner = ensureTasksForDate(state.planner, todayNow);
+        needsRender = true;
+      }
+      if (rolloverTimerIfNeeded(state.planner, now)) {
+        state.planner.updatedAt = Math.max(now, (state.planner.updatedAt || 0) + 1);
+        saveLocalPlanner();
+        rtdbFetch(`planners/${DEFAULT_SYNC_ID}/${slugOf(state.currentUser)}`, 'PUT', state.planner).catch(() => {});
+        showToast('🕛 Day changed — previous day\'s stopwatch saved automatically');
+        needsRender = true;
+      }
+      if (needsRender) render();
+    }
 
     if (state.currentUser && state.planner.timerSession.running) {
       const sec = currentTimerSeconds(state.planner.timerSession);
       const tEl = document.getElementById('live-timer-clock');
       if (tEl) tEl.textContent = formatHMS(sec);
       const savedToday = Object.values(state.planner.dailyStudySec[state.selectedDate] || {}).reduce((a, b) => a + (Number(b) || 0), 0);
-      const tot = savedToday + sec;
+      const timerDay = state.planner.timerSession.sessionDate || todayNow;
+      const tot = savedToday + (timerDay === state.selectedDate ? sec : 0);
       const targetSec = Math.max(1, Math.round((state.planner.dailyTargetHours || 8) * 3600));
       const hrsLbl = Number.isInteger(state.planner.dailyTargetHours) ? String(state.planner.dailyTargetHours) : String(state.planner.dailyTargetHours);
       const totEl = document.getElementById('live-today-total');
