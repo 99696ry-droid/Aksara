@@ -1411,4 +1411,42 @@ class ExampleUnitTest {
         assertTrue(html.contains("admin_system_backup"))
         assertTrue(html.contains("dailyStudyUpdatedAt"))
     }
+
+    @Test
+    fun timerRollover_multiDayRunningNeverFillsIntermediateMissedDaysWith86400() {
+        val startCal = PlannerFormatting.istCalendar(0L).apply {
+            set(2026, 11, 21, 23, 0, 0)
+            set(java.util.Calendar.MILLISECOND, 0)
+        }
+        val nowCal = PlannerFormatting.istCalendar(0L).apply {
+            set(2026, 11, 26, 0, 5, 0)
+            set(java.util.Calendar.MILLISECOND, 0)
+        }
+        val initial = PlannerAppData(
+            owner = "Rahul Yadav",
+            subjects = listOf(SubjectItem(id = "sub_1", name = "SOM", totalClasses = 5)),
+            dailyStudySec = mapOf("2026-12-21" to mapOf("sub_1" to 300L)),
+            timerSession = TimerSession(
+                running = true,
+                startedAt = startCal.timeInMillis,
+                accumulatedSec = 600L,
+                subId = "sub_1",
+                sessionDate = "2026-12-21"
+            )
+        )
+        val (rolled, changed) = TimerRolloverHelper.rolloverToToday(initial, "2026-12-26", nowCal.timeInMillis)
+        assertTrue(changed)
+        // Only startedDay gets credited (300 + 600 + 3600 = 4500s)
+        assertEquals(4500L, rolled.dailyStudySec["2026-12-21"]?.get("sub_1"))
+        // Skipped intermediate days MUST NOT be fabricated with 86400s
+        assertNull(rolled.dailyStudySec["2026-12-22"])
+        assertNull(rolled.dailyStudySec["2026-12-23"])
+        assertNull(rolled.dailyStudySec["2026-12-24"])
+        assertNull(rolled.dailyStudySec["2026-12-25"])
+        assertNull(rolled.dailyStudySec["2026-12-26"])
+        assertFalse(rolled.timerSession.running)
+        assertNull(rolled.timerSession.startedAt)
+        assertEquals(0L, rolled.timerSession.accumulatedSec)
+        assertEquals("2026-12-26", rolled.timerSession.sessionDate)
+    }
 }

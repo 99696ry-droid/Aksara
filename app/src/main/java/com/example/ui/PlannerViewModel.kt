@@ -1421,17 +1421,13 @@ class PlannerViewModel(application: Application) : AndroidViewModel(application)
         forceMerge: Boolean = false
     ) = plannerPullMutex.withLock {
         val hadPendingLocal = storage.isPendingPlannerPush(userName)
-        if (hadPendingLocal) {
-            flushPendingPlannerPush(userName)
-        }
-        val stillPendingLocal = storage.isPendingPlannerPush(userName)
         val syncKey = "${syncId}_${userName}"
         if (lastPlannerSyncKey != syncKey) {
             lastPlannerSyncKey = syncKey
             lastPlannerETag = null
             lastKnownRemoteUpdatedAt = 0L
         }
-        val reqEtag = if (notify || bypassETag || forceMerge || stillPendingLocal) null else lastPlannerETag
+        val reqEtag = if (notify || bypassETag || forceMerge || hadPendingLocal) null else lastPlannerETag
         rtdb.fetchPlannerWithETag(syncId, userName, reqEtag).fold(
             onSuccess = { fetchRes ->
                 if (_uiState.value.currentUser != userName) return@withLock
@@ -1439,7 +1435,7 @@ class PlannerViewModel(application: Application) : AndroidViewModel(application)
                     val localNow = _uiState.value.plannerData
                     val hasLocalNow = storage.hasSavedUserPlanner(userName) &&
                         (localNow.updatedAt > 0L || localNow.plannerResetAt > 0L)
-                    if (storage.isPendingPlannerPush(userName) ||
+                    if (hadPendingLocal || storage.isPendingPlannerPush(userName) ||
                         (hasLocalNow && lastKnownRemoteUpdatedAt > 0L && localNow.updatedAt > lastKnownRemoteUpdatedAt)
                     ) {
                         storage.setPendingPlannerPush(userName, true)
@@ -1471,7 +1467,7 @@ class PlannerViewModel(application: Application) : AndroidViewModel(application)
                 } else rawLocal
                 val hasLocalSaved = storage.hasSavedUserPlanner(userName) &&
                     (local.updatedAt > 0L || local.plannerResetAt > 0L)
-                val needsSafeMerge = forceMerge || stillPendingLocal || hadPendingLocal
+                val needsSafeMerge = forceMerge || hadPendingLocal || storage.isPendingPlannerPush(userName)
 
                 when {
                     remote == null -> {
@@ -1547,9 +1543,14 @@ class PlannerViewModel(application: Application) : AndroidViewModel(application)
                         if (notify) showToast("☁️ Clean planner state synced to cloud")
                     }
                     remote.plannerResetAt > local.plannerResetAt -> {
-                        val hydrated = ensureTasksForDate(remote, _uiState.value.selectedDate)
+                        val todayNow = PlannerFormatting.todayIso()
+                        val (hydrated, didRollRemote) = TimerRolloverHelper.rolloverToToday(
+                            ensureTasksForDate(remote, _uiState.value.selectedDate),
+                            todayNow
+                        )
                         storage.saveUserPlanner(userName, hydrated)
-                        storage.setPendingPlannerPush(userName, false)
+                        storage.setPendingPlannerPush(userName, didRollRemote)
+                        if (didRollRemote) flushPendingPlannerPush(userName)
                         val validSub = resolveActiveTimerSubId(hydrated)
                         _uiState.update {
                             it.copy(
@@ -3288,11 +3289,16 @@ class PlannerViewModel(application: Application) : AndroidViewModel(application)
                     importAdminSystemBackupJsonString(rawJson)
                 } else {
                     val nowTs = System.currentTimeMillis()
+                    val todayNow = PlannerFormatting.todayIso(nowTs)
+                    val safeSubId = adminBundle.userPlanner.timerSession.subId
+                        ?.takeIf { id -> adminBundle.userPlanner.subjects.any { it.id == id } }
+                        ?: DefaultCivilData.BLANK_STUDY_KEY
                     val normalized = ensureTasksForDate(
                         adminBundle.userPlanner.copy(
                             owner = user,
                             updatedAt = nowTs,
-                            plannerResetAt = nowTs
+                            plannerResetAt = nowTs,
+                            timerSession = TimerSession(subId = safeSubId, sessionDate = todayNow)
                         ),
                         _uiState.value.selectedDate
                     )
@@ -3318,11 +3324,16 @@ class PlannerViewModel(application: Application) : AndroidViewModel(application)
             val bundle = PlannerJsonCodec.fullBackupFromJson(parsedObj, user)
             if (bundle != null) {
                 val nowTs = System.currentTimeMillis()
+                val todayNow = PlannerFormatting.todayIso(nowTs)
+                val safeSubId = bundle.planner.timerSession.subId
+                    ?.takeIf { id -> bundle.planner.subjects.any { it.id == id } }
+                    ?: DefaultCivilData.BLANK_STUDY_KEY
                 val normalized = ensureTasksForDate(
                     bundle.planner.copy(
                         owner = user,
                         updatedAt = nowTs,
-                        plannerResetAt = nowTs
+                        plannerResetAt = nowTs,
+                        timerSession = TimerSession(subId = safeSubId, sessionDate = todayNow)
                     ),
                     _uiState.value.selectedDate
                 )
@@ -3440,19 +3451,28 @@ class PlannerViewModel(application: Application) : AndroidViewModel(application)
         val state = _uiState.value
         val syncId = state.cloudSyncId
         val nowTs = System.currentTimeMillis()
+        val todayNow = PlannerFormatting.todayIso(nowTs)
+        val safeAdminSub = bundle.adminPlanner.timerSession.subId
+            ?.takeIf { id -> bundle.adminPlanner.subjects.any { it.id == id } }
+            ?: DefaultCivilData.BLANK_STUDY_KEY
+        val safeUserSub = bundle.userPlanner.timerSession.subId
+            ?.takeIf { id -> bundle.userPlanner.subjects.any { it.id == id } }
+            ?: DefaultCivilData.BLANK_STUDY_KEY
 
         val restoredAdmin = ensureTasksForDate(
             bundle.adminPlanner.copy(
                 owner = AuthCredentials.USER_RAHUL,
                 updatedAt = nowTs,
-                plannerResetAt = nowTs
+                plannerResetAt = nowTs,
+                timerSession = TimerSession(subId = safeAdminSub, sessionDate = todayNow)
             ),
             state.selectedDate
         )
         val restoredUser = bundle.userPlanner.copy(
             owner = AuthCredentials.USER_AKSHANSHI,
             updatedAt = nowTs,
-            plannerResetAt = nowTs
+            plannerResetAt = nowTs,
+            timerSession = TimerSession(subId = safeUserSub, sessionDate = todayNow)
         )
 
         storage.saveUserPlanner(AuthCredentials.USER_RAHUL, restoredAdmin)
@@ -3572,11 +3592,16 @@ class PlannerViewModel(application: Application) : AndroidViewModel(application)
                 showToast(if (res.isFailure) "⚠️ Could not load cloud backup. Check internet." else "ℹ️ No backup found yet")
             } else {
                 val nowTs = System.currentTimeMillis()
+                val todayNow = PlannerFormatting.todayIso(nowTs)
+                val safeSubId = bundle.planner.timerSession.subId
+                    ?.takeIf { id -> bundle.planner.subjects.any { it.id == id } }
+                    ?: DefaultCivilData.BLANK_STUDY_KEY
                 val normalized = ensureTasksForDate(
                     bundle.planner.copy(
                         owner = user,
                         updatedAt = nowTs,
-                        plannerResetAt = nowTs
+                        plannerResetAt = nowTs,
+                        timerSession = TimerSession(subId = safeSubId, sessionDate = todayNow)
                     ),
                     _uiState.value.selectedDate
                 )

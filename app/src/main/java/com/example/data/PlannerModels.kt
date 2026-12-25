@@ -551,20 +551,19 @@ object TimerRolloverHelper {
 
             if (earliestDay < todayIso) {
                 val updatedStudy = data.dailyStudySec.mapValues { it.value.toMutableMap() }.toMutableMap()
-                if (ts.accumulatedSec > 0L) {
-                    val m = updatedStudy.getOrPut(startedDay) { mutableMapOf() }
-                    m[bucketKey] = (m[bucketKey] ?: 0L) + ts.accumulatedSec
-                }
+                val updatedStudyTs = data.dailyStudyUpdatedAt.toMutableMap()
+                var addedForStartedDay = ts.accumulatedSec.coerceAtLeast(0L)
                 val chunks = PlannerFormatting.splitSecondsByIstDay(ts.startedAt, nowMillis)
-                chunks.forEach { (dateIso, sec) ->
-                    if (sec <= 0L) return@forEach
-                    if (dateIso < todayIso) {
-                        val m = updatedStudy.getOrPut(dateIso) { mutableMapOf() }
-                        m[bucketKey] = (m[bucketKey] ?: 0L) + sec
-                    }
+                addedForStartedDay += (chunks[startedDay] ?: 0L).coerceAtLeast(0L)
+                val cappedStartedSec = addedForStartedDay.coerceAtMost(86_400L)
+                if (cappedStartedSec > 0L && startedDay < todayIso) {
+                    val m = updatedStudy.getOrPut(startedDay) { mutableMapOf() }
+                    m[bucketKey] = (m[bucketKey] ?: 0L) + cappedStartedSec
+                    updatedStudyTs[startedDay] = maxOf(updatedStudyTs[startedDay] ?: 0L, nowMillis)
                 }
                 val nextData = data.copy(
                     dailyStudySec = updatedStudy.mapValues { it.value.toMap() },
+                    dailyStudyUpdatedAt = updatedStudyTs.toMap(),
                     timerSession = ts.copy(
                         running = false,
                         startedAt = null,
@@ -588,8 +587,10 @@ object TimerRolloverHelper {
                 val dayMap = (updatedStudy[oldDate] ?: emptyMap()).toMutableMap()
                 dayMap[bucketKey] = (dayMap[bucketKey] ?: 0L) + ts.accumulatedSec
                 updatedStudy[oldDate] = dayMap
+                val updatedStudyTs = data.dailyStudyUpdatedAt + (oldDate to maxOf(data.dailyStudyUpdatedAt[oldDate] ?: 0L, nowMillis))
                 val nextData = data.copy(
                     dailyStudySec = updatedStudy,
+                    dailyStudyUpdatedAt = updatedStudyTs,
                     timerSession = ts.copy(
                         running = false,
                         startedAt = null,
