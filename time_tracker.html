@@ -785,12 +785,45 @@
 
   const CHAT_EMOJIS = ['😀', '😂', '😍', '🥰', '👍', '🙏', '🔥', '🎉', '❤️', '🥳', '📚', '✅', '💪', '😴', '🤝', '💯'];
 
+  const EMBEDDED_LOGO_DATA_URL = 'data:image/jpeg;base64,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';
+
+  function isUnsupportedAuthProtocol() {
+    const proto = (typeof location !== 'undefined' && location.protocol) || '';
+    return proto !== 'http:' && proto !== 'https:' && proto !== 'chrome-extension:';
+  }
+
+  function ensureLogoFallbacks(scope) {
+    const root = scope || document;
+    root.querySelectorAll('img[src="./aksara_logo.png"]').forEach(img => {
+      if (isUnsupportedAuthProtocol()) {
+        img.dataset.logoFb = '1';
+        img.src = EMBEDDED_LOGO_DATA_URL;
+      } else if (!img.dataset.logoBound) {
+        img.dataset.logoBound = '1';
+        img.addEventListener('error', () => {
+          if (!img.dataset.logoFb) {
+            img.dataset.logoFb = '1';
+            img.src = EMBEDDED_LOGO_DATA_URL;
+          }
+        });
+      }
+    });
+  }
+
+  document.addEventListener('error', (ev) => {
+    const el = ev.target;
+    if (el && el.tagName === 'IMG' && el.getAttribute('src') === './aksara_logo.png' && !el.dataset.logoFb) {
+      el.dataset.logoFb = '1';
+      el.src = EMBEDDED_LOGO_DATA_URL;
+    }
+  }, true);
+
   let firebaseAuth = null;
   try {
     if (window.firebase && !firebase.apps.length) {
       firebase.initializeApp(FIREBASE_WEB_CONFIG);
     }
-    if (window.firebase && firebase.auth) {
+    if (window.firebase && firebase.auth && !isUnsupportedAuthProtocol()) {
       firebaseAuth = firebase.auth();
     }
   } catch (e) {
@@ -2180,17 +2213,22 @@
   }
 
   async function handleGoogleLogin() {
+    if (isUnsupportedAuthProtocol()) {
+      state.loginError = 'Google Sign-In local file (content:// or file://) par kaam nahi karta. Kripya AKSARA ko hosted https:// web link se Chrome me kholein.';
+      render();
+      return;
+    }
     if (!firebaseAuth) {
-      state.loginError = 'Google Sign-In SDK unavailable in this browser.';
+      state.loginError = 'Google Sign-In SDK unavailable. Check internet connection and open via https:// link.';
       render();
       return;
     }
     state.loginBusy = true;
     state.loginError = '';
     render();
+    const provider = new firebase.auth.GoogleAuthProvider();
+    provider.setCustomParameters({ prompt: 'select_account' });
     try {
-      const provider = new firebase.auth.GoogleAuthProvider();
-      provider.setCustomParameters({ prompt: 'select_account' });
       const cred = await firebaseAuth.signInWithPopup(provider);
       const user = cred && cred.user;
       const resolved = resolveAuthorizedEmail(user && user.email, Boolean(user && user.emailVerified));
@@ -2203,9 +2241,22 @@
       }
       enterSession(resolved, user.email, 'google');
     } catch (e) {
-      state.loginBusy = false;
       const code = (e && e.code) || '';
-      if (code === 'auth/unauthorized-domain') {
+      if (code === 'auth/popup-blocked') {
+        try {
+          await firebaseAuth.signInWithRedirect(provider);
+          return;
+        } catch (re) {
+          state.loginBusy = false;
+          state.loginError = (re && re.message) || 'Pop-up blocked. Allow pop-ups and try again.';
+          render();
+          return;
+        }
+      }
+      state.loginBusy = false;
+      if (code === 'auth/operation-not-supported-in-this-environment') {
+        state.loginError = 'Google Sign-In is browser mode me supported nahi hai. Kripya hosted https:// web link Chrome me kholein aur cookies/storage ON rakhein.';
+      } else if (code === 'auth/unauthorized-domain') {
         state.loginError = `Add "${location.hostname}" to Firebase Console -> Authentication -> Authorized domains.`;
       } else if (code === 'auth/popup-closed-by-user' || code === 'auth/cancelled-popup-request') {
         state.loginError = '';
@@ -3172,7 +3223,8 @@
             <button id="btn-google-signin" class="btn btn-wa" style="width:100%;min-height:50px;font-size:15px;border-radius:14px;" ${state.loginBusy ? 'disabled' : ''}>
               ${state.loginBusy ? 'Signing in...' : 'Continue with Google'}
             </button>
-            ${state.loginError ? `<div style="color:var(--danger);font-size:12px;font-weight:700;margin-top:6px;">${esc(state.loginError)}</div>` : ''}
+            ${isUnsupportedAuthProtocol() ? `<div style="background:var(--warning-bg);color:var(--warning-text);border:1px solid var(--warning-border);border-radius:12px;padding:10px 12px;font-size:11.5px;font-weight:700;text-align:center;line-height:1.45;margin-top:6px;">⚠️ Local file mode (${esc(location.protocol || 'file:')}) detected.<br/>Google Sign-In ke liye hosted <strong>https://</strong> web link Chrome me open karein.</div>` : ''}
+            ${state.loginError ? `<div style="color:var(--danger);font-size:12px;font-weight:700;margin-top:6px;text-align:center;line-height:1.4;">${esc(state.loginError)}</div>` : ''}
           </div>
           <div id="login-powered-footer" class="col gap-4" style="align-items:center;user-select:none;cursor:default;padding:10px 20px;">
             <div style="font-size:11.5px;font-weight:600;color:var(--muted);opacity:0.65;">Powered by Rahul Yadav</div>
@@ -3180,6 +3232,7 @@
           </div>
         </div>`;
 
+      ensureLogoFallbacks(root);
       const gBtn = document.getElementById('btn-google-signin');
       if (gBtn) gBtn.onclick = handleGoogleLogin;
 
@@ -4298,6 +4351,7 @@
     renderOverlay();
     renderModal();
     renderToast();
+    ensureLogoFallbacks(document);
 
     if (state.tab === 'chat') {
       const feed = document.getElementById('chat-feed');
@@ -4933,6 +4987,21 @@
 
   // Boot
   checkWebUpdateGate();
+  if (firebaseAuth && !isUnsupportedAuthProtocol()) {
+    firebaseAuth.getRedirectResult().then(cred => {
+      const user = cred && cred.user;
+      if (user) {
+        const resolved = resolveAuthorizedEmail(user.email, Boolean(user.emailVerified));
+        if (resolved) {
+          enterSession(resolved, user.email, 'google');
+        } else {
+          firebaseAuth.signOut().catch(() => {});
+          state.loginError = `Access Denied (${user.email || 'Unknown'}). Only authorized Gmail accounts can sign in.`;
+          render();
+        }
+      }
+    }).catch(() => {});
+  }
   if (state.currentUser) {
     enterSession(state.currentUser, state.currentEmail, state.loginMethod);
   } else {
