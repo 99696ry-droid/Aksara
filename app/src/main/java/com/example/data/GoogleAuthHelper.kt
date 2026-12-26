@@ -9,6 +9,10 @@ import androidx.credentials.CredentialManager
 import androidx.credentials.CustomCredential
 import androidx.credentials.GetCredentialRequest
 import androidx.credentials.exceptions.GetCredentialCancellationException
+import androidx.credentials.exceptions.GetCredentialInterruptedException
+import androidx.credentials.exceptions.GetCredentialProviderConfigurationException
+import androidx.credentials.exceptions.GetCredentialUnsupportedException
+import androidx.credentials.exceptions.NoCredentialException
 import com.example.R
 import com.google.android.libraries.identity.googleid.GetGoogleIdOption
 import com.google.android.libraries.identity.googleid.GetSignInWithGoogleOption
@@ -64,7 +68,7 @@ object GoogleAuthHelper {
                 scope.launch {
                     signOutInternal(credentialManager)
                     onRejectedOrUnauthenticated(
-                        "❌ This Gmail account is not authorized. Please sign in with a registered Gmail account."
+                        "❌ Only authorized Gmail accounts can sign in."
                     )
                 }
             }
@@ -109,7 +113,7 @@ object GoogleAuthHelper {
                     } else {
                         signOutInternal(credentialManager)
                         onRejectedOrUnauthenticated(
-                            "❌ Access Denied! This email (${authResult.user?.email ?: "Unknown"}) is not authorized."
+                            "❌ Only authorized Gmail accounts can sign in."
                         )
                     }
                 } else {
@@ -132,13 +136,13 @@ object GoogleAuthHelper {
         onAuthCancelled: () -> Unit = {}
     ) {
         val activity = context.findActivity() ?: run {
-            onAuthError("Activity context unavailable. Please reopen the app.")
+            onAuthError("⚠️ Unable to open sign-in. Please reopen the app.")
             return
         }
         val clientId = try {
             context.getString(R.string.default_web_client_id)
         } catch (_: Exception) {
-            onAuthError("Google Sign-In configuration missing (default_web_client_id).")
+            onAuthError("⚠️ Google Sign-In is temporarily unavailable.")
             return
         }
         val signInOption = GetSignInWithGoogleOption.Builder(serverClientId = clientId).build()
@@ -159,26 +163,32 @@ object GoogleAuthHelper {
                     if (verified != null) {
                         onAuthorized(verified)
                     } else {
-                        val attemptedEmail = fbUser?.email ?: "Selected account"
                         val reason = if (fbUser != null && !fbUser.isEmailVerified) {
-                            "❌ Email is not verified ($attemptedEmail). Please sign in with a verified Gmail account."
+                            "❌ Email is not verified. Please sign in with a verified Gmail account."
                         } else {
-                            "❌ Access Denied ($attemptedEmail)! Only authorized Gmail accounts can sign in."
+                            "❌ Access Denied! Only authorized Gmail accounts can sign in."
                         }
                         signOutInternal(credentialManager)
                         onAuthError(reason)
                     }
                 } else {
-                    onAuthError("⚠️ Google credential is invalid.")
+                    onAuthError("⚠️ Google credential is invalid. Please try again.")
                 }
-            } catch (e: GetCredentialCancellationException) {
-                Log.w("Auth", "Google Sign-In flow cancelled or dismissed: ${e.message}", e)
+            } catch (_: GetCredentialCancellationException) {
+                onAuthCancelled()
+            } catch (_: GetCredentialInterruptedException) {
                 onAuthCancelled()
             } catch (e: CancellationException) {
                 throw e
+            } catch (_: NoCredentialException) {
+                onAuthError("⚠️ No Google account found on this device. Add a Gmail account and try again.")
+            } catch (_: GetCredentialUnsupportedException) {
+                onAuthError("⚠️ Google Sign-In is unavailable on this device.")
+            } catch (_: GetCredentialProviderConfigurationException) {
+                onAuthError("⚠️ Google Sign-In services unavailable. Please update Google Play Services.")
             } catch (e: Exception) {
                 Log.e("Auth", "Google Sign-In failed", e)
-                onAuthError(e.localizedMessage ?: "Google Sign-In failed.")
+                onAuthError("⚠️ Sign-In failed. Check internet connection and try again.")
             }
         }
     }

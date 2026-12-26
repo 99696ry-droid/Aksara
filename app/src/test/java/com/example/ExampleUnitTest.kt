@@ -1400,14 +1400,41 @@ class ExampleUnitTest {
             "src/main/java/com/example/ui/PlannerViewModel.kt",
             "app/src/main/java/com/example/ui/PlannerViewModel.kt"
         ).first { File(it).exists() }.let { File(it).readText() }
-        assertTrue(vmSrc.contains("fun setManualStudyTimeForDate"))
-        assertTrue(vmSrc.contains("fun clearStudyTimeForDate"))
+        assertFalse(vmSrc.contains("fun setManualStudyTimeForDate"))
+        assertFalse(vmSrc.contains("fun clearStudyTimeForDate"))
         assertTrue(vmSrc.contains("fun saveAdminSystemBackupNow"))
         assertTrue(vmSrc.contains("fun restoreAdminSystemBackupNow"))
 
+        val dashSrc = listOf(
+            "src/main/java/com/example/ui/screens/DashboardScreen.kt",
+            "app/src/main/java/com/example/ui/screens/DashboardScreen.kt"
+        ).first { File(it).exists() }.let { File(it).readText() }
+        assertFalse(dashSrc.contains("dashboard_manual_study_btn"))
+        assertFalse(dashSrc.contains("Manual Study Time"))
+
+        val accountSrc = listOf(
+            "src/main/java/com/example/ui/screens/AccountScreen.kt",
+            "app/src/main/java/com/example/ui/screens/AccountScreen.kt"
+        ).first { File(it).exists() }.let { File(it).readText() }
+        assertFalse(accountSrc.contains("Akshanshi (User)"))
+        assertFalse(accountSrc.contains("Rahul (Admin)"))
+        assertFalse(accountSrc.contains("All Users"))
+        assertFalse(accountSrc.contains("Rahul Security Key"))
+        assertFalse(accountSrc.contains("Akshanshi Security Key"))
+
+        val appSrc = listOf(
+            "src/main/java/com/example/ui/PlannerApp.kt",
+            "app/src/main/java/com/example/ui/PlannerApp.kt"
+        ).first { File(it).exists() }.let { File(it).readText() }
+        assertTrue(appSrc.contains("force_update_powered_by_footer"))
+        assertTrue(appSrc.contains("Powered by Rahul Yadav"))
+
         val indexFile = listOf("index.html", "../index.html").first { File(it).exists() }
         val html = File(indexFile).readText()
-        assertTrue(html.contains("btn-manual-study"))
+        assertFalse(html.contains("btn-manual-study"))
+        assertFalse(html.contains("Akshanshi (User)"))
+        assertFalse(html.contains("Rahul (Admin)"))
+        assertFalse(html.contains("All Users"))
         assertTrue(html.contains("admin_system_backup"))
         assertTrue(html.contains("dailyStudyUpdatedAt"))
     }

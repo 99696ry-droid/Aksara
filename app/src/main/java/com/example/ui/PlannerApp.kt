@@ -247,8 +247,6 @@ fun PlannerApp(
                             onSaveStudyTime = viewModel::saveStudyTime,
                             onResetTimer = viewModel::resetTimer,
                             onUpdateTargetHours = viewModel::updateTimerTargetHours,
-                            onSetManualStudyTime = viewModel::setManualStudyTimeForDate,
-                            onClearStudyTime = viewModel::clearStudyTimeForDate,
                             onEditSubject = viewModel::editSubject,
                             onLogTestRecord = viewModel::logTestRecord,
                             onResetSubject = viewModel::resetSingleSubject,
@@ -864,6 +862,26 @@ private fun FullScreenAppLockScreen(
                 }
             }
         }
+        Column(
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(2.dp),
+            modifier = Modifier
+                .align(Alignment.BottomCenter)
+                .padding(bottom = 8.dp)
+        ) {
+            Text(
+                text = "Powered by Rahul Yadav",
+                fontSize = 12.sp,
+                fontWeight = FontWeight.SemiBold,
+                color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.85f)
+            )
+            Text(
+                text = "AKSARA Version ${BuildConfig.VERSION_NAME}",
+                fontSize = 10.5.sp,
+                fontWeight = FontWeight.Medium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.65f)
+            )
+        }
     }
 }
 
@@ -1045,6 +1063,27 @@ private fun ForceUpdateScreen(
                     )
                 }
             }
+        }
+        Column(
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(2.dp),
+            modifier = Modifier
+                .align(Alignment.BottomCenter)
+                .padding(bottom = 8.dp)
+                .testTag("force_update_powered_by_footer")
+        ) {
+            Text(
+                text = "Powered by Rahul Yadav",
+                fontSize = 12.sp,
+                fontWeight = FontWeight.SemiBold,
+                color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.85f)
+            )
+            Text(
+                text = "AKSARA Version ${BuildConfig.VERSION_NAME}",
+                fontSize = 10.5.sp,
+                fontWeight = FontWeight.Medium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.65f)
+            )
         }
     }
 }

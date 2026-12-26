@@ -27,10 +27,6 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
-import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
@@ -42,10 +38,8 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.material3.rememberDatePickerState
 import androidx.compose.runtime.Composable
@@ -103,7 +97,7 @@ private data class DashboardConfirmRequest(
     val action: () -> Unit
 )
 
-@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun DashboardScreen(
     state: PlannerUiState,
@@ -116,8 +110,6 @@ fun DashboardScreen(
     onSaveStudyTime: () -> Unit,
     onResetTimer: () -> Unit,
     onUpdateTargetHours: (Double) -> Unit,
-    onSetManualStudyTime: (dateStr: String, bucketKey: String, seconds: Long) -> Unit,
-    onClearStudyTime: (dateStr: String) -> Unit,
     onEditSubject: (String, String, String, Int, String?) -> Unit,
     onLogTestRecord: (String, Int, Int, Int, Int, Double, Double) -> Unit,
     onResetSubject: (String) -> Unit,
@@ -137,7 +129,6 @@ fun DashboardScreen(
     val isDark = LocalIsDarkTheme.current
     var showDateDialog by remember { mutableStateOf(false) }
     var showTargetDialog by remember { mutableStateOf(false) }
-    var showManualStudyDialog by remember { mutableStateOf(false) }
     var showResetConfirm by remember { mutableStateOf(false) }
     var showSaveTimeConfirm by remember { mutableStateOf(false) }
     var editingSubject by remember { mutableStateOf<SubjectItem?>(null) }
@@ -389,7 +380,11 @@ fun DashboardScreen(
                                         modifier = Modifier.testTag("timer_display")
                                     )
                                     Text(
-                                        text = if (isRunning) "● Live Running" else "💾 Save -> Today's Study",
+                                        text = when {
+                                            isRunning -> "● Live Running"
+                                            state.timerDisplaySeconds > 0L -> "⏸ Paused"
+                                            else -> "⏱️ Stopwatch"
+                                        },
                                         fontSize = 9.5.sp,
                                         fontWeight = FontWeight.SemiBold,
                                         color = if (isRunning) MaterialTheme.colorScheme.secondary else MaterialTheme.colorScheme.onSurfaceVariant,
@@ -627,10 +622,10 @@ fun DashboardScreen(
                             }
                         }
 
-                        // Start / Pause / Save / Reset / Edit Time Controls
+                        // Start / Pause / Save / Reset Controls
                         Row(
                             modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(5.dp),
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             if (!isRunning) {
@@ -653,14 +648,14 @@ fun DashboardScreen(
                                     },
                                     colors = ButtonDefaults.buttonColors(containerColor = StatusSuccess),
                                     shape = RoundedCornerShape(10.dp),
-                                    contentPadding = PaddingValues(horizontal = 4.dp, vertical = 0.dp),
+                                    contentPadding = PaddingValues(horizontal = 6.dp, vertical = 0.dp),
                                     modifier = Modifier
                                         .weight(1f)
                                         .minimumInteractiveComponentSize()
                                         .height(48.dp)
                                         .testTag("timer_start_button")
                                 ) {
-                                    Text("▶ Start", fontWeight = FontWeight.Bold, fontSize = 11.sp, color = Color.White, maxLines = 1)
+                                    Text("▶ Start", fontWeight = FontWeight.Bold, fontSize = 11.5.sp, color = Color.White, maxLines = 1)
                                 }
                             } else {
                                 Button(
@@ -672,14 +667,14 @@ fun DashboardScreen(
                                     },
                                     colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFB45309)),
                                     shape = RoundedCornerShape(10.dp),
-                                    contentPadding = PaddingValues(horizontal = 4.dp, vertical = 0.dp),
+                                    contentPadding = PaddingValues(horizontal = 6.dp, vertical = 0.dp),
                                     modifier = Modifier
                                         .weight(1f)
                                         .minimumInteractiveComponentSize()
                                         .height(48.dp)
                                         .testTag("timer_pause_button")
                                 ) {
-                                    Text("⏸ Pause", fontWeight = FontWeight.Bold, fontSize = 11.sp, color = Color.White, maxLines = 1)
+                                    Text("⏸ Pause", fontWeight = FontWeight.Bold, fontSize = 11.5.sp, color = Color.White, maxLines = 1)
                                 }
                             }
                             Button(
@@ -692,14 +687,14 @@ fun DashboardScreen(
                                 },
                                 colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary),
                                 shape = RoundedCornerShape(10.dp),
-                                contentPadding = PaddingValues(horizontal = 4.dp, vertical = 0.dp),
+                                contentPadding = PaddingValues(horizontal = 6.dp, vertical = 0.dp),
                                 modifier = Modifier
                                     .weight(1f)
                                     .minimumInteractiveComponentSize()
                                     .height(48.dp)
                                     .testTag("timer_save_button")
                             ) {
-                                Text("💾 Save", fontWeight = FontWeight.Bold, fontSize = 11.sp, maxLines = 1)
+                                Text("💾 Save", fontWeight = FontWeight.Bold, fontSize = 11.5.sp, maxLines = 1)
                             }
                             OutlinedButton(
                                 onClick = {
@@ -710,26 +705,14 @@ fun DashboardScreen(
                                     }
                                 },
                                 shape = RoundedCornerShape(10.dp),
-                                contentPadding = PaddingValues(horizontal = 4.dp, vertical = 0.dp),
+                                contentPadding = PaddingValues(horizontal = 6.dp, vertical = 0.dp),
                                 modifier = Modifier
                                     .weight(1f)
                                     .minimumInteractiveComponentSize()
                                     .height(48.dp)
                                     .testTag("timer_reset_button")
                             ) {
-                                Text("↺ Reset", fontWeight = FontWeight.Bold, fontSize = 11.sp, maxLines = 1)
-                            }
-                            OutlinedButton(
-                                onClick = { showManualStudyDialog = true },
-                                shape = RoundedCornerShape(10.dp),
-                                contentPadding = PaddingValues(horizontal = 4.dp, vertical = 0.dp),
-                                modifier = Modifier
-                                    .weight(0.9f)
-                                    .minimumInteractiveComponentSize()
-                                    .height(48.dp)
-                                    .testTag("dashboard_manual_study_btn")
-                            ) {
-                                Text("✏️ Edit", fontWeight = FontWeight.Bold, fontSize = 11.sp, maxLines = 1)
+                                Text("↺ Reset", fontWeight = FontWeight.Bold, fontSize = 11.5.sp, maxLines = 1)
                             }
                         }
                     }
@@ -1027,145 +1010,6 @@ fun DashboardScreen(
                 }
             },
             onDismiss = { showTargetDialog = false }
-        )
-    }
-
-    if (showManualStudyDialog) {
-        val editDate = state.selectedDate
-        val dayBuckets = data.dailyStudySec[editDate] ?: emptyMap()
-        val initialBucket = activeTimerSub?.id ?: DefaultCivilData.BLANK_STUDY_KEY
-        var selectedBucket by remember(showManualStudyDialog, editDate) { mutableStateOf(initialBucket) }
-        val initSec = remember(selectedBucket, dayBuckets) { dayBuckets[selectedBucket] ?: 0L }
-        var hrsText by remember(selectedBucket, dayBuckets) { mutableStateOf((initSec / 3600L).toString()) }
-        var minsText by remember(selectedBucket, dayBuckets) { mutableStateOf(((initSec % 3600L) / 60L).toString()) }
-
-        val bucketOptions = buildList {
-            add(DefaultCivilData.BLANK_STUDY_KEY to "⏱️ Free Study")
-            data.subjects.forEach { sub ->
-                add(sub.id to "📘 ${sub.name}")
-            }
-        }
-
-        AlertDialog(
-            onDismissRequest = { showManualStudyDialog = false },
-            modifier = Modifier.testTag("manual_study_dialog"),
-            title = {
-                Text(
-                    text = "✏️ Manual Study Time ($editDate)",
-                    fontWeight = FontWeight.ExtraBold,
-                    fontSize = 15.sp
-                )
-            },
-            text = {
-                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Text(
-                        text = "Select subject or Free Study and enter hours & minutes recorded for $editDate:",
-                        fontSize = 12.sp,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                    FlowRow(
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                        verticalArrangement = Arrangement.spacedBy(6.dp)
-                    ) {
-                        bucketOptions.forEach { (key, label) ->
-                            val isSel = selectedBucket == key
-                            Surface(
-                                shape = CircleShape,
-                                color = if (isSel) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceVariant,
-                                modifier = Modifier
-                                    .minimumInteractiveComponentSize()
-                                    .clickable { selectedBucket = key }
-                            ) {
-                                Text(
-                                    text = label,
-                                    fontSize = 11.sp,
-                                    fontWeight = FontWeight.Bold,
-                                    color = if (isSel) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant,
-                                    maxLines = 1,
-                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
-                                )
-                            }
-                        }
-                    }
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        OutlinedTextField(
-                            value = hrsText,
-                            onValueChange = { if (it.length <= 2 && it.all(Char::isDigit)) hrsText = it },
-                            label = { Text("Hours") },
-                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                            singleLine = true,
-                            modifier = Modifier
-                                .weight(1f)
-                                .testTag("manual_study_hours_input")
-                        )
-                        OutlinedTextField(
-                            value = minsText,
-                            onValueChange = { if (it.length <= 2 && it.all(Char::isDigit)) minsText = it },
-                            label = { Text("Minutes") },
-                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                            singleLine = true,
-                            modifier = Modifier
-                                .weight(1f)
-                                .testTag("manual_study_mins_input")
-                        )
-                    }
-                    val totalDaySaved = dayBuckets.values.sum()
-                    Text(
-                        text = "Current saved on $editDate: ${PlannerFormatting.formatHMS(totalDaySaved)}",
-                        fontSize = 11.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                    OutlinedButton(
-                        onClick = {
-                            showManualStudyDialog = false
-                            pendingConfirm = DashboardConfirmRequest(
-                                title = "🗑️ Clear Study Time?",
-                                message = "Remove all recorded study time for $editDate? Older days will remain safe.",
-                                confirmLabel = "Clear Day",
-                                isDestructive = true
-                            ) { onClearStudyTime(editDate) }
-                        },
-                        shape = RoundedCornerShape(10.dp),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(48.dp)
-                            .testTag("manual_study_clear_day_btn")
-                    ) {
-                        Text("🗑️ Clear All Time for $editDate", color = StatusDanger, fontWeight = FontWeight.Bold, fontSize = 12.sp)
-                    }
-                }
-            },
-            confirmButton = {
-                Button(
-                    onClick = {
-                        val h = hrsText.toLongOrNull() ?: 0L
-                        val m = minsText.toLongOrNull() ?: 0L
-                        if (h > 24L || m >= 60L || (h == 24L && m > 0L)) {
-                            onShowMessage("⚠️ Enter valid hours (0–24) and minutes (0–59)")
-                            return@Button
-                        }
-                        val totalSec = (h * 3600L) + (m * 60L)
-                        val labelName = bucketOptions.firstOrNull { it.first == selectedBucket }?.second ?: "Study"
-                        showManualStudyDialog = false
-                        pendingConfirm = DashboardConfirmRequest(
-                            title = "✅ Save Manual Time?",
-                            message = "Set $labelName study time for $editDate to ${PlannerFormatting.formatHMS(totalSec)}?"
-                        ) {
-                            onSetManualStudyTime(editDate, selectedBucket, totalSec)
-                        }
-                    },
-                    modifier = Modifier.testTag("manual_study_save_btn")
-                ) {
-                    Text("Save Time")
-                }
-            },
-            dismissButton = {
-                TextButton(onClick = { showManualStudyDialog = false }) { Text("Cancel") }
-            }
         )
     }
 

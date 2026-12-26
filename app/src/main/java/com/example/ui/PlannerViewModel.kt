@@ -349,7 +349,7 @@ class PlannerViewModel(application: Application) : AndroidViewModel(application)
             ) {
                 logout()
                 _uiState.update {
-                    it.copy(loginError = "🔒 Security Key login is currently disabled. Please continue with Google.")
+                    it.copy(loginError = "Please continue with Google.")
                 }
             }
         }
@@ -756,7 +756,7 @@ class PlannerViewModel(application: Application) : AndroidViewModel(application)
     fun toggleAdminMasterLoginEnabled(enabled: Boolean) {
         val state = _uiState.value
         if (state.currentUser != AuthCredentials.USER_RAHUL) {
-            showToast("🔒 Only Admin Rahul Yadav can change this setting")
+            showToast("🔒 Admin access required")
             return
         }
         val nextTs = maxOf(System.currentTimeMillis(), state.authConfig.updatedAt + 1L)
@@ -770,7 +770,7 @@ class PlannerViewModel(application: Application) : AndroidViewModel(application)
         viewModelScope.launch {
             flushPendingAuthConfig()
         }
-        showToast(if (enabled) "🛡️ Master Password Login turned ON" else "🔒 Master Password Login turned OFF")
+        showToast(if (enabled) "🛡️ Security Key access turned ON" else "🔒 Security Key access turned OFF")
     }
 
     private fun isChatNotificationsSuppressed(state: PlannerUiState = _uiState.value): Boolean {
@@ -801,19 +801,19 @@ class PlannerViewModel(application: Application) : AndroidViewModel(application)
     fun updateAdminMasterPassword(targetUser: String, newPassword: String) {
         val state = _uiState.value
         if (state.currentUser != AuthCredentials.USER_RAHUL) {
-            showToast("🔒 Only Admin Rahul Yadav can update master passwords")
+            showToast("🔒 Admin access required")
             return
         }
         val cleaned = newPassword.trim()
         if (cleaned.length < 4) {
-            showToast("⚠️ Enter a valid master password")
+            showToast("⚠️ Enter a valid security key")
             return
         }
         val curCfg = state.authConfig
         val nextTs = maxOf(System.currentTimeMillis(), curCfg.updatedAt + 1L)
         val next = if (targetUser == AuthCredentials.USER_AKSHANSHI) {
             if (cleaned == curCfg.effectiveRahulMasterPassword()) {
-                showToast("⚠️ Both accounts must have different master passwords")
+                showToast("⚠️ Both security keys must be different")
                 return
             }
             curCfg.copy(
@@ -823,7 +823,7 @@ class PlannerViewModel(application: Application) : AndroidViewModel(application)
             )
         } else {
             if (cleaned == curCfg.effectiveAkshanshiMasterPassword()) {
-                showToast("⚠️ Both accounts must have different master passwords")
+                showToast("⚠️ Both security keys must be different")
                 return
             }
             curCfg.copy(
@@ -838,13 +838,13 @@ class PlannerViewModel(application: Application) : AndroidViewModel(application)
         viewModelScope.launch {
             flushPendingAuthConfig()
         }
-        showToast("🔑 Master password updated for $targetUser")
+        showToast("🔑 Security key updated")
     }
 
     fun updateMasterLockPassword(newPassword: String) {
         val state = _uiState.value
         if (state.currentUser != AuthCredentials.USER_RAHUL) {
-            showToast("🔒 Only Admin Rahul Yadav can update Lock Master Password")
+            showToast("🔒 Admin access required")
             return
         }
         val cleaned = newPassword.trim()
@@ -2082,53 +2082,6 @@ class PlannerViewModel(application: Application) : AndroidViewModel(application)
         }
         val fmt = if (safeHrs % 1.0 == 0.0) "${safeHrs.toInt()}" else "$safeHrs"
         showToast("🎯 Daily study target set to $fmt Hr")
-    }
-
-    fun setManualStudyTimeForDate(dateStr: String, bucketKey: String, seconds: Long) {
-        val safeSec = seconds.coerceIn(0L, 86_400L)
-        val normalizedKey = bucketKey.trim().ifBlank { DefaultCivilData.BLANK_STUDY_KEY }
-        val now = System.currentTimeMillis()
-        updatePlannerAndPersist(immediateCloud = true) { data ->
-            val dayMap = (data.dailyStudySec[dateStr] ?: emptyMap()).toMutableMap()
-            if (safeSec <= 0L) {
-                dayMap.remove(normalizedKey)
-            } else {
-                dayMap[normalizedKey] = safeSec
-            }
-            val nextDailyStudy = if (dayMap.isEmpty()) {
-                data.dailyStudySec - dateStr
-            } else {
-                data.dailyStudySec + (dateStr to dayMap.toMap())
-            }
-            data.copy(
-                dailyStudySec = nextDailyStudy,
-                dailyStudyUpdatedAt = data.dailyStudyUpdatedAt + (dateStr to now)
-            )
-        }
-        showToast("✅ Study time updated for $dateStr")
-    }
-
-    fun clearStudyTimeForDate(dateStr: String) {
-        val now = System.currentTimeMillis()
-        val today = PlannerFormatting.todayIso(now)
-        updatePlannerAndPersist(immediateCloud = true) { data ->
-            val nextTimer = if (data.timerSession.effectiveDate(today) == dateStr) {
-                data.timerSession.copy(
-                    running = false,
-                    startedAt = null,
-                    accumulatedSec = 0L,
-                    sessionDate = today
-                )
-            } else {
-                data.timerSession
-            }
-            data.copy(
-                dailyStudySec = data.dailyStudySec - dateStr,
-                dailyStudyUpdatedAt = data.dailyStudyUpdatedAt + (dateStr to now),
-                timerSession = nextTimer
-            )
-        }
-        showToast("🗑️ Cleared study time for $dateStr")
     }
 
     // Subject & Class Steps (auto-advances to next incomplete class only when all 3 steps are done)
@@ -3436,8 +3389,7 @@ class PlannerViewModel(application: Application) : AndroidViewModel(application)
                 onSuccess = {
                     storage.saveLastCloudBackupAt(AuthCredentials.USER_RAHUL, nowTs)
                     _uiState.update { it.copy(lastCloudBackupAt = nowTs, isBackupBusy = false) }
-                    val s = bundle.summary()
-                    showToast("🛡️ Admin + User backup saved (${s.adminStudyDaysCount}d + ${s.userStudyDaysCount}d)")
+                    showToast("🛡️ System backup saved")
                 },
                 onFailure = {
                     _uiState.update { it.copy(isBackupBusy = false) }
@@ -3522,8 +3474,7 @@ class PlannerViewModel(application: Application) : AndroidViewModel(application)
             }
             applyAdminSystemBackupBundle(bundle)
             _uiState.update { it.copy(isBackupBusy = false) }
-            val s = bundle.summary()
-            showToast("🛡️ Restored Admin (${s.adminStudyDaysCount}d) + User (${s.userStudyDaysCount}d)")
+            showToast("🛡️ System backup restored")
         }
     }
 
@@ -3540,13 +3491,12 @@ class PlannerViewModel(application: Application) : AndroidViewModel(application)
             }.getOrNull()
             if (bundle == null) {
                 _uiState.update { it.copy(isBackupBusy = false) }
-                showToast("❌ Invalid Admin Panel System backup file")
+                showToast("❌ Invalid system backup file")
                 return@launch
             }
             applyAdminSystemBackupBundle(bundle)
             _uiState.update { it.copy(isBackupBusy = false) }
-            val s = bundle.summary()
-            showToast("🛡️ Imported Admin (${s.adminStudyDaysCount}d) + User (${s.userStudyDaysCount}d)")
+            showToast("🛡️ System backup imported")
         }
     }
 

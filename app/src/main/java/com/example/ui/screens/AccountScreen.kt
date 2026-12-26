@@ -254,8 +254,8 @@ fun AccountScreen(
                     context.contentResolver.openOutputStream(uri)?.use {
                         it.write(json.toByteArray(Charsets.UTF_8))
                     }
-                }.onSuccess { onShowMessage("🛡️ Admin + User backup file saved") }
-                    .onFailure { onShowMessage("⚠️ Admin system export failed") }
+                }.onSuccess { onShowMessage("🛡️ System backup file saved") }
+                    .onFailure { onShowMessage("⚠️ System export failed") }
             }
         }
     }
@@ -272,13 +272,14 @@ fun AccountScreen(
                     val summary = previewAdminSystemBackupSummary(raw)
                     launch(Dispatchers.Main) {
                         if (summary == null) {
-                            onShowMessage("❌ Not an Admin Panel All-Users backup file")
+                            onShowMessage("❌ Invalid system backup file")
                         } else {
-                            val details = "\n\nIncludes BOTH accounts:\n• Rahul (Admin): ${summary.adminSubjectsCount} subjects, ${summary.adminStudyDaysCount} study days\n• Akshanshi (User): ${summary.userSubjectsCount} subjects, ${summary.userStudyDaysCount} study days\n• Chat messages: ${summary.chatMessagesCount}"
+                            val totalSubjects = summary.adminSubjectsCount + summary.userSubjectsCount
+                            val details = "\n\nIncludes:\n• Planner Items: $totalSubjects\n• Chat messages: ${summary.chatMessagesCount}"
                             pendingConfirm = AccountConfirmRequest(
-                                title = "🛡️ Restore All Users Backup?",
-                                message = "Restore BOTH Admin (Rahul) and User (Akshanshi) + Shared Chat & Settings from this backup?$details",
-                                confirmLabel = "Restore All Users"
+                                title = "🛡️ Restore System Backup?",
+                                message = "Restore complete system data, chat, and settings from this backup?$details",
+                                confirmLabel = "Restore"
                             ) { importAdminSystemBackupJson(raw) }
                         }
                     }
@@ -408,7 +409,7 @@ fun AccountScreen(
                                         shape = CircleShape
                                     ) {
                                         Text(
-                                            text = if (state.loginMethod == "admin_master") "Master" else "Google",
+                                            text = if (state.loginMethod == "admin_master") "Security Key" else "Google",
                                             fontSize = 10.sp,
                                             fontWeight = FontWeight.Bold,
                                             color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -694,13 +695,13 @@ fun AccountScreen(
                             )
                             Column {
                                 Text(
-                                    text = "🛡️ Admin Panel Backup (All Users)",
+                                    text = "🛡️ Admin System Backup",
                                     fontWeight = FontWeight.ExtraBold,
                                     fontSize = 12.5.sp,
                                     color = MaterialTheme.colorScheme.onPrimaryContainer
                                 )
                                 Text(
-                                    text = "Admin + Akshanshi (User) + Chat & Security",
+                                    text = "Full system backup & restore",
                                     fontSize = 10.sp,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
@@ -726,7 +727,7 @@ fun AccountScreen(
                         onDismissRequest = { showAdminBackupPopup = false },
                         title = {
                             Text(
-                                text = "🛡️ Admin Panel — Full System Backup",
+                                text = "🛡️ Admin System Backup",
                                 fontWeight = FontWeight.ExtraBold,
                                 fontSize = 15.sp
                             )
@@ -734,7 +735,7 @@ fun AccountScreen(
                         text = {
                             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                                 Text(
-                                    text = "Backs up and restores BOTH Rahul (Admin) & Akshanshi (User) together, including shared Chat & Security passwords.",
+                                    text = "Create, restore, export, or import a complete system backup.",
                                     fontSize = 11.5.sp,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
@@ -746,9 +747,9 @@ fun AccountScreen(
                                         onClick = {
                                             showAdminBackupPopup = false
                                             pendingConfirm = AccountConfirmRequest(
-                                                title = "🛡️ Backup All Users?",
-                                                message = "Save combined cloud backup for BOTH Admin (Rahul) and User (Akshanshi) + Chat?",
-                                                confirmLabel = "Backup All"
+                                                title = "🛡️ Save System Backup?",
+                                                message = "Save complete system backup to cloud now?",
+                                                confirmLabel = "Backup"
                                             ) { onAdminSystemBackupNow() }
                                         },
                                         enabled = !state.isBackupBusy,
@@ -760,15 +761,15 @@ fun AccountScreen(
                                             .height(48.dp)
                                             .testTag("admin_system_backup_btn")
                                     ) {
-                                        Text("☁️ Backup All", fontSize = 11.sp, fontWeight = FontWeight.Bold, color = Color.White, maxLines = 1)
+                                        Text("☁️ Backup", fontSize = 11.sp, fontWeight = FontWeight.Bold, color = Color.White, maxLines = 1)
                                     }
                                     OutlinedButton(
                                         onClick = {
                                             showAdminBackupPopup = false
                                             pendingConfirm = AccountConfirmRequest(
-                                                title = "⬇️ Restore All Users?",
-                                                message = "Restore BOTH Admin (Rahul) and User (Akshanshi) + Chat from the latest Admin System cloud backup?",
-                                                confirmLabel = "Restore All"
+                                                title = "⬇️ Restore System Backup?",
+                                                message = "Restore full system data from the latest cloud backup?",
+                                                confirmLabel = "Restore"
                                             ) { onAdminSystemRestoreNow() }
                                         },
                                         enabled = !state.isBackupBusy,
@@ -779,7 +780,7 @@ fun AccountScreen(
                                             .height(48.dp)
                                             .testTag("admin_system_restore_btn")
                                     ) {
-                                        Text("⬇️ Restore All", fontSize = 11.sp, fontWeight = FontWeight.Bold, maxLines = 1)
+                                        Text("⬇️ Restore", fontSize = 11.sp, fontWeight = FontWeight.Bold, maxLines = 1)
                                     }
                                 }
                                 Row(
@@ -789,7 +790,7 @@ fun AccountScreen(
                                     OutlinedButton(
                                         onClick = {
                                             showAdminBackupPopup = false
-                                            exportAdminSystemBackupLauncher.launch("AKSARA_Admin_Full_Backup_${PlannerFormatting.todayIso()}.json")
+                                            exportAdminSystemBackupLauncher.launch("AKSARA_System_Backup_${PlannerFormatting.todayIso()}.json")
                                         },
                                         enabled = !state.isBackupBusy,
                                         shape = RoundedCornerShape(10.dp),
@@ -799,7 +800,7 @@ fun AccountScreen(
                                             .height(48.dp)
                                             .testTag("admin_system_export_btn")
                                     ) {
-                                        Text("💾 Export All", fontSize = 11.sp, fontWeight = FontWeight.Bold, maxLines = 1)
+                                        Text("💾 Export", fontSize = 11.sp, fontWeight = FontWeight.Bold, maxLines = 1)
                                     }
                                     OutlinedButton(
                                         onClick = {
@@ -814,7 +815,7 @@ fun AccountScreen(
                                             .height(48.dp)
                                             .testTag("admin_system_import_btn")
                                     ) {
-                                        Text("📂 Import All", fontSize = 11.sp, fontWeight = FontWeight.Bold, maxLines = 1)
+                                        Text("📂 Import", fontSize = 11.sp, fontWeight = FontWeight.Bold, maxLines = 1)
                                     }
                                 }
                             }
@@ -835,11 +836,11 @@ fun AccountScreen(
                 masterLoginEnabled = state.authConfig.adminMasterLoginEnabled,
                 onToggleMasterLogin = { nextEnabled ->
                     pendingConfirm = AccountConfirmRequest(
-                        title = if (nextEnabled) "🛡️ Enable Master Login?" else "🔒 Disable Master Login?",
+                        title = if (nextEnabled) "🛡️ Enable Security Key?" else "🔒 Disable Security Key?",
                         message = if (nextEnabled) {
-                            "Enable Master Password sign-in on the login screen?"
+                            "Enable Security Key sign-in?"
                         } else {
-                            "Disable Master Password sign-in? Only Google Sign-In will work after this."
+                            "Disable Security Key sign-in? Only Google Sign-In will work after this."
                         },
                         confirmLabel = if (nextEnabled) "Turn ON" else "Turn OFF",
                         isDestructive = !nextEnabled
@@ -1070,8 +1071,8 @@ fun AccountScreen(
                     )
                     Text(
                         text = when (passTarget) {
-                            "admin_login" -> "Update the Master Password for Admin Login (${AuthCredentials.EMAIL_RAHUL})"
-                            "user_login" -> "Update the Master Password for User Login (${AuthCredentials.EMAIL_AKSHANSHI})"
+                            "admin_login" -> "Update Security Key for Admin access"
+                            "user_login" -> "Update Security Key for User access"
                             else -> "Update the universal Master Password for App Lock, Chat Lock, and Note Lock"
                         },
                         fontSize = 11.sp,
@@ -1123,7 +1124,7 @@ fun AccountScreen(
                         onValueChange = { newPassInput = it },
                         label = {
                             Text(
-                                text = if (passTarget == "master_lock") "New Lock Master Password" else "New Login Master Password",
+                                text = if (passTarget == "master_lock") "New Lock Master Password" else "New Security Key",
                                 fontSize = 12.sp
                             )
                         },
@@ -1158,8 +1159,8 @@ fun AccountScreen(
                                     val targetAcc = if (passTarget == "admin_login") AuthCredentials.USER_RAHUL else AuthCredentials.USER_AKSHANSHI
                                     val roleLabel = if (passTarget == "admin_login") "Admin" else "User"
                                     pendingConfirm = AccountConfirmRequest(
-                                        title = "🔑 Update Password?",
-                                        message = "Save the new Master Login Password for $roleLabel?"
+                                        title = "🔑 Update Security Key?",
+                                        message = "Save the new Security Key for $roleLabel access?"
                                     ) { onUpdateAdminMasterPassword(targetAcc, clean) }
                                 }
                             },
@@ -1196,7 +1197,7 @@ fun AccountScreen(
                             Column(modifier = Modifier.weight(1f)) {
                                 Text("Unified Cloud Sync", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                                 Text(
-                                    text = "Both Google + Master share the same live data",
+                                    text = "Live multi-device cloud synchronization",
                                     fontWeight = FontWeight.ExtraBold,
                                     fontSize = 12.sp,
                                     color = MaterialTheme.colorScheme.onPrimaryContainer

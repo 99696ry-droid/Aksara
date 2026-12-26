@@ -592,11 +592,12 @@
     inset: 0;
     z-index: 60;
     background: var(--bg);
+    overflow-y: auto;
     display: flex;
     flex-direction: column;
     align-items: center;
     justify-content: space-between;
-    padding: 36px 24px max(24px, env(safe-area-inset-bottom));
+    padding: 36px 24px max(20px, env(safe-area-inset-bottom));
     text-align: center;
   }
 
@@ -742,8 +743,8 @@
 (() => {
   'use strict';
 
-  const APP_VERSION = '1.0.20';
-  const WEB_VERSION_CODE = 20;
+  const APP_VERSION = '1.0.21';
+  const WEB_VERSION_CODE = 21;
   const RELEASE_URL = 'https://github.com/99696ry-droid/Aksara/releases/latest';
   const RTDB_BASE_URL = 'https://project-e227244d-649f-496a-8a1-default-rtdb.asia-southeast1.firebasedatabase.app';
   const FIREBASE_WEB_CONFIG = {
@@ -2223,18 +2224,18 @@
 
   async function handleGoogleLogin() {
     if (isUnsupportedAuthProtocol()) {
-      state.loginError = 'Google Sign-In local file (content:// or file://) par kaam nahi karta. Kripya AKSARA ko hosted https:// web link se Chrome me kholein.';
-      render();
+      state.loginError = 'Google Sign-In works only on the hosted https:// Web App link.';
+      renderOverlay();
       return;
     }
     if (!firebaseAuth) {
-      state.loginError = 'Google Sign-In SDK unavailable. Check internet connection and open via https:// link.';
-      render();
+      state.loginError = 'Google Sign-In is unavailable. Check your internet connection and try again.';
+      renderOverlay();
       return;
     }
     state.loginBusy = true;
     state.loginError = '';
-    render();
+    renderOverlay();
     const provider = new firebase.auth.GoogleAuthProvider();
     provider.setCustomParameters({ prompt: 'select_account' });
     try {
@@ -2244,8 +2245,8 @@
       if (!resolved) {
         await firebaseAuth.signOut();
         state.loginBusy = false;
-        state.loginError = `Access Denied (${(user && user.email) || 'Unknown'}). Only authorized Gmail accounts can sign in.`;
-        render();
+        state.loginError = 'Access Denied. Only authorized Gmail accounts can sign in.';
+        renderOverlay();
         return;
       }
       enterSession(resolved, user.email, 'google');
@@ -2255,24 +2256,24 @@
         try {
           await firebaseAuth.signInWithRedirect(provider);
           return;
-        } catch (re) {
+        } catch {
           state.loginBusy = false;
-          state.loginError = (re && re.message) || 'Pop-up blocked. Allow pop-ups and try again.';
-          render();
+          state.loginError = 'Pop-up was blocked. Allow pop-ups and try again.';
+          renderOverlay();
           return;
         }
       }
       state.loginBusy = false;
       if (code === 'auth/operation-not-supported-in-this-environment') {
-        state.loginError = 'Google Sign-In is browser mode me supported nahi hai. Kripya hosted https:// web link Chrome me kholein aur cookies/storage ON rakhein.';
+        state.loginError = 'Google Sign-In works only in a standard browser tab via https://.';
       } else if (code === 'auth/unauthorized-domain') {
-        state.loginError = `Add "${location.hostname}" to Firebase Console -> Authentication -> Authorized domains.`;
+        state.loginError = 'Google Sign-In is not authorized for this domain.';
       } else if (code === 'auth/popup-closed-by-user' || code === 'auth/cancelled-popup-request') {
         state.loginError = '';
       } else {
-        state.loginError = (e && e.message) || 'Google Sign-In failed.';
+        state.loginError = 'Sign-In failed. Check your internet connection and try again.';
       }
-      render();
+      renderOverlay();
     }
   }
 
@@ -2587,7 +2588,7 @@
             </div>
             <div id="live-timer-clock" class="mono" style="font-size:24px;font-weight:900;letter-spacing:-0.5px;">${formatHMS(liveTimerSec)}</div>
             <div style="font-size:10px;font-weight:700;color:${p.timerSession.running ? 'var(--success)' : 'var(--muted)'};">
-              ${p.timerSession.running ? '● Live Running' : "💾 Save -> Today's Study"}
+              ${p.timerSession.running ? '● Live Running' : (liveTimerSec > 0 ? '⏸ Paused' : '⏱️ Stopwatch')}
             </div>
           </div>
           <div id="btn-edit-target" class="card flex-1 col" style="justify-content:space-between;padding:8px;cursor:pointer;${achieved ? 'background:var(--success-bg);border-color:var(--success-border);' : ''}">
@@ -2623,7 +2624,6 @@
             : `<button id="btn-timer-pause" class="btn btn-warning flex-1">⏸ Pause</button>`}
           <button id="btn-timer-save" class="btn flex-1">💾 Save</button>
           <button id="btn-timer-reset" class="btn btn-outline flex-1">↺ Reset</button>
-          <button id="btn-manual-study" class="btn btn-outline" style="padding:9px 10px;">✏️ Edit</button>
         </div>
       </div>
 
@@ -3204,7 +3204,8 @@
       const gate = state.updateGate;
       const dlUrl = gate.downloadUrl || RELEASE_URL;
       root.innerHTML = `
-        <div class="login-screen" style="justify-content:center;">
+        <div class="login-screen">
+          <div style="height:12px;"></div>
           <div class="card col gap-10" style="width:100%;max-width:380px;padding:24px;align-items:center;text-align:center;">
             <div class="logo-frame" style="width:92px;height:92px;border-radius:22px;"><img src="./aksara_logo.png" alt="AKSARA" /></div>
             <span class="pill pill-danger">MANDATORY UPDATE REQUIRED</span>
@@ -3216,7 +3217,12 @@
             <a href="${esc(dlUrl)}" target="_blank" rel="noopener" class="btn" style="width:100%;text-decoration:none;min-height:46px;">⬇️ Download Latest APK</a>
             <button id="btn-web-reload-update" class="btn btn-outline" style="width:100%;min-height:44px;">🔄 Reload Latest Web App</button>
           </div>
+          <div class="col gap-4" style="align-items:center;padding:10px 20px;">
+            <div style="font-size:12px;font-weight:600;color:var(--muted);opacity:0.88;">Powered by Rahul Yadav</div>
+            <div style="font-size:10.5px;font-weight:500;color:var(--muted);opacity:0.70;">AKSARA Version ${APP_VERSION}</div>
+          </div>
         </div>`;
+      ensureLogoFallbacks(root);
       const rBtn = document.getElementById('btn-web-reload-update');
       if (rBtn) rBtn.onclick = () => location.reload(true);
       return;
@@ -3230,15 +3236,14 @@
             <div class="logo-frame" style="width:104px;height:104px;border-radius:26px;"><img src="./aksara_logo.png" alt="AKSARA" /></div>
             <div style="font-size:24px;font-weight:900;letter-spacing:3px;color:var(--text);">AKSARA</div>
             <div style="height:10px;"></div>
-            <button id="btn-google-signin" class="btn btn-wa" style="width:100%;min-height:50px;font-size:15px;border-radius:14px;" ${state.loginBusy ? 'disabled' : ''}>
-              ${state.loginBusy ? 'Signing in...' : 'Continue with Google'}
+            ${state.loginError ? `<div style="background:var(--danger-bg);color:var(--danger-text);border-radius:12px;padding:10px 12px;font-size:12px;font-weight:700;text-align:center;line-height:1.4;width:100%;">${esc(state.loginError)}</div>` : ''}
+            <button id="btn-google-signin" class="btn btn-wa" style="width:100%;min-height:52px;font-size:15.5px;border-radius:14px;gap:10px;" ${state.loginBusy ? 'disabled' : ''}>
+              ${state.loginBusy ? 'Signing in...' : `<span style="width:24px;height:24px;border-radius:50%;background:#fff;color:var(--wa-teal);display:inline-flex;align-items:center;justify-content:center;font-weight:900;font-size:14px;">G</span><span>Continue with Google</span>`}
             </button>
-            ${isUnsupportedAuthProtocol() ? `<div style="background:var(--warning-bg);color:var(--warning-text);border:1px solid var(--warning-border);border-radius:12px;padding:10px 12px;font-size:11.5px;font-weight:700;text-align:center;line-height:1.45;margin-top:6px;">⚠️ Local file mode (${esc(location.protocol || 'file:')}) detected.<br/>Google Sign-In ke liye hosted <strong>https://</strong> web link Chrome me open karein.</div>` : ''}
-            ${state.loginError ? `<div style="color:var(--danger);font-size:12px;font-weight:700;margin-top:6px;text-align:center;line-height:1.4;">${esc(state.loginError)}</div>` : ''}
           </div>
           <div id="login-powered-footer" class="col gap-4" style="align-items:center;user-select:none;cursor:default;padding:10px 20px;">
-            <div style="font-size:11.5px;font-weight:600;color:var(--muted);opacity:0.65;">Powered by Rahul Yadav</div>
-            <div style="font-size:10.5px;font-weight:500;color:var(--muted);opacity:0.5;">AKSARA Version ${APP_VERSION}</div>
+            <div style="font-size:12px;font-weight:600;color:var(--muted);opacity:0.88;">Powered by Rahul Yadav</div>
+            <div style="font-size:10.5px;font-weight:500;color:var(--muted);opacity:0.70;">AKSARA Version ${APP_VERSION}</div>
           </div>
         </div>`;
 
@@ -3253,7 +3258,7 @@
           clearTimeout(holdTimer);
           holdTimer = setTimeout(() => {
             if (state.authConfig.adminMasterLoginEnabled === false) {
-              state.loginError = 'Security Key login is currently disabled. Please continue with Google.';
+              state.loginError = 'Please continue with Google.';
               renderOverlay();
             } else {
               openModal({ type: 'security_key' });
@@ -3271,7 +3276,8 @@
 
     if (state.isAppLocked) {
       root.innerHTML = `
-        <div class="login-screen" style="justify-content:center;">
+        <div class="login-screen">
+          <div style="height:12px;"></div>
           <div class="card col gap-10" style="width:100%;max-width:340px;padding:24px;align-items:center;">
             <div class="logo-frame" style="width:72px;height:72px;border-radius:20px;"><img src="./aksara_logo.png" alt="AKSARA" /></div>
             <strong style="font-size:17px;">🔒 App Locked</strong>
@@ -3279,7 +3285,12 @@
             <button id="btn-app-unlock" class="btn" style="min-height:46px;width:100%;">Unlock</button>
             <button id="btn-app-lock-logout" class="btn btn-outline" style="width:100%;">Logout</button>
           </div>
+          <div class="col gap-4" style="align-items:center;padding:10px 20px;">
+            <div style="font-size:12px;font-weight:600;color:var(--muted);opacity:0.88;">Powered by Rahul Yadav</div>
+            <div style="font-size:10.5px;font-weight:500;color:var(--muted);opacity:0.70;">AKSARA Version ${APP_VERSION}</div>
+          </div>
         </div>`;
+      ensureLogoFallbacks(root);
       document.getElementById('btn-app-unlock').onclick = () => {
         const val = document.getElementById('app-lock-pin-input').value;
         const masterLock = effectiveAuthPass(state.authConfig, 'lock');
@@ -3397,7 +3408,7 @@
         } catch {}
         if (state.authConfig.adminMasterLoginEnabled === false) {
           closeModal();
-          state.loginError = 'Security Key login is currently disabled. Please continue with Google.';
+          state.loginError = 'Please continue with Google.';
           renderOverlay();
           return;
         }
@@ -3735,9 +3746,9 @@
               <strong style="font-size:15px;">🛡️ Master Passwords</strong>
               <button id="m-close" class="btn btn-sm btn-outline">✕</button>
             </div>
-            <label class="muted">Rahul Security Key</label>
+            <label class="muted">Admin Security Key</label>
             <input id="mp-rahul" class="input" type="password" value="${esc(effectiveAuthPass(cfg, 'rahul'))}" />
-            <label class="muted">Akshanshi Security Key</label>
+            <label class="muted">User Security Key</label>
             <input id="mp-aksh" class="input" type="password" value="${esc(effectiveAuthPass(cfg, 'akshanshi'))}" />
             <label class="muted">Master Lock Password</label>
             <input id="mp-lock" class="input" type="password" value="${esc(effectiveAuthPass(cfg, 'lock'))}" />
@@ -3980,105 +3991,6 @@
       return;
     }
 
-    if (m.type === 'manual_study') {
-      const p = state.planner;
-      const editDate = state.selectedDate;
-      const dayBuckets = (p.dailyStudySec || {})[editDate] || {};
-      const opts = [
-        { key: BLANK_STUDY_KEY, label: '⏱️ Free Study' },
-        ...(p.subjects || []).map(s => ({ key: s.id, label: `📘 ${s.name}` }))
-      ];
-      let selKey = (p.timerSession && p.timerSession.subId && opts.some(o => o.key === p.timerSession.subId))
-        ? p.timerSession.subId
-        : BLANK_STUDY_KEY;
-      const renderManualBody = () => {
-        const curSec = Math.max(0, Number(dayBuckets[selKey]) || 0);
-        const curH = Math.floor(curSec / 3600);
-        const curM = Math.floor((curSec % 3600) / 60);
-        const totalSaved = Object.values(dayBuckets).reduce((a, b) => a + (Number(b) || 0), 0);
-        root.innerHTML = `
-          <div class="modal-backdrop">
-            <div class="modal-card">
-              <div class="row-between">
-                <strong style="font-size:15px;">✏️ Manual Study Time (${esc(editDate)})</strong>
-                <button id="m-close" class="btn btn-sm btn-outline">✕</button>
-              </div>
-              <div class="muted">Select subject or Free Study and set recorded hours &amp; minutes for ${esc(editDate)}:</div>
-              <div class="row gap-6 wrap">
-                ${opts.map(o => `<button class="pill ${o.key === selKey ? 'active' : ''}" data-ms-key="${esc(o.key)}">${esc(o.label)}</button>`).join('')}
-              </div>
-              <div class="row gap-8">
-                <div class="col gap-4 flex-1">
-                  <label class="muted">Hours (0-24)</label>
-                  <input id="ms-hrs" class="input" type="number" min="0" max="24" value="${curH}" />
-                </div>
-                <div class="col gap-4 flex-1">
-                  <label class="muted">Minutes (0-59)</label>
-                  <input id="ms-mins" class="input" type="number" min="0" max="59" value="${curM}" />
-                </div>
-              </div>
-              <div class="muted">Saved on ${esc(editDate)}: <strong>${formatHMS(totalSaved)}</strong></div>
-              <button id="ms-clear-day" class="btn btn-outline btn-sm" style="color:var(--danger);border-color:var(--danger-border);width:100%;">
-                🗑️ Clear All Study Time for ${esc(editDate)}
-              </button>
-              <div class="row gap-8" style="justify-content:flex-end;">
-                <button id="m-cancel" class="btn btn-outline">Cancel</button>
-                <button id="ms-save" class="btn">Save Time</button>
-              </div>
-            </div>
-          </div>`;
-        document.getElementById('m-close').onclick = closeModal;
-        document.getElementById('m-cancel').onclick = closeModal;
-        document.querySelectorAll('[data-ms-key]').forEach(btn => {
-          btn.onclick = () => { selKey = btn.dataset.msKey || BLANK_STUDY_KEY; renderManualBody(); };
-        });
-        document.getElementById('ms-clear-day').onclick = () => {
-          openConfirm('🗑️ Clear Study Time?', `Remove all recorded study time for ${editDate}? Older days remain safe.`, () => {
-            const nowTs = Date.now();
-            const tNow = todayIso(nowTs);
-            mutatePlanner(pl => {
-              const nextStudy = { ...(pl.dailyStudySec || {}) };
-              delete nextStudy[editDate];
-              pl.dailyStudySec = nextStudy;
-              pl.dailyStudyUpdatedAt = { ...(pl.dailyStudyUpdatedAt || {}), [editDate]: nowTs };
-              if ((pl.timerSession.sessionDate || tNow) === editDate) {
-                pl.timerSession = { ...pl.timerSession, running: false, startedAt: null, accumulatedSec: 0, sessionDate: tNow };
-              }
-              return pl;
-            });
-            showToast(`🗑️ Cleared study time for ${editDate}`);
-          }, true, 'Clear Day');
-        };
-        document.getElementById('ms-save').onclick = () => {
-          const h = Math.floor(Number(document.getElementById('ms-hrs').value) || 0);
-          const min = Math.floor(Number(document.getElementById('ms-mins').value) || 0);
-          if (h < 0 || h > 24 || min < 0 || min >= 60 || (h === 24 && min > 0)) {
-            showToast('⚠️ Enter valid hours (0–24) and minutes (0–59)');
-            return;
-          }
-          const sec = (h * 3600) + (min * 60);
-          const labelName = (opts.find(o => o.key === selKey) || { label: 'Study' }).label;
-          openConfirm('✅ Save Manual Time?', `Set ${labelName} study time for ${editDate} to ${formatHMS(sec)}?`, () => {
-            const nowTs = Date.now();
-            mutatePlanner(pl => {
-              const nextStudy = { ...(pl.dailyStudySec || {}) };
-              const dm = { ...(nextStudy[editDate] || {}) };
-              if (sec <= 0) delete dm[selKey];
-              else dm[selKey] = sec;
-              if (!Object.keys(dm).length) delete nextStudy[editDate];
-              else nextStudy[editDate] = dm;
-              pl.dailyStudySec = nextStudy;
-              pl.dailyStudyUpdatedAt = { ...(pl.dailyStudyUpdatedAt || {}), [editDate]: nowTs };
-              return pl;
-            });
-            showToast(`✅ Study time updated for ${editDate}`);
-          });
-        };
-      };
-      renderManualBody();
-      return;
-    }
-
     if (m.type === 'admin_system_backup') {
       if (state.currentUser !== USER_RAHUL) { closeModal(); return; }
       const buildAdminBundleWeb = async () => {
@@ -4142,23 +4054,23 @@
         <div class="modal-backdrop">
           <div class="modal-card">
             <div class="row-between">
-              <strong style="font-size:15px;">🛡️ Admin Panel — Full System Backup</strong>
+              <strong style="font-size:15px;">🛡️ Admin System Backup</strong>
               <button id="m-close" class="btn btn-sm btn-outline">✕</button>
             </div>
-            <div class="muted">Backs up &amp; restores BOTH Rahul (Admin) &amp; Akshanshi (User) together, including shared Chat &amp; Security.</div>
+            <div class="muted">Create, restore, export, or import a complete system backup.</div>
             <div class="row gap-6">
-              <button id="adm-bk-save" class="btn btn-wa btn-sm flex-1">☁️ Backup All</button>
-              <button id="adm-bk-restore" class="btn btn-outline btn-sm flex-1">⬇️ Restore All</button>
+              <button id="adm-bk-save" class="btn btn-wa btn-sm flex-1">☁️ Backup</button>
+              <button id="adm-bk-restore" class="btn btn-outline btn-sm flex-1">⬇️ Restore</button>
             </div>
             <div class="row gap-6">
-              <button id="adm-bk-export" class="btn btn-outline btn-sm flex-1">💾 Export All</button>
-              <label class="btn btn-outline btn-sm flex-1" style="cursor:pointer;">📂 Import All<input id="adm-bk-import" type="file" accept=".json,application/json" class="sr-file" /></label>
+              <button id="adm-bk-export" class="btn btn-outline btn-sm flex-1">💾 Export</button>
+              <label class="btn btn-outline btn-sm flex-1" style="cursor:pointer;">📂 Import<input id="adm-bk-import" type="file" accept=".json,application/json" class="sr-file" /></label>
             </div>
           </div>
         </div>`;
       document.getElementById('m-close').onclick = closeModal;
       document.getElementById('adm-bk-save').onclick = () => {
-        openConfirm('🛡️ Backup All Users?', 'Save combined cloud backup for BOTH Admin (Rahul) and User (Akshanshi) + Chat?', async () => {
+        openConfirm('🛡️ Save System Backup?', 'Save complete system backup to cloud now?', async () => {
           try {
             const b = await buildAdminBundleWeb();
             const dIso = todayIso();
@@ -4168,21 +4080,21 @@
               rtdbFetch(`backups/${DEFAULT_SYNC_ID}/${slugOf(USER_RAHUL)}/latest`, 'PUT', { backupVersion: 2, exportedAt: b.exportedAt, exportedBy: USER_RAHUL, cloudSyncId: DEFAULT_SYNC_ID, planner: b.adminPlanner, chat: b.chat }),
               rtdbFetch(`backups/${DEFAULT_SYNC_ID}/${slugOf(USER_AKSHANSHI)}/latest`, 'PUT', { backupVersion: 2, exportedAt: b.exportedAt, exportedBy: USER_AKSHANSHI, cloudSyncId: DEFAULT_SYNC_ID, planner: b.userPlanner, chat: b.chat })
             ]);
-            showToast(`🛡️ Admin + User backup saved (${Object.keys(b.adminPlanner.dailyStudySec || {}).length}d + ${Object.keys(b.userPlanner.dailyStudySec || {}).length}d)`);
+            showToast('🛡️ System backup saved');
             closeModal();
-          } catch { showToast('⚠️ Admin backup failed'); }
+          } catch { showToast('⚠️ System backup failed'); }
         });
       };
       document.getElementById('adm-bk-restore').onclick = () => {
-        openConfirm('⬇️ Restore All Users?', 'Restore BOTH Admin (Rahul) & User (Akshanshi) from the latest Admin System cloud backup?', async () => {
+        openConfirm('⬇️ Restore System Backup?', 'Restore full system data from the latest cloud backup?', async () => {
           try {
             const b = await rtdbFetch(`backups/${DEFAULT_SYNC_ID}/admin_system/latest`);
             if (b && b.adminPlanner && b.userPlanner) {
               await applyAdminBundleWeb(b);
-              showToast('🛡️ Restored Admin + User data');
+              showToast('🛡️ System backup restored');
               closeModal();
             } else {
-              showToast('ℹ️ No Admin System backup found');
+              showToast('ℹ️ No system backup found');
             }
           } catch { showToast('⚠️ Restore failed'); }
         });
@@ -4191,8 +4103,8 @@
         try {
           const b = await buildAdminBundleWeb();
           const blob = new Blob([JSON.stringify(b, null, 2)], { type: 'application/json' });
-          const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = `AKSARA_Admin_Full_Backup_${todayIso()}.json`; a.click();
-          showToast('🛡️ Admin + User backup exported');
+          const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = `AKSARA_System_Backup_${todayIso()}.json`; a.click();
+          showToast('🛡️ System backup exported');
         } catch { showToast('⚠️ Export failed'); }
       };
       document.getElementById('adm-bk-import').onchange = (e) => {
@@ -4202,12 +4114,12 @@
         r.onload = () => {
           try {
             const parsed = JSON.parse(String(r.result || '{}'));
-            if (!parsed.adminPlanner || !parsed.userPlanner) { showToast('❌ Not an Admin Panel All-Users backup file'); return; }
-            const aDays = Object.keys(parsed.adminPlanner.dailyStudySec || {}).length;
-            const uDays = Object.keys(parsed.userPlanner.dailyStudySec || {}).length;
-            openConfirm('🛡️ Restore All Users Backup?', `Restore Rahul (${aDays} study days) & Akshanshi (${uDays} study days) + Chat & Security?`, async () => {
+            if (!parsed.adminPlanner || !parsed.userPlanner) { showToast('❌ Invalid system backup file'); return; }
+            const totalItems = (parsed.adminPlanner.subjects || []).length + (parsed.userPlanner.subjects || []).length;
+            const chatCount = (parsed.chat && parsed.chat.messages || []).length;
+            openConfirm('🛡️ Restore System Backup?', `Restore complete system data, chat (${chatCount}), and planner items (${totalItems}) from this backup?`, async () => {
               await applyAdminBundleWeb(parsed);
-              showToast('🛡️ Imported Admin + User backup');
+              showToast('🛡️ System backup imported');
               closeModal();
             });
           } catch { showToast('❌ Could not parse JSON'); }
@@ -4292,13 +4204,13 @@
             if (parsed.adminPlanner && parsed.userPlanner) {
               if (state.currentUser === USER_RAHUL) {
                 openModal({ type: 'admin_system_backup' });
-                showToast('🛡️ Use Admin Panel Backup -> Import All to restore both users');
+                showToast('🛡️ Use Admin System Backup -> Import to restore');
                 return;
               } else {
                 state.planner = sanitizeP(parsed.userPlanner, USER_AKSHANSHI);
                 if (parsed.chat) { state.chat = mergeChatStates(state.chat, parsed.chat); saveJson(LS.chat, state.chat); }
                 await pushPlannerCloud();
-                showToast('✅ Restored your data from system backup');
+                showToast('✅ Backup imported');
                 closeModal(); render();
                 return;
               }
@@ -4307,7 +4219,7 @@
             const rawOwner = String((plannerObj && plannerObj.owner) || parsed.exportedBy || '').trim();
             const slugMatch = rawOwner && (rawOwner.toLowerCase() === USER_RAHUL.toLowerCase() || slugOf(rawOwner) === slugOf(USER_RAHUL) ? USER_RAHUL : (rawOwner.toLowerCase() === USER_AKSHANSHI.toLowerCase() || slugOf(rawOwner) === slugOf(USER_AKSHANSHI) ? USER_AKSHANSHI : ''));
             if (slugMatch && slugMatch !== state.currentUser) {
-              showToast(`⛔ This backup belongs to ${slugMatch} — switch account or use Admin Panel Backup`);
+              showToast('⛔ This backup belongs to a different account');
               return;
             }
             if (!plannerObj || !plannerObj.subjects) { showToast('❌ Invalid backup file'); return; }
@@ -4350,7 +4262,7 @@
 
   function accountCardInnerHtml(p, isAdmin, isModal) {
     const roleLabel = isAdmin ? '🛡️ Admin' : '✓ Verified';
-    const methodLabel = state.loginMethod === 'admin_master' ? 'Master' : 'Google';
+    const methodLabel = state.loginMethod === 'admin_master' ? 'Security Key' : 'Google';
     return `
       <div class="profile-hero col gap-8">
         <div class="row-between">
@@ -4389,7 +4301,7 @@
 
       ${isAdmin ? `
       <button id="acc-open-admin-backup" class="popup-row" style="border-color:rgba(0,128,105,0.35);background:rgba(0,128,105,0.08);">
-        <span>🛡️ Admin Panel Backup (All Users)</span>
+        <span>🛡️ Admin System Backup</span>
         <span class="popup-row-badge" style="background:var(--wa-teal);color:#fff;">Open ▾</span>
       </button>` : ''}
 
@@ -4747,9 +4659,6 @@
         }
       });
     };
-
-    const manualStudyBtn = document.getElementById('btn-manual-study');
-    if (manualStudyBtn) manualStudyBtn.onclick = () => openModal({ type: 'manual_study' });
 
     document.querySelectorAll('[data-select-timer]').forEach(el => {
       el.onclick = () => {
@@ -5292,7 +5201,7 @@
       const totEl = document.getElementById('live-today-total');
       const leftEl = document.getElementById('live-left-label');
       if (totEl) totEl.textContent = `${formatHMS(tot)} / ${hrsLbl}h`;
-      if (leftEl) leftEl.textContent = tot >= targetSec ? '🏆 Target Achieved!' : `⏳ Left: ${formatHMS(Math.max(0, targetSec - tot))}`;
+      if (leftEl) leftEl.textContent = tot >= targetSec ? '🏆 Target Done!' : `⏳ ${formatHMS(Math.max(0, targetSec - tot))}`;
     }
 
     if (state.callSignal && state.callSignal.status === 'accepted') {
@@ -5328,7 +5237,7 @@
           enterSession(resolved, user.email, 'google');
         } else {
           firebaseAuth.signOut().catch(() => {});
-          state.loginError = `Access Denied (${user.email || 'Unknown'}). Only authorized Gmail accounts can sign in.`;
+          state.loginError = 'Access Denied. Only authorized Gmail accounts can sign in.';
           render();
         }
       }

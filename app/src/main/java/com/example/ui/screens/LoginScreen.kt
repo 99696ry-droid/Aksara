@@ -8,7 +8,6 @@ import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.waitForUpOrCancellation
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -112,204 +111,194 @@ fun LoginScreen(
 
     val busy = isAuthenticating || isAdminLoggingIn
     val bgColor = MaterialTheme.colorScheme.background
-    val subtleFooterColor = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.28f)
-    val subtleVersionColor = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.22f)
+    val footerAuthorColor = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.88f)
+    val footerVersionColor = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.70f)
 
-    BoxWithConstraints(
+    Box(
         modifier = Modifier
             .fillMaxSize()
             .background(bgColor)
             .systemBarsPadding()
             .imePadding()
     ) {
-        val viewportHeight = maxHeight
         Column(
             horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.SpaceBetween,
+            verticalArrangement = Arrangement.Center,
             modifier = Modifier
+                .align(Alignment.Center)
                 .fillMaxWidth()
-                .heightIn(min = viewportHeight)
+                .widthIn(max = 360.dp)
                 .verticalScroll(rememberScrollState())
-                .padding(horizontal = 24.dp, vertical = 20.dp)
+                .padding(start = 24.dp, end = 24.dp, top = 24.dp, bottom = 88.dp)
         ) {
-            Spacer(modifier = Modifier.weight(1f))
-
-            Column(
-                horizontalAlignment = Alignment.CenterHorizontally,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .widthIn(max = 360.dp)
+            Surface(
+                shape = RoundedCornerShape(28.dp),
+                shadowElevation = 6.dp,
+                border = BorderStroke(1.5.dp, MaterialTheme.colorScheme.outlineVariant),
+                color = Color.White,
+                modifier = Modifier.size(124.dp)
             ) {
-                Surface(
-                    shape = RoundedCornerShape(28.dp),
-                    shadowElevation = 6.dp,
-                    border = BorderStroke(1.5.dp, MaterialTheme.colorScheme.outlineVariant),
-                    color = Color.White,
-                    modifier = Modifier.size(124.dp)
-                ) {
-                    Image(
-                        painter = painterResource(id = R.drawable.aksara_logo),
-                        contentDescription = "AKSARA Logo",
-                        contentScale = ContentScale.Fit,
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .padding(8.dp)
-                    )
-                }
-
-                Spacer(Modifier.height(14.dp))
-
-                Text(
-                    text = "AKSARA",
-                    style = MaterialTheme.typography.headlineSmall,
-                    fontWeight = FontWeight.ExtraBold,
-                    letterSpacing = 3.sp,
-                    color = MaterialTheme.colorScheme.onBackground
-                )
-
-                if (!errorMessage.isNullOrBlank() && !showSecurityKeyDialog) {
-                    Spacer(Modifier.height(16.dp))
-                    Surface(
-                        color = MaterialTheme.colorScheme.errorContainer,
-                        shape = RoundedCornerShape(12.dp),
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Text(
-                            text = errorMessage,
-                            color = MaterialTheme.colorScheme.onErrorContainer,
-                            fontSize = 12.5.sp,
-                            fontWeight = FontWeight.SemiBold,
-                            textAlign = TextAlign.Center,
-                            modifier = Modifier
-                                .padding(horizontal = 12.dp, vertical = 10.dp)
-                                .testTag("login_error_text")
-                        )
-                    }
-                }
-
-                Spacer(Modifier.height(26.dp))
-
-                Button(
-                    onClick = {
-                        onLoginError(null)
-                        isAuthenticating = true
-                        GoogleAuthHelper.onGoogleSignInClicked(
-                            context = context,
-                            credentialManager = credentialManager,
-                            onAuthorized = { account ->
-                                isAuthenticating = false
-                                onGoogleLoginSuccess(account)
-                            },
-                            onAuthError = { msg ->
-                                isAuthenticating = false
-                                onLoginError(msg)
-                            },
-                            onAuthCancelled = {
-                                isAuthenticating = false
-                            },
-                            scope = scope
-                        )
-                    },
-                    enabled = !busy,
-                    colors = ButtonDefaults.buttonColors(containerColor = WaTealHeader),
-                    shape = RoundedCornerShape(16.dp),
+                Image(
+                    painter = painterResource(id = R.drawable.aksara_logo),
+                    contentDescription = "AKSARA Logo",
+                    contentScale = ContentScale.Fit,
                     modifier = Modifier
-                        .fillMaxWidth()
-                        .height(54.dp)
-                        .testTag("google_signin_button")
+                        .fillMaxSize()
+                        .padding(8.dp)
+                )
+            }
+
+            Spacer(Modifier.height(14.dp))
+
+            Text(
+                text = "AKSARA",
+                style = MaterialTheme.typography.headlineSmall,
+                fontWeight = FontWeight.ExtraBold,
+                letterSpacing = 3.sp,
+                color = MaterialTheme.colorScheme.onBackground
+            )
+
+            if (!errorMessage.isNullOrBlank() && !showSecurityKeyDialog) {
+                Spacer(Modifier.height(16.dp))
+                Surface(
+                    color = MaterialTheme.colorScheme.errorContainer,
+                    shape = RoundedCornerShape(12.dp),
+                    modifier = Modifier.fillMaxWidth()
                 ) {
-                    if (isAuthenticating) {
-                        CircularProgressIndicator(
-                            color = Color.White,
-                            strokeWidth = 2.5.dp,
-                            modifier = Modifier.size(20.dp)
-                        )
-                        Spacer(Modifier.width(10.dp))
-                        Text(
-                            text = "Signing in...",
-                            fontSize = 15.sp,
-                            fontWeight = FontWeight.Bold,
-                            color = Color.White
-                        )
-                    } else {
-                        Surface(
-                            shape = CircleShape,
-                            color = Color.White,
-                            modifier = Modifier.size(26.dp)
-                        ) {
-                            Box(contentAlignment = Alignment.Center) {
-                                Text(
-                                    text = "G",
-                                    fontSize = 15.sp,
-                                    fontWeight = FontWeight.ExtraBold,
-                                    color = WaTealHeader
-                                )
-                            }
-                        }
-                        Spacer(Modifier.width(10.dp))
-                        Text(
-                            text = "Continue with Google",
-                            fontSize = 16.sp,
-                            fontWeight = FontWeight.Bold,
-                            color = Color.White
-                        )
-                    }
+                    Text(
+                        text = errorMessage,
+                        color = MaterialTheme.colorScheme.onErrorContainer,
+                        fontSize = 12.5.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        textAlign = TextAlign.Center,
+                        modifier = Modifier
+                            .padding(horizontal = 12.dp, vertical = 10.dp)
+                            .testTag("login_error_text")
+                    )
                 }
             }
 
-            Spacer(modifier = Modifier.weight(1f))
+            Spacer(Modifier.height(26.dp))
 
+            Button(
+                onClick = {
+                    onLoginError(null)
+                    isAuthenticating = true
+                    GoogleAuthHelper.onGoogleSignInClicked(
+                        context = context,
+                        credentialManager = credentialManager,
+                        onAuthorized = { account ->
+                            isAuthenticating = false
+                            onGoogleLoginSuccess(account)
+                        },
+                        onAuthError = { msg ->
+                            isAuthenticating = false
+                            onLoginError(msg)
+                        },
+                        onAuthCancelled = {
+                            isAuthenticating = false
+                        },
+                        scope = scope
+                    )
+                },
+                enabled = !busy,
+                colors = ButtonDefaults.buttonColors(containerColor = WaTealHeader),
+                shape = RoundedCornerShape(16.dp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(54.dp)
+                    .testTag("google_signin_button")
+            ) {
+                if (isAuthenticating) {
+                    CircularProgressIndicator(
+                        color = Color.White,
+                        strokeWidth = 2.5.dp,
+                        modifier = Modifier.size(20.dp)
+                    )
+                    Spacer(Modifier.width(10.dp))
+                    Text(
+                        text = "Signing in...",
+                        fontSize = 15.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = Color.White
+                    )
+                } else {
+                    Surface(
+                        shape = CircleShape,
+                        color = Color.White,
+                        modifier = Modifier.size(26.dp)
+                    ) {
+                        Box(contentAlignment = Alignment.Center) {
+                            Text(
+                                text = "G",
+                                fontSize = 15.sp,
+                                fontWeight = FontWeight.ExtraBold,
+                                color = WaTealHeader
+                            )
+                        }
+                    }
+                    Spacer(Modifier.width(10.dp))
+                    Text(
+                        text = "Continue with Google",
+                        fontSize = 16.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = Color.White
+                    )
+                }
+            }
+        }
+
+        Box(
+            contentAlignment = Alignment.Center,
+            modifier = Modifier
+                .align(Alignment.BottomCenter)
+                .fillMaxWidth()
+                .padding(bottom = 14.dp)
+        ) {
             Box(
                 contentAlignment = Alignment.Center,
                 modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(top = 12.dp, bottom = 4.dp)
-            ) {
-                Box(
-                    contentAlignment = Alignment.Center,
-                    modifier = Modifier
-                        .heightIn(min = 48.dp)
-                        .padding(horizontal = 24.dp, vertical = 4.dp)
-                        .pointerInput(adminMasterLoginEnabled, busy) {
-                            awaitEachGesture {
-                                awaitFirstDown(requireUnconsumed = false)
-                                if (!adminMasterLoginEnabled || busy) return@awaitEachGesture
-                                val releasedBeforeTimeout = withTimeoutOrNull(SECRET_KEY_HOLD_MS) {
-                                    waitForUpOrCancellation()
-                                    true
-                                }
-                                if (releasedBeforeTimeout == null) {
-                                    onLoginError(null)
-                                    securityKeyInput = ""
-                                    showSecurityKeyText = false
-                                    showSecurityKeyDialog = true
-                                }
+                    .heightIn(min = 48.dp)
+                    .padding(horizontal = 24.dp, vertical = 4.dp)
+                    .pointerInput(adminMasterLoginEnabled, busy) {
+                        awaitEachGesture {
+                            awaitFirstDown(requireUnconsumed = false)
+                            if (!adminMasterLoginEnabled || busy) return@awaitEachGesture
+                            val releasedBeforeTimeout = withTimeoutOrNull(SECRET_KEY_HOLD_MS) {
+                                waitForUpOrCancellation()
+                                true
+                            }
+                            if (releasedBeforeTimeout == null) {
+                                onLoginError(null)
+                                securityKeyInput = ""
+                                showSecurityKeyText = false
+                                showSecurityKeyDialog = true
                             }
                         }
-                        .testTag("login_powered_by_footer")
-                ) {
-                    Column(
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.spacedBy(3.dp)
-                    ) {
-                        Text(
-                            text = "Powered by Rahul Yadav",
-                            fontSize = 12.sp,
-                            fontWeight = FontWeight.SemiBold,
-                            letterSpacing = 0.5.sp,
-                            color = subtleFooterColor,
-                            textAlign = TextAlign.Center
-                        )
-                        Text(
-                            text = "AKSARA Version ${BuildConfig.VERSION_NAME}",
-                            fontSize = 11.sp,
-                            fontWeight = FontWeight.Medium,
-                            letterSpacing = 0.4.sp,
-                            color = subtleVersionColor,
-                            textAlign = TextAlign.Center,
-                            modifier = Modifier.testTag("login_version_footer")
-                        )
                     }
+                    .testTag("login_powered_by_footer")
+            ) {
+                Column(
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(3.dp)
+                ) {
+                    Text(
+                        text = "Powered by Rahul Yadav",
+                        fontSize = 12.5.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        letterSpacing = 0.5.sp,
+                        color = footerAuthorColor,
+                        textAlign = TextAlign.Center
+                    )
+                    Text(
+                        text = "AKSARA Version ${BuildConfig.VERSION_NAME}",
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.Medium,
+                        letterSpacing = 0.4.sp,
+                        color = footerVersionColor,
+                        textAlign = TextAlign.Center,
+                        modifier = Modifier.testTag("login_version_footer")
+                    )
                 }
             }
         }
