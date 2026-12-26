@@ -51,11 +51,13 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.data.PlannerAppData
@@ -64,6 +66,7 @@ import com.example.data.StudyAnalytics
 import com.example.data.StudyChartPoint
 import com.example.ui.theme.LocalIsDarkTheme
 import java.util.Locale
+import kotlin.math.roundToInt
 
 private val SUBJECT_LINE_COLORS = listOf(
     Color(0xFFD97706), // Amber
@@ -76,8 +79,6 @@ private val SUBJECT_LINE_COLORS = listOf(
 
 private val TIME_GRAPH_COLOR_LIGHT = Color(0xFF16A34A) // Green
 private val TIME_GRAPH_COLOR_DARK = Color(0xFF4ADE80)  // Green (Dark)
-private val COMPLETE_GRAPH_COLOR_LIGHT = Color(0xFF2563EB) // Blue
-private val COMPLETE_GRAPH_COLOR_DARK = Color(0xFF60A5FA)  // Blue (Dark)
 
 internal fun sharePlainTextReport(context: Context, title: String, reportText: String) {
     val sendIntent = Intent(Intent.ACTION_SEND).apply {
@@ -129,31 +130,49 @@ private fun computeTimeAxisSpec(maxSec: Long): TimeAxisSpec {
     )
 }
 
-private fun cleanAxisMaxCompleted(maxCompleted: Int): Int {
-    val safe = maxCompleted.coerceAtLeast(1)
-    return ((safe + 3) / 4) * 4 // 4, 8, 12... divides cleanly into 4 integer ticks
-}
-
 @Composable
 private fun YAxisTicksColumn(
     labelsTopToBottom: List<String>,
     textColor: Color,
     horizontalAlignment: Alignment.Horizontal,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    padTop: Dp = 10.dp,
+    padBottom: Dp = 10.dp
 ) {
-    Column(
-        modifier = modifier.padding(vertical = 4.dp),
-        verticalArrangement = Arrangement.SpaceBetween,
-        horizontalAlignment = horizontalAlignment
-    ) {
-        labelsTopToBottom.forEach { label ->
-            Text(
-                text = label,
-                fontSize = 9.sp,
-                fontWeight = FontWeight.Bold,
-                color = textColor,
-                maxLines = 1
-            )
+    Layout(
+        modifier = modifier,
+        content = {
+            labelsTopToBottom.forEach { label ->
+                Text(
+                    text = label,
+                    fontSize = 9.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = textColor,
+                    maxLines = 1,
+                    softWrap = false
+                )
+            }
+        }
+    ) { measurables, constraints ->
+        val placeables = measurables.map { it.measure(constraints.copy(minWidth = 0, minHeight = 0)) }
+        val width = constraints.maxWidth
+        val height = constraints.maxHeight
+        val topPx = padTop.toPx()
+        val bottomPx = padBottom.toPx()
+        val usableH = (height - topPx - bottomPx).coerceAtLeast(1f)
+        val steps = (placeables.size - 1).coerceAtLeast(1)
+
+        layout(width, height) {
+            placeables.forEachIndexed { idx, placeable ->
+                val centerY = topPx + usableH * (idx.toFloat() / steps.toFloat())
+                val y = (centerY - placeable.height / 2f).roundToInt().coerceIn(0, (height - placeable.height).coerceAtLeast(0))
+                val x = when (horizontalAlignment) {
+                    Alignment.End -> (width - placeable.width).coerceAtLeast(0)
+                    Alignment.CenterHorizontally -> ((width - placeable.width) / 2).coerceAtLeast(0)
+                    else -> 0
+                }
+                placeable.placeRelative(x, y)
+            }
         }
     }
 }
@@ -293,7 +312,7 @@ fun DashboardSubjectLineGraphCard(
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(start = 28.dp)
+                    .padding(start = 38.dp)
             ) {
                 activeDayValues.forEach { sec ->
                     Text(
@@ -319,10 +338,10 @@ fun DashboardSubjectLineGraphCard(
                     textColor = mutedColor,
                     horizontalAlignment = Alignment.End,
                     modifier = Modifier
-                        .width(26.dp)
+                        .width(34.dp)
                         .fillMaxHeight()
                 )
-                Spacer(Modifier.width(2.dp))
+                Spacer(Modifier.width(4.dp))
                 Canvas(
                     modifier = Modifier
                         .weight(1f)
@@ -407,7 +426,7 @@ fun DashboardSubjectLineGraphCard(
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(start = 28.dp)
+                    .padding(start = 38.dp)
             ) {
                 graphData.dateLabels.forEachIndexed { idx, day ->
                     val isRef = graphData.dateIsos.getOrNull(idx) == referenceDateIso
@@ -496,7 +515,6 @@ fun WeeklyStudyGraphCard(
 ) {
     val isDark = LocalIsDarkTheme.current
     val timeColor = if (isDark) TIME_GRAPH_COLOR_DARK else TIME_GRAPH_COLOR_LIGHT
-    val completeColor = if (isDark) COMPLETE_GRAPH_COLOR_DARK else COMPLETE_GRAPH_COLOR_LIGHT
     val cardBg = MaterialTheme.colorScheme.surface
     val borderColor = MaterialTheme.colorScheme.outlineVariant
     val titleColor = MaterialTheme.colorScheme.onPrimaryContainer
@@ -510,17 +528,11 @@ fun WeeklyStudyGraphCard(
     val activeIso = tappedDateIso ?: referenceDateIso
 
     val totalSec = points.sumOf { it.seconds }
-    val totalCompleted = points.sumOf { it.completedCount }
-    val activeDays = points.count { it.seconds > 0L || it.completedCount > 0 }
+    val activeDays = points.count { it.seconds > 0L }
+    val activePoint = points.firstOrNull { it.dateIso == activeIso } ?: points.lastOrNull()
     val timeAxis = remember(points) { computeTimeAxisSpec((points.maxOfOrNull { it.seconds } ?: 0L).coerceAtLeast(1800L)) }
     val maxSec = timeAxis.maxSec
-    val maxCompleted = cleanAxisMaxCompleted(points.maxOfOrNull { it.completedCount } ?: 0)
-
     val hourLabels = timeAxis.labelsTopToBottom
-    val completedLabels = remember(maxCompleted) {
-        val step = maxCompleted / 4
-        listOf("$maxCompleted", "${step * 3}", "${step * 2}", "$step", "0")
-    }
 
     Card(
         shape = RoundedCornerShape(16.dp),
@@ -590,30 +602,31 @@ fun WeeklyStudyGraphCard(
                 }
             }
 
-            // Dual Color Legend + Totals side-by-side
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 GraphLegendTile(
                     dotColor = timeColor,
-                    label = "⏱️ Hours (Left)",
+                    label = "⏱️ Study Time",
                     value = formatCompactDuration(totalSec),
                     modifier = Modifier.weight(1f)
                 )
-                GraphLegendTile(
-                    dotColor = completeColor,
-                    label = "✅ Complete (Right)",
-                    value = "$totalCompleted done",
-                    modifier = Modifier.weight(1f)
-                )
+                if (activePoint != null) {
+                    GraphLegendTile(
+                        dotColor = highlightLineColor,
+                        label = "📅 ${activePoint.dateIso.takeLast(5)}",
+                        value = formatCompactDuration(activePoint.seconds),
+                        modifier = Modifier.weight(1f)
+                    )
+                }
             }
 
-            // Per-day dual value header (tappable)
+            // Per-day time header (tappable)
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(start = 28.dp, end = 24.dp)
+                    .padding(start = 38.dp, end = 4.dp)
             ) {
                 points.forEach { pt ->
                     val isInspected = pt.dateIso == activeIso
@@ -630,29 +643,22 @@ fun WeeklyStudyGraphCard(
                             .padding(vertical = 2.dp)
                     ) {
                         Text(
-                            text = if (pt.seconds > 0L) formatCompactDuration(pt.seconds) else "-",
+                            text = if (pt.seconds > 0L) formatCompactDuration(pt.seconds) else "0m",
                             fontSize = 9.sp,
                             fontWeight = FontWeight.Bold,
                             color = if (pt.seconds > 0L) timeColor else mutedColor,
-                            maxLines = 1
-                        )
-                        Text(
-                            text = if (pt.completedCount > 0) "${pt.completedCount}✓" else "·",
-                            fontSize = 9.sp,
-                            fontWeight = FontWeight.ExtraBold,
-                            color = if (pt.completedCount > 0) completeColor else mutedColor,
                             maxLines = 1
                         )
                     }
                 }
             }
 
-            // Dual-Y-Axis Canvas (Left: Hours, Right: Completed Subjects/Units)
+            // Time-Only Straight-Line Canvas (Left: Aligned Hours Y-Axis, bottom 0-line dots)
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
                     .height(132.dp)
-                    .testTag("weekly_graph_dual_axes_row"),
+                    .testTag("weekly_graph_time_row"),
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 YAxisTicksColumn(
@@ -660,14 +666,15 @@ fun WeeklyStudyGraphCard(
                     textColor = timeColor,
                     horizontalAlignment = Alignment.End,
                     modifier = Modifier
-                        .width(26.dp)
+                        .width(34.dp)
                         .fillMaxHeight()
                 )
-                Spacer(Modifier.width(2.dp))
+                Spacer(Modifier.width(4.dp))
                 Canvas(
                     modifier = Modifier
                         .weight(1f)
                         .fillMaxHeight()
+                        .padding(end = 4.dp)
                         .pointerInput(points) {
                             detectTapGestures { offset ->
                                 if (points.isEmpty()) return@detectTapGestures
@@ -684,6 +691,7 @@ fun WeeklyStudyGraphCard(
                     val padBottom = 10.dp.toPx()
                     val colW = size.width / count.toFloat()
                     val usableH = (size.height - padTop - padBottom).coerceAtLeast(1f)
+                    val baselineY = padTop + usableH
                     val dashEffect = PathEffect.dashPathEffect(floatArrayOf(8f, 8f), 0f)
 
                     listOf(0f, 0.25f, 0.5f, 0.75f, 1f).forEach { frac ->
@@ -697,7 +705,6 @@ fun WeeklyStudyGraphCard(
                         )
                     }
 
-                    // Active inspected column subtle highlight + vertical guide line
                     val inspectedIdx = points.indexOfFirst { it.dateIso == activeIso }
                     if (inspectedIdx >= 0) {
                         val hx = (inspectedIdx + 0.5f) * colW
@@ -710,74 +717,36 @@ fun WeeklyStudyGraphCard(
                         drawLine(
                             color = highlightLineColor.copy(alpha = 0.48f),
                             start = Offset(hx, padTop),
-                            end = Offset(hx, padTop + usableH),
+                            end = Offset(hx, baselineY),
                             strokeWidth = 1.5.dp.toPx(),
                             pathEffect = PathEffect.dashPathEffect(floatArrayOf(6f, 5f), 0f)
                         )
                     }
 
-                    // Thin, light-colored translucent background bars
-                    val pairGap = 2.dp.toPx()
-                    val singleBarW = (colW * 0.14f).coerceIn(3.5.dp.toPx(), 6.dp.toPx())
-                    val baselineY = padTop + usableH
-                    val timeOffsets = ArrayList<Offset>(points.size)
-                    val compOffsets = ArrayList<Offset>(points.size)
-
-                    points.forEachIndexed { idx, pt ->
+                    val timeOffsets = points.mapIndexed { idx, pt ->
                         val centerX = (idx + 0.5f) * colW
-                        val isInspected = pt.dateIso == activeIso
                         val timeRatio = (pt.seconds.toFloat() / maxSec.toFloat()).coerceIn(0f, 1f)
-                        val compRatio = (pt.completedCount.toFloat() / maxCompleted.toFloat()).coerceIn(0f, 1f)
-
-                        timeOffsets.add(Offset(centerX, baselineY - usableH * timeRatio))
-                        compOffsets.add(Offset(centerX, baselineY - usableH * compRatio))
-
-                        if (pt.seconds > 0L) {
-                            val timeBarH = (usableH * timeRatio).coerceAtLeast(3.dp.toPx())
-                            drawRoundRect(
-                                color = timeColor.copy(alpha = if (isInspected) 0.30f else 0.16f),
-                                topLeft = Offset(centerX - pairGap / 2f - singleBarW, baselineY - timeBarH),
-                                size = Size(singleBarW, timeBarH),
-                                cornerRadius = CornerRadius(2.dp.toPx(), 2.dp.toPx())
-                            )
-                        }
-                        if (pt.completedCount > 0) {
-                            val compBarH = (usableH * compRatio).coerceAtLeast(3.dp.toPx())
-                            drawRoundRect(
-                                color = completeColor.copy(alpha = if (isInspected) 0.30f else 0.16f),
-                                topLeft = Offset(centerX + pairGap / 2f, baselineY - compBarH),
-                                size = Size(singleBarW, compBarH),
-                                cornerRadius = CornerRadius(2.dp.toPx(), 2.dp.toPx())
-                            )
-                        }
+                        Offset(centerX, baselineY - usableH * timeRatio)
                     }
 
-                    // Crisp smooth line graphs on top (non-overshooting horizontal-tangent cubic Bezier)
-                    fun buildSmoothPath(pts: List<Offset>): Path = Path().apply {
-                        if (pts.isEmpty()) return@apply
-                        moveTo(pts.first().x, pts.first().y)
-                        for (i in 1 until pts.size) {
-                            val prev = pts[i - 1]
-                            val curr = pts[i]
-                            val midX = (prev.x + curr.x) / 2f
-                            cubicTo(midX, prev.y, midX, curr.y, curr.x, curr.y)
+                    if (timeOffsets.isNotEmpty()) {
+                        val linePath = Path().apply {
+                            moveTo(timeOffsets.first().x, timeOffsets.first().y)
+                            for (i in 1 until timeOffsets.size) {
+                                lineTo(timeOffsets[i].x, timeOffsets[i].y)
+                            }
                         }
-                    }
-
-                    fun drawSmoothSeries(pts: List<Offset>, color: Color, fillAlpha: Float) {
-                        if (pts.isEmpty()) return
-                        val linePath = buildSmoothPath(pts)
-                        if (pts.size >= 2 && fillAlpha > 0f) {
+                        if (timeOffsets.size >= 2) {
                             val fillPath = Path().apply {
                                 addPath(linePath)
-                                lineTo(pts.last().x, baselineY)
-                                lineTo(pts.first().x, baselineY)
+                                lineTo(timeOffsets.last().x, baselineY)
+                                lineTo(timeOffsets.first().x, baselineY)
                                 close()
                             }
                             drawPath(
                                 path = fillPath,
                                 brush = Brush.verticalGradient(
-                                    colors = listOf(color.copy(alpha = fillAlpha), color.copy(alpha = 0f)),
+                                    colors = listOf(timeColor.copy(alpha = 0.16f), timeColor.copy(alpha = 0f)),
                                     startY = padTop,
                                     endY = baselineY
                                 )
@@ -785,36 +754,25 @@ fun WeeklyStudyGraphCard(
                         }
                         drawPath(
                             path = linePath,
-                            color = color,
-                            style = Stroke(width = 2.4.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round)
+                            color = timeColor,
+                            style = Stroke(width = 2.6.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round)
                         )
-                        pts.forEachIndexed { idx, p ->
+                        // Draw dots at every day point including baseline zero points so lines connect cleanly to bottom dots
+                        timeOffsets.forEachIndexed { idx, p ->
                             val isSel = points[idx].dateIso == activeIso
-                            val outerR = if (isSel) 5.2.dp.toPx() else 3.6.dp.toPx()
-                            val innerR = if (isSel) 3.0.dp.toPx() else 2.0.dp.toPx()
-                            drawCircle(color = color, radius = outerR, center = p)
+                            val outerR = if (isSel) 5.4.dp.toPx() else 3.8.dp.toPx()
+                            val innerR = if (isSel) 2.8.dp.toPx() else 1.8.dp.toPx()
+                            drawCircle(color = timeColor, radius = outerR, center = p)
                             drawCircle(color = cardBg, radius = innerR, center = p)
                         }
                     }
-
-                    drawSmoothSeries(timeOffsets, timeColor, fillAlpha = 0.12f)
-                    drawSmoothSeries(compOffsets, completeColor, fillAlpha = 0.08f)
                 }
-                Spacer(Modifier.width(2.dp))
-                YAxisTicksColumn(
-                    labelsTopToBottom = completedLabels,
-                    textColor = completeColor,
-                    horizontalAlignment = Alignment.Start,
-                    modifier = Modifier
-                        .width(22.dp)
-                        .fillMaxHeight()
-                )
             }
 
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(start = 28.dp, end = 24.dp)
+                    .padding(start = 38.dp, end = 4.dp)
             ) {
                 points.forEach { pt ->
                     val isSelected = pt.dateIso == activeIso
@@ -839,8 +797,8 @@ fun WeeklyStudyGraphCard(
 }
 
 /**
- * Dual-Series Monthly Graph merging Study Time (Left Y-axis Hours) and Completed Items (Right Y-axis Count)
- * across every day of the selected month, with touch/tap day inspection.
+ * Study-Time-Only Straight-Line Monthly Graph with aligned Left Hours Y-axis
+ * and dots on all points (including bottom 0-hour dots).
  */
 @Composable
 fun MonthlyStudyGraphCard(
@@ -854,7 +812,6 @@ fun MonthlyStudyGraphCard(
 ) {
     val isDark = LocalIsDarkTheme.current
     val timeColor = if (isDark) TIME_GRAPH_COLOR_DARK else TIME_GRAPH_COLOR_LIGHT
-    val completeColor = if (isDark) COMPLETE_GRAPH_COLOR_DARK else COMPLETE_GRAPH_COLOR_LIGHT
     val cardBg = MaterialTheme.colorScheme.surface
     val borderColor = MaterialTheme.colorScheme.outlineVariant
     val titleColor = MaterialTheme.colorScheme.onPrimaryContainer
@@ -868,18 +825,12 @@ fun MonthlyStudyGraphCard(
     val activeIso = tappedDateIso ?: highlightedDateIso
 
     val totalSec = points.sumOf { it.seconds }
-    val totalCompleted = points.sumOf { it.completedCount }
-    val activeDays = points.count { it.seconds > 0L || it.completedCount > 0 }
+    val activeDays = points.count { it.seconds > 0L }
     val avgSecPerActiveDay = if (activeDays > 0) totalSec / activeDays else 0L
+    val activePoint = points.firstOrNull { it.dateIso == activeIso } ?: points.lastOrNull()
     val timeAxis = remember(points) { computeTimeAxisSpec((points.maxOfOrNull { it.seconds } ?: 0L).coerceAtLeast(1800L)) }
     val maxSec = timeAxis.maxSec
-    val maxCompleted = cleanAxisMaxCompleted(points.maxOfOrNull { it.completedCount } ?: 0)
-
     val hourLabels = timeAxis.labelsTopToBottom
-    val completedLabels = remember(maxCompleted) {
-        val step = maxCompleted / 4
-        listOf("$maxCompleted", "${step * 3}", "${step * 2}", "$step", "0")
-    }
 
     Card(
         shape = RoundedCornerShape(16.dp),
@@ -957,24 +908,26 @@ fun MonthlyStudyGraphCard(
             ) {
                 GraphLegendTile(
                     dotColor = timeColor,
-                    label = "⏱️ Hours (Left)",
+                    label = "⏱️ Study Time",
                     value = formatCompactDuration(totalSec),
                     modifier = Modifier.weight(1f)
                 )
-                GraphLegendTile(
-                    dotColor = completeColor,
-                    label = "✅ Complete (Right)",
-                    value = "$totalCompleted done",
-                    modifier = Modifier.weight(1f)
-                )
+                if (activePoint != null) {
+                    GraphLegendTile(
+                        dotColor = highlightLineColor,
+                        label = "📅 ${activePoint.dateIso.takeLast(5)}",
+                        value = formatCompactDuration(activePoint.seconds),
+                        modifier = Modifier.weight(1f)
+                    )
+                }
             }
 
-            // Dual-Y-Axis Monthly Canvas (Left: Hours, Right: Completed Subjects/Units)
+            // Time-Only Straight-Line Monthly Canvas
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
                     .height(132.dp)
-                    .testTag("monthly_graph_dual_axes_row"),
+                    .testTag("monthly_graph_time_row"),
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 YAxisTicksColumn(
@@ -982,14 +935,15 @@ fun MonthlyStudyGraphCard(
                     textColor = timeColor,
                     horizontalAlignment = Alignment.End,
                     modifier = Modifier
-                        .width(26.dp)
+                        .width(34.dp)
                         .fillMaxHeight()
                 )
-                Spacer(Modifier.width(2.dp))
+                Spacer(Modifier.width(4.dp))
                 Canvas(
                     modifier = Modifier
                         .weight(1f)
                         .fillMaxHeight()
+                        .padding(end = 4.dp)
                         .pointerInput(points) {
                             detectTapGestures { offset ->
                                 if (points.isEmpty()) return@detectTapGestures
@@ -1011,6 +965,7 @@ fun MonthlyStudyGraphCard(
                     val padX = 6.dp.toPx()
                     val usableW = (size.width - padX * 2f).coerceAtLeast(1f)
                     val usableH = (size.height - padTop - padBottom).coerceAtLeast(1f)
+                    val baselineY = padTop + usableH
                     val stepX = usableW / (count - 1).toFloat()
                     val dashEffect = PathEffect.dashPathEffect(floatArrayOf(8f, 8f), 0f)
 
@@ -1031,74 +986,36 @@ fun MonthlyStudyGraphCard(
                         drawLine(
                             color = highlightLineColor.copy(alpha = 0.48f),
                             start = Offset(hx, padTop),
-                            end = Offset(hx, padTop + usableH),
+                            end = Offset(hx, baselineY),
                             strokeWidth = 1.6.dp.toPx(),
                             pathEffect = PathEffect.dashPathEffect(floatArrayOf(6f, 5f), 0f)
                         )
                     }
 
-                    // Thin, light-colored translucent background bars
-                    val pairGap = 0.8.dp.toPx()
-                    val singleBarW = (stepX * 0.28f).coerceIn(1.5.dp.toPx(), 3.dp.toPx())
-                    val baselineY = padTop + usableH
-                    val timeOffsets = ArrayList<Offset>(points.size)
-                    val compOffsets = ArrayList<Offset>(points.size)
-
-                    points.forEachIndexed { idx, pt ->
+                    val timeOffsets = points.mapIndexed { idx, pt ->
                         val x = padX + idx * stepX
-                        val isInspected = pt.dateIso == activeIso
                         val timeRatio = (pt.seconds.toFloat() / maxSec.toFloat()).coerceIn(0f, 1f)
-                        val compRatio = (pt.completedCount.toFloat() / maxCompleted.toFloat()).coerceIn(0f, 1f)
-
-                        timeOffsets.add(Offset(x, baselineY - usableH * timeRatio))
-                        compOffsets.add(Offset(x, baselineY - usableH * compRatio))
-
-                        if (pt.seconds > 0L) {
-                            val barH = (usableH * timeRatio).coerceAtLeast(2.5.dp.toPx())
-                            drawRoundRect(
-                                color = timeColor.copy(alpha = if (isInspected) 0.30f else 0.15f),
-                                topLeft = Offset(x - pairGap / 2f - singleBarW, baselineY - barH),
-                                size = Size(singleBarW, barH),
-                                cornerRadius = CornerRadius(1.2.dp.toPx(), 1.2.dp.toPx())
-                            )
-                        }
-                        if (pt.completedCount > 0) {
-                            val barH = (usableH * compRatio).coerceAtLeast(2.5.dp.toPx())
-                            drawRoundRect(
-                                color = completeColor.copy(alpha = if (isInspected) 0.30f else 0.15f),
-                                topLeft = Offset(x + pairGap / 2f, baselineY - barH),
-                                size = Size(singleBarW, barH),
-                                cornerRadius = CornerRadius(1.2.dp.toPx(), 1.2.dp.toPx())
-                            )
-                        }
+                        Offset(x, baselineY - usableH * timeRatio)
                     }
 
-                    // Crisp smooth line graphs on top
-                    fun buildSmoothPath(pts: List<Offset>): Path = Path().apply {
-                        if (pts.isEmpty()) return@apply
-                        moveTo(pts.first().x, pts.first().y)
-                        for (i in 1 until pts.size) {
-                            val prev = pts[i - 1]
-                            val curr = pts[i]
-                            val midX = (prev.x + curr.x) / 2f
-                            cubicTo(midX, prev.y, midX, curr.y, curr.x, curr.y)
+                    if (timeOffsets.isNotEmpty()) {
+                        val linePath = Path().apply {
+                            moveTo(timeOffsets.first().x, timeOffsets.first().y)
+                            for (i in 1 until timeOffsets.size) {
+                                lineTo(timeOffsets[i].x, timeOffsets[i].y)
+                            }
                         }
-                    }
-
-                    fun drawSmoothSeries(pts: List<Offset>, color: Color, fillAlpha: Float, hasValue: (Int) -> Boolean) {
-                        if (pts.isEmpty()) return
-                        val linePath = buildSmoothPath(pts)
-                        if (pts.size >= 2 && fillAlpha > 0f) {
+                        if (timeOffsets.size >= 2) {
                             val fillPath = Path().apply {
                                 addPath(linePath)
-                                lineTo(pts.last().x, baselineY)
-                                lineTo(pts.first().x, baselineY)
+                                lineTo(timeOffsets.last().x, baselineY)
+                                lineTo(timeOffsets.first().x, baselineY)
                                 close()
                             }
                             drawPath(
                                 path = fillPath,
                                 brush = Brush.verticalGradient(
-                                    colors = listOf(color.copy(alpha = fillAlpha), color.copy(alpha = 0f)),
+                                    colors = listOf(timeColor.copy(alpha = 0.14f), timeColor.copy(alpha = 0f)),
                                     startY = padTop,
                                     endY = baselineY
                                 )
@@ -1106,32 +1023,19 @@ fun MonthlyStudyGraphCard(
                         }
                         drawPath(
                             path = linePath,
-                            color = color,
-                            style = Stroke(width = 2.0.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round)
+                            color = timeColor,
+                            style = Stroke(width = 2.1.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round)
                         )
-                        pts.forEachIndexed { idx, p ->
+                        // Draw dots on EVERY point including baseline 0-hour points
+                        timeOffsets.forEachIndexed { idx, p ->
                             val isSel = points[idx].dateIso == activeIso
-                            if (isSel || hasValue(idx)) {
-                                val outerR = if (isSel) 4.6.dp.toPx() else 2.5.dp.toPx()
-                                val innerR = if (isSel) 2.5.dp.toPx() else 1.3.dp.toPx()
-                                drawCircle(color = color, radius = outerR, center = p)
-                                drawCircle(color = cardBg, radius = innerR, center = p)
-                            }
+                            val outerR = if (isSel) 4.8.dp.toPx() else 2.6.dp.toPx()
+                            val innerR = if (isSel) 2.5.dp.toPx() else 1.3.dp.toPx()
+                            drawCircle(color = timeColor, radius = outerR, center = p)
+                            drawCircle(color = cardBg, radius = innerR, center = p)
                         }
                     }
-
-                    drawSmoothSeries(timeOffsets, timeColor, fillAlpha = 0.10f) { points[it].seconds > 0L }
-                    drawSmoothSeries(compOffsets, completeColor, fillAlpha = 0.06f) { points[it].completedCount > 0 }
                 }
-                Spacer(Modifier.width(2.dp))
-                YAxisTicksColumn(
-                    labelsTopToBottom = completedLabels,
-                    textColor = completeColor,
-                    horizontalAlignment = Alignment.Start,
-                    modifier = Modifier
-                        .width(22.dp)
-                        .fillMaxHeight()
-                )
             }
 
             val lastDay = points.size
@@ -1139,7 +1043,7 @@ fun MonthlyStudyGraphCard(
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(start = 28.dp, end = 24.dp),
+                    .padding(start = 38.dp, end = 4.dp),
                 horizontalArrangement = Arrangement.SpaceBetween
             ) {
                 milestones.forEach { day ->
@@ -1184,12 +1088,12 @@ fun MonthlyStudyGraphCard(
                         modifier = Modifier.padding(8.dp),
                         horizontalAlignment = Alignment.CenterHorizontally
                     ) {
-                        Text("Best Completion Day", fontSize = 10.sp, color = mutedColor)
+                        Text("Avg Study / Active Day", fontSize = 10.sp, color = mutedColor)
                         Text(
-                            "${points.maxOfOrNull { it.completedCount } ?: 0} items",
+                            formatCompactDuration(avgSecPerActiveDay),
                             fontSize = 13.sp,
                             fontWeight = FontWeight.ExtraBold,
-                            color = completeColor
+                            color = highlightLineColor
                         )
                     }
                 }

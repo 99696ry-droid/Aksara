@@ -184,6 +184,10 @@ fun NotesScreen(
     onAddNote: (title: String, content: String, colorKey: String, category: String) -> Unit,
     onUpdateNote: (id: String, title: String, content: String, colorKey: String, category: String?) -> Unit,
     onDeleteNote: (id: String) -> Unit,
+    onTogglePersonalWorkDone: (String) -> Unit = {},
+    onAddNotesTask: (String) -> Unit = {},
+    onToggleNotesTask: (String) -> Unit = {},
+    onDeleteNotesTask: (String) -> Unit = {},
     onVerifyNotesPin: (String) -> Boolean,
     onUpdateNotesPin: (oldPin: String, newPin: String, biometricVerified: Boolean) -> Boolean,
     onToggleNotesLock: (enabled: Boolean, oldPin: String, biometricVerified: Boolean) -> Boolean
@@ -191,6 +195,7 @@ fun NotesScreen(
     val isDark = LocalIsDarkTheme.current
     val context = LocalContext.current
     var showComposer by remember { mutableStateOf(false) }
+    var draftCategory by remember { mutableStateOf(NoteItem.CATEGORY_NOTE) }
     var draftTitle by remember { mutableStateOf("") }
     var draftContent by remember { mutableStateOf("") }
     var draftColorKey by remember { mutableStateOf("cream") }
@@ -239,11 +244,20 @@ fun NotesScreen(
         state.plannerData.routineCompletionCountsFor(state.selectedDate)
     }
 
-    // Notes section holds only pure Thoughts / Notes
     val pureNotes = remember(state.plannerData.notes) {
         state.plannerData.notes
             .filter { it.category.lowercase() != NoteItem.CATEGORY_PERSONAL_WORK }
             .sortedByDescending { it.updatedAt }
+    }
+    val personalWorkNotes = remember(state.plannerData.notes) {
+        state.plannerData.notes
+            .filter { it.category.lowercase() == NoteItem.CATEGORY_PERSONAL_WORK }
+            .sortedByDescending { it.updatedAt }
+    }
+    val visibleNotesTasks = remember(state.plannerData.notesTasks, state.selectedDate) {
+        state.plannerData.notesTasks.filter { t ->
+            !t.done || t.completedDateIso.isBlank() || t.completedDateIso == state.selectedDate
+        }
     }
     val todayIso = PlannerFormatting.todayIso(state.liveClockMillis)
     val groupedNotes = remember(pureNotes, todayIso) {
@@ -598,29 +612,35 @@ fun NotesScreen(
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(6.dp),
-                            modifier = Modifier.weight(1f)
-                        ) {
-                            Text(
-                                text = "💭 My Thoughts & Notes",
-                                fontWeight = FontWeight.ExtraBold,
-                                fontSize = 13.5.sp,
-                                color = MaterialTheme.colorScheme.onPrimaryContainer
-                            )
-                            Surface(
-                                color = MaterialTheme.colorScheme.primaryContainer,
-                                shape = CircleShape
+                        Column(modifier = Modifier.weight(1f)) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp)
                             ) {
                                 Text(
-                                    text = "${pureNotes.size}",
-                                    fontSize = 10.sp,
+                                    text = "💭 My Thoughts & Notes",
                                     fontWeight = FontWeight.ExtraBold,
-                                    color = MaterialTheme.colorScheme.onPrimaryContainer,
-                                    modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp)
+                                    fontSize = 13.5.sp,
+                                    color = MaterialTheme.colorScheme.onPrimaryContainer
                                 )
+                                Surface(
+                                    color = MaterialTheme.colorScheme.primaryContainer,
+                                    shape = CircleShape
+                                ) {
+                                    Text(
+                                        text = "${pureNotes.size}",
+                                        fontSize = 10.sp,
+                                        fontWeight = FontWeight.ExtraBold,
+                                        color = MaterialTheme.colorScheme.onPrimaryContainer,
+                                        modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp)
+                                    )
+                                }
                             }
+                            Text(
+                                text = "${pureNotes.size} notes · ${personalWorkNotes.size} personal work · ${visibleNotesTasks.size} tasks",
+                                fontSize = 10.sp,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
                         }
                         Button(
                             onClick = { showComposer = true },
@@ -641,9 +661,9 @@ fun NotesScreen(
                         }
                     }
 
-                    if (pureNotes.isEmpty()) {
+                    if (pureNotes.isEmpty() && personalWorkNotes.isEmpty() && visibleNotesTasks.isEmpty()) {
                         Text(
-                            text = "No thoughts or notes yet. Tap \"+ Add\" to write one.",
+                            text = "No thoughts, personal work, or tasks yet. Tap \"+ Add\" to write one.",
                             fontSize = 11.5.sp,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             modifier = Modifier.padding(bottom = 4.dp)
@@ -836,6 +856,184 @@ fun NotesScreen(
                 }
             }
         }
+        if (personalWorkNotes.isNotEmpty()) {
+            item(key = "notes_personal_work_section") {
+                Card(
+                    shape = RoundedCornerShape(14.dp),
+                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("notes_personal_work_section")
+                ) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(10.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        Text(
+                            text = "🗂️ Personal Work (${personalWorkNotes.size})",
+                            fontWeight = FontWeight.ExtraBold,
+                            fontSize = 13.sp,
+                            color = MaterialTheme.colorScheme.onPrimaryContainer
+                        )
+                        personalWorkNotes.forEach { pw ->
+                            Surface(
+                                shape = RoundedCornerShape(10.dp),
+                                color = if (pw.isDone) MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.65f)
+                                else MaterialTheme.colorScheme.background,
+                                border = BorderStroke(
+                                    1.dp,
+                                    if (pw.isDone) StatusSuccessBorder else MaterialTheme.colorScheme.outlineVariant
+                                ),
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(horizontal = 6.dp, vertical = 2.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.SpaceBetween
+                                ) {
+                                    Row(
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .minimumInteractiveComponentSize()
+                                            .clickable { onTogglePersonalWorkDone(pw.id) }
+                                            .padding(horizontal = 4.dp, vertical = 6.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                    ) {
+                                        Text(
+                                            text = if (pw.isDone) "☑️" else "☐",
+                                            fontSize = 14.sp
+                                        )
+                                        Column(modifier = Modifier.weight(1f)) {
+                                            Text(
+                                                text = pw.title,
+                                                fontSize = 12.5.sp,
+                                                fontWeight = FontWeight.Bold,
+                                                textDecoration = if (pw.isDone) TextDecoration.LineThrough else TextDecoration.None,
+                                                color = MaterialTheme.colorScheme.onPrimaryContainer
+                                            )
+                                            if (pw.content.isNotBlank()) {
+                                                Text(
+                                                    text = pw.content,
+                                                    fontSize = 11.sp,
+                                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                    maxLines = 2,
+                                                    overflow = TextOverflow.Ellipsis
+                                                )
+                                            }
+                                        }
+                                    }
+                                    IconButton(
+                                        onClick = {
+                                            pendingConfirm = NotesConfirmRequest(
+                                                title = "🗑️ Delete Item?",
+                                                message = "Delete \"${pw.title}\"?",
+                                                confirmLabel = "Yes, Delete",
+                                                isDestructive = true
+                                            ) { onDeleteNote(pw.id) }
+                                        },
+                                        modifier = Modifier.minimumInteractiveComponentSize()
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Filled.DeleteOutline,
+                                            contentDescription = "Delete Personal Work",
+                                            tint = StatusDanger,
+                                            modifier = Modifier.size(17.dp)
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        if (visibleNotesTasks.isNotEmpty()) {
+            item(key = "notes_tasks_section") {
+                Card(
+                    shape = RoundedCornerShape(14.dp),
+                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("notes_tasks_section")
+                ) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(10.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        Text(
+                            text = "✅ Notes Tasks (${visibleNotesTasks.size})",
+                            fontWeight = FontWeight.ExtraBold,
+                            fontSize = 13.sp,
+                            color = MaterialTheme.colorScheme.onPrimaryContainer
+                        )
+                        visibleNotesTasks.forEach { nt ->
+                            Surface(
+                                shape = RoundedCornerShape(10.dp),
+                                color = if (nt.done) MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.65f)
+                                else MaterialTheme.colorScheme.background,
+                                border = BorderStroke(
+                                    1.dp,
+                                    if (nt.done) StatusSuccessBorder else MaterialTheme.colorScheme.outlineVariant
+                                ),
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(horizontal = 6.dp, vertical = 2.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.SpaceBetween
+                                ) {
+                                    Row(
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .minimumInteractiveComponentSize()
+                                            .clickable { onToggleNotesTask(nt.id) }
+                                            .padding(horizontal = 4.dp, vertical = 6.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                    ) {
+                                        Text(
+                                            text = if (nt.done) "☑️" else "☐",
+                                            fontSize = 14.sp
+                                        )
+                                        Text(
+                                            text = nt.title,
+                                            fontSize = 12.5.sp,
+                                            fontWeight = FontWeight.Bold,
+                                            textDecoration = if (nt.done) TextDecoration.LineThrough else TextDecoration.None,
+                                            color = MaterialTheme.colorScheme.onPrimaryContainer,
+                                            modifier = Modifier.weight(1f)
+                                        )
+                                    }
+                                    IconButton(
+                                        onClick = { onDeleteNotesTask(nt.id) },
+                                        modifier = Modifier.minimumInteractiveComponentSize()
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Filled.DeleteOutline,
+                                            contentDescription = "Delete Notes Task",
+                                            tint = StatusDanger,
+                                            modifier = Modifier.size(17.dp)
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
     }
 
     if (showComposer) {
@@ -865,7 +1063,11 @@ fun NotesScreen(
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Text(
-                            text = "💭 New Thought / Note",
+                            text = when (draftCategory) {
+                                NoteItem.CATEGORY_PERSONAL_WORK -> "🗂️ New Personal Work"
+                                "TASK" -> "✅ New Notes Task"
+                                else -> "💭 New Thought / Note"
+                            },
                             fontWeight = FontWeight.ExtraBold,
                             fontSize = 17.sp,
                             color = MaterialTheme.colorScheme.onPrimaryContainer
@@ -881,6 +1083,42 @@ fun NotesScreen(
                             )
                         }
                     }
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 14.dp, vertical = 4.dp),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        listOf(
+                            NoteItem.CATEGORY_NOTE to "My Notes",
+                            NoteItem.CATEGORY_PERSONAL_WORK to "Personal Work",
+                            "TASK" to "Daily Task"
+                        ).forEach { (catKey, catLbl) ->
+                            val picked = draftCategory == catKey
+                            OutlinedButton(
+                                onClick = { draftCategory = catKey },
+                                shape = CircleShape,
+                                colors = if (picked) {
+                                    ButtonDefaults.outlinedButtonColors(
+                                        containerColor = MaterialTheme.colorScheme.primaryContainer
+                                    )
+                                } else ButtonDefaults.outlinedButtonColors(),
+                                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp),
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .minimumInteractiveComponentSize()
+                                    .heightIn(min = 48.dp)
+                            ) {
+                                Text(
+                                    text = catLbl,
+                                    fontSize = 11.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                        }
+                    }
                     Box(
                         modifier = Modifier
                             .weight(1f)
@@ -894,24 +1132,41 @@ fun NotesScreen(
                             onContentChange = { draftContent = it },
                             colorKey = draftColorKey,
                             onColorChange = { draftColorKey = it },
-                            actionLabel = "💭 Save Thought",
+                            showDetailsAndPalette = draftCategory != "TASK",
+                            actionLabel = when (draftCategory) {
+                                NoteItem.CATEGORY_PERSONAL_WORK -> "🗂️ Save Work"
+                                "TASK" -> "✅ Save Task"
+                                else -> "💭 Save Thought"
+                            },
                             onSave = {
                                 val titleSnap = draftTitle
                                 val contentSnap = draftContent
                                 val colorSnap = draftColorKey
-                                pendingConfirm = NotesConfirmRequest(
-                                    title = "💭 Save Thought?",
-                                    message = "Do you want to save this thought to your notes?",
-                                    confirmLabel = "Yes, Save"
-                                ) {
-                                    onAddNote(titleSnap, contentSnap, colorSnap, NoteItem.CATEGORY_NOTE)
-                                    draftTitle = ""
-                                    draftContent = ""
-                                    draftColorKey = "cream"
-                                    showComposer = false
+                                val catSnap = draftCategory
+                                if (catSnap == "TASK") {
+                                    if (titleSnap.isNotBlank()) {
+                                        onAddNotesTask(titleSnap)
+                                        draftTitle = ""
+                                        draftContent = ""
+                                        draftCategory = NoteItem.CATEGORY_NOTE
+                                        showComposer = false
+                                    }
+                                } else {
+                                    pendingConfirm = NotesConfirmRequest(
+                                        title = if (catSnap == NoteItem.CATEGORY_PERSONAL_WORK) "🗂️ Save Personal Work?" else "💭 Save Thought?",
+                                        message = "Do you want to save this entry to your notes?",
+                                        confirmLabel = "Yes, Save"
+                                    ) {
+                                        onAddNote(titleSnap, contentSnap, colorSnap, catSnap)
+                                        draftTitle = ""
+                                        draftContent = ""
+                                        draftColorKey = "cream"
+                                        draftCategory = NoteItem.CATEGORY_NOTE
+                                        showComposer = false
+                                    }
                                 }
                             },
-                            expandContent = true
+                            expandContent = draftCategory != "TASK"
                         )
                     }
                 }
@@ -1300,6 +1555,7 @@ private fun NotesScreenComposer(
     onColorChange: (String) -> Unit,
     actionLabel: String?,
     onSave: (() -> Unit)?,
+    showDetailsAndPalette: Boolean = true,
     expandContent: Boolean = false,
     secondaryActionLabel: String? = null,
     onSecondaryAction: (() -> Unit)? = null
@@ -1324,52 +1580,54 @@ private fun NotesScreenComposer(
                 .testTag("note_title_input")
         )
 
-        OutlinedTextField(
-            value = content,
-            onValueChange = onContentChange,
-            label = { Text("Write your thought or note...") },
-            minLines = if (expandContent) 10 else 5,
-            colors = OutlinedTextFieldDefaults.colors(
-                focusedContainerColor = MaterialTheme.colorScheme.surface.copy(alpha = 0.88f),
-                unfocusedContainerColor = MaterialTheme.colorScheme.surface.copy(alpha = 0.72f)
-            ),
-            modifier = Modifier
-                .fillMaxWidth()
-                .then(
-                    if (expandContent) Modifier.weight(1f)
-                    else Modifier.heightIn(min = 180.dp)
-                )
-                .testTag("note_content_input")
-        )
+        if (showDetailsAndPalette) {
+            OutlinedTextField(
+                value = content,
+                onValueChange = onContentChange,
+                label = { Text("Write your thought or note...") },
+                minLines = if (expandContent) 10 else 5,
+                colors = OutlinedTextFieldDefaults.colors(
+                    focusedContainerColor = MaterialTheme.colorScheme.surface.copy(alpha = 0.88f),
+                    unfocusedContainerColor = MaterialTheme.colorScheme.surface.copy(alpha = 0.72f)
+                ),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .then(
+                        if (expandContent) Modifier.weight(1f)
+                        else Modifier.heightIn(min = 180.dp)
+                    )
+                    .testTag("note_content_input")
+            )
 
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(10.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            NOTES_PALETTE.forEach { option ->
-                val selected = option.key == colorKey
-                Box(
-                    modifier = Modifier
-                        .minimumInteractiveComponentSize()
-                        .size(32.dp)
-                        .clip(CircleShape)
-                        .background(option.lightBg)
-                        .border(
-                            width = if (selected) 2.5.dp else 1.5.dp,
-                            color = if (selected) MaterialTheme.colorScheme.primary else option.border,
-                            shape = CircleShape
-                        )
-                        .clickable { onColorChange(option.key) },
-                    contentAlignment = Alignment.Center
-                ) {
-                    if (selected) {
-                        Icon(
-                            imageVector = Icons.Filled.Check,
-                            contentDescription = "${option.label} selected",
-                            tint = MaterialTheme.colorScheme.primary,
-                            modifier = Modifier.size(16.dp)
-                        )
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                NOTES_PALETTE.forEach { option ->
+                    val selected = option.key == colorKey
+                    Box(
+                        modifier = Modifier
+                            .minimumInteractiveComponentSize()
+                            .size(32.dp)
+                            .clip(CircleShape)
+                            .background(option.lightBg)
+                            .border(
+                                width = if (selected) 2.5.dp else 1.5.dp,
+                                color = if (selected) MaterialTheme.colorScheme.primary else option.border,
+                                shape = CircleShape
+                            )
+                            .clickable { onColorChange(option.key) },
+                        contentAlignment = Alignment.Center
+                    ) {
+                        if (selected) {
+                            Icon(
+                                imageVector = Icons.Filled.Check,
+                                contentDescription = "${option.label} selected",
+                                tint = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.size(16.dp)
+                            )
+                        }
                     }
                 }
             }

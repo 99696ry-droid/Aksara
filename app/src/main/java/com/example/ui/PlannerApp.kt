@@ -293,6 +293,10 @@ fun PlannerApp(
                             onAddNote = viewModel::addUserNote,
                             onUpdateNote = viewModel::updateUserNote,
                             onDeleteNote = viewModel::deleteUserNote,
+                            onTogglePersonalWorkDone = viewModel::togglePersonalWorkDone,
+                            onAddNotesTask = viewModel::addNotesTask,
+                            onToggleNotesTask = viewModel::toggleNotesTask,
+                            onDeleteNotesTask = viewModel::deleteNotesTask,
                             onVerifyNotesPin = viewModel::verifyNotesPin,
                             onUpdateNotesPin = viewModel::updateNotesPin,
                             onToggleNotesLock = viewModel::toggleNotesLock
