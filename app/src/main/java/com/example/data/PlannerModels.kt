@@ -1904,9 +1904,55 @@ object PlannerJsonCodec {
             mergedRoutineDone[d] = inner
         }
 
+        // Merge dailyTaskTemplates by id
+        val templatesById = LinkedHashMap<String, DailyTaskTemplate>()
+        (primary.dailyTaskTemplates + secondary.dailyTaskTemplates).forEach { tpl ->
+            if (!templatesById.containsKey(tpl.id)) {
+                templatesById[tpl.id] = tpl
+            }
+        }
+
+        // Merge dailyTasksByDate by date and task id (OR done flag so completed tasks are never lost)
+        val mergedDailyTasks = LinkedHashMap<String, List<DailyTaskItem>>()
+        val allTaskDates = (primary.dailyTasksByDate.keys + secondary.dailyTasksByDate.keys).sorted()
+        allTaskDates.forEach { d ->
+            val byTaskId = LinkedHashMap<String, DailyTaskItem>()
+            (primary.dailyTasksByDate[d].orEmpty() + secondary.dailyTasksByDate[d].orEmpty()).forEach { t ->
+                val prev = byTaskId[t.id]
+                if (prev == null) {
+                    byTaskId[t.id] = t
+                } else {
+                    byTaskId[t.id] = prev.copy(
+                        title = prev.title.ifBlank { t.title },
+                        done = prev.done || t.done
+                    )
+                }
+            }
+            if (byTaskId.isNotEmpty()) {
+                mergedDailyTasks[d] = byTaskId.values.toList()
+            }
+        }
+
+        // Merge dismissedAutoTaskIdsByDate (union per date)
+        val mergedDismissed = LinkedHashMap<String, List<String>>()
+        val allDismissDates = (primary.dismissedAutoTaskIdsByDate.keys + secondary.dismissedAutoTaskIdsByDate.keys).sorted()
+        allDismissDates.forEach { d ->
+            val union = (primary.dismissedAutoTaskIdsByDate[d].orEmpty() + secondary.dismissedAutoTaskIdsByDate[d].orEmpty()).distinct()
+            if (union.isNotEmpty()) mergedDismissed[d] = union
+        }
+
+        val mergedProfile = primary.profile.copy(
+            name = primary.profile.name.ifBlank { secondary.profile.name },
+            photo = primary.profile.photo.ifBlank { secondary.profile.photo }
+        )
+
         val mergedUpdatedAt = maxOf(local.updatedAt, remote.updatedAt, System.currentTimeMillis())
         return primary.copy(
+            profile = mergedProfile,
             subjects = mergedSubjectsMap.values.toList(),
+            dailyTaskTemplates = templatesById.values.toList(),
+            dailyTasksByDate = mergedDailyTasks,
+            dismissedAutoTaskIdsByDate = mergedDismissed,
             notes = mergedNotes,
             notesTasks = tasksById.values.sortedByDescending { it.createdAt },
             dailyStudySec = mergedStudy,

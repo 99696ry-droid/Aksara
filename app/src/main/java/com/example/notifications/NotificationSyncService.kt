@@ -11,6 +11,7 @@ import com.example.BuildConfig
 import com.example.data.AppUpdateChecker
 import com.example.data.AuthCredentials
 import com.example.data.CallSignalStatus
+import com.example.data.ChatSyncCoordinator
 import com.example.data.FirebaseRtdbClient
 import com.example.data.PlannerFormatting
 import com.example.data.PlannerJsonCodec
@@ -133,7 +134,11 @@ class NotificationSyncService : Service() {
                     stopSelf()
                     break
                 }
-                checkNow(appCtx, storage, rtdb, notifier)
+                val uiRecentlySynced = BackgroundSyncReceiver.isActivelyVisibleToUser(appCtx) &&
+                    (System.currentTimeMillis() - ChatSyncCoordinator.lastUiSyncAtMs) < 6_500L
+                if (!uiRecentlySynced) {
+                    checkNow(appCtx, storage, rtdb, notifier)
+                }
                 checkDueRoutineBackup(appCtx, storage, notifier)
             }
         }
@@ -179,44 +184,59 @@ class NotificationSyncService : Service() {
         val chatOpenNow = BackgroundSyncReceiver.isChatOpenAndVisible(context)
         val nowSync = System.currentTimeMillis()
 
-        val remoteChat = rtdb.fetchChat().getOrNull()
-        if (remoteChat != null) {
-            val localChat = storage.loadChatState()
-            var merged = PlannerJsonCodec.mergeChatStates(localChat, remoteChat)
-            var deliveredChanged = false
-            val ackedMessages = merged.messages.map { m ->
-                if (m.sender != activeUser && !m.delivered) {
-                    deliveredChanged = true
-                    m.copy(
-                        sentToServer = true,
-                        delivered = true,
-                        deliveredAt = if (m.deliveredAt > 0L) m.deliveredAt else nowSync
-                    )
-                } else if (!m.sentToServer && remoteChat.messages.any { it.id == m.id }) {
-                    m.copy(sentToServer = true)
-                } else m
-            }
-            if (deliveredChanged) {
-                merged = merged.copy(messages = ackedMessages, updatedAt = maxOf(nowSync, merged.updatedAt + 1L))
-            }
-            storage.saveChatState(merged)
-            if (deliveredChanged) {
-                runCatching { rtdb.saveChat(merged) }
-            }
+        ChatSyncCoordinator.mutex.withLock {
+            val fetchRes = rtdb.fetchChatWithETag(ChatSyncCoordinator.lastChatETag).getOrNull()
+            if (fetchRes != null) {
+                ChatSyncCoordinator.lastBgSyncAtMs = System.currentTimeMillis()
+                if (!fetchRes.etag.isNullOrBlank()) {
+                    ChatSyncCoordinator.lastChatETag = fetchRes.etag
+                }
+                val localChat = storage.loadChatState()
+                val remoteChat = fetchRes.state
+                var merged = if (!fetchRes.notModified && remoteChat != null) {
+                    PlannerJsonCodec.mergeChatStates(localChat, remoteChat)
+                } else {
+                    localChat
+                }
+                var deliveredChanged = false
+                val ackedMessages = merged.messages.map { m ->
+                    if (m.sender != activeUser && !m.delivered) {
+                        deliveredChanged = true
+                        m.copy(
+                            sentToServer = true,
+                            delivered = true,
+                            deliveredAt = if (m.deliveredAt > 0L) m.deliveredAt else nowSync
+                        )
+                    } else if (!fetchRes.notModified && remoteChat != null && !m.sentToServer && remoteChat.messages.any { it.id == m.id }) {
+                        m.copy(sentToServer = true)
+                    } else m
+                }
+                if (deliveredChanged) {
+                    merged = merged.copy(messages = ackedMessages, updatedAt = maxOf(nowSync, merged.updatedAt + 1L))
+                }
+                if (!fetchRes.notModified || deliveredChanged) {
+                    storage.saveChatState(merged)
+                }
+                if (deliveredChanged) {
+                    rtdb.saveChatWithETag(merged).onSuccess { newEtag ->
+                        if (!newEtag.isNullOrBlank()) ChatSyncCoordinator.lastChatETag = newEtag
+                    }
+                }
 
-            if (notifier.hasNotificationPermission() && !chatOpenNow) {
-                val notifiedMsgIds = storage.loadNotifiedMessageIds()
-                val unseenIncoming = merged.messages.filter { it.sender != activeUser && !it.seen }
-                val fresh = unseenIncoming.filter { it.id !in notifiedMsgIds }
-                if (fresh.isNotEmpty()) {
-                    val posted = notifier.showChatMessageNotification(
-                        sender = "AKSARA",
-                        preview = "New message received",
-                        unreadCount = unseenIncoming.size,
-                        isPrivateLockActive = true
-                    )
-                    if (posted) {
-                        storage.saveNotifiedMessageIds(notifiedMsgIds + fresh.map { it.id })
+                if (notifier.hasNotificationPermission() && !chatOpenNow) {
+                    val notifiedMsgIds = storage.loadNotifiedMessageIds()
+                    val unseenIncoming = merged.messages.filter { it.sender != activeUser && !it.seen }
+                    val fresh = unseenIncoming.filter { it.id !in notifiedMsgIds }
+                    if (fresh.isNotEmpty()) {
+                        val posted = notifier.showChatMessageNotification(
+                            sender = "AKSARA",
+                            preview = "New message received",
+                            unreadCount = unseenIncoming.size,
+                            isPrivateLockActive = true
+                        )
+                        if (posted) {
+                            storage.saveNotifiedMessageIds(notifiedMsgIds + fresh.map { it.id })
+                        }
                     }
                 }
             }
@@ -262,7 +282,13 @@ class NotificationSyncService : Service() {
         val hh = cal.get(Calendar.HOUR_OF_DAY)
         val mm = cal.get(Calendar.MINUTE)
         val planner = storage.loadUserPlanner(user)
-        planner.routineReminders.filter { it.enabled && it.hour == hh && it.minute == mm }.forEach { r ->
+        val todayDoneMap = planner.dailyRoutineDoneByDate[today].orEmpty()
+        RoutineReminderScheduler.syncDoneForDate(context, today, todayDoneMap.filterValues { it }.keys)
+        planner.routineReminders.filter {
+            it.enabled && it.hour == hh && it.minute == mm &&
+                todayDoneMap[it.id] != true &&
+                !RoutineReminderScheduler.isDoneOnDate(context, it.id, today)
+        }.forEach { r ->
             if (RoutineReminderScheduler.markFiredIfFresh(context, r.id, today, hh, mm)) {
                 notifier.showRoutineReminderNotification(r.id, r.title, r.formattedTime12h())
                 if (!PlannerNotifier.isCallAudioActiveNow()) {

@@ -212,11 +212,11 @@ fun StudyDayScreen(
                     .testTag("study_day_calendar_card")
             ) {
                 Column(modifier = Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    // Clean Compact Botanical Header Banner
+                    // Clean Compact Indigo Header Banner
                     Surface(
                         shape = RoundedCornerShape(12.dp),
                         color = Color.Transparent,
-                        border = BorderStroke(1.dp, doneBorder.copy(alpha = 0.4f)),
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.28f)),
                         modifier = Modifier
                             .fillMaxWidth()
                             .clip(RoundedCornerShape(12.dp))
@@ -234,7 +234,7 @@ fun StudyDayScreen(
                                     "📅 ${MONTH_NAMES[month]} $year",
                                     fontWeight = FontWeight.ExtraBold,
                                     fontSize = 15.sp,
-                                    color = doneText
+                                    color = MaterialTheme.colorScheme.onPrimaryContainer
                                 )
                                 Text(
                                     "Daily Report • Tap a date",
@@ -246,7 +246,7 @@ fun StudyDayScreen(
                                 Surface(
                                     color = MaterialTheme.colorScheme.surface,
                                     shape = CircleShape,
-                                    border = BorderStroke(1.dp, doneBorder.copy(alpha = 0.55f))
+                                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.38f))
                                 ) {
                                     IconButton(
                                         onClick = { onChangeMonth(-1) },
@@ -255,7 +255,7 @@ fun StudyDayScreen(
                                         Icon(
                                             imageVector = Icons.AutoMirrored.Filled.KeyboardArrowLeft,
                                             contentDescription = "Previous month",
-                                            tint = doneText,
+                                            tint = MaterialTheme.colorScheme.primary,
                                             modifier = Modifier.size(20.dp)
                                         )
                                     }
@@ -263,7 +263,7 @@ fun StudyDayScreen(
                                 Surface(
                                     color = MaterialTheme.colorScheme.surface,
                                     shape = CircleShape,
-                                    border = BorderStroke(1.dp, doneBorder.copy(alpha = 0.55f))
+                                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.38f))
                                 ) {
                                     IconButton(
                                         onClick = { onChangeMonth(1) },
@@ -272,7 +272,7 @@ fun StudyDayScreen(
                                         Icon(
                                             imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
                                             contentDescription = "Next month",
-                                            tint = doneText,
+                                            tint = MaterialTheme.colorScheme.primary,
                                             modifier = Modifier.size(20.dp)
                                         )
                                     }

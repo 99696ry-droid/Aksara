@@ -71,14 +71,14 @@ import kotlin.math.roundToInt
 private val SUBJECT_LINE_COLORS = listOf(
     Color(0xFFD97706), // Amber
     Color(0xFF10B981), // Emerald
-    Color(0xFF0284C7), // Ocean Blue
+    Color(0xFF65A30D), // Olive Sage
     Color(0xFFA855F7), // Violet
     Color(0xFFEF4444), // Crimson
     Color(0xFF14B8A6)  // Teal
 )
 
-private val TIME_GRAPH_COLOR_LIGHT = Color(0xFF16A34A) // Green
-private val TIME_GRAPH_COLOR_DARK = Color(0xFF4ADE80)  // Green (Dark)
+private val TIME_GRAPH_COLOR_LIGHT = Color(0xFF2D6A4F) // Forest Sage
+private val TIME_GRAPH_COLOR_DARK = Color(0xFF74C69D)  // Soft Sage (Dark)
 
 internal fun sharePlainTextReport(context: Context, title: String, reportText: String) {
     val sendIntent = Intent(Intent.ACTION_SEND).apply {
@@ -101,6 +101,11 @@ private fun formatCompactDuration(seconds: Long): String {
         mins > 0L -> "${mins}m"
         else -> "${seconds}s"
     }
+}
+
+private fun formatTargetHoursCompact(hours: Double): String {
+    val rounded = kotlin.math.round(hours * 10.0) / 10.0
+    return if (rounded % 1.0 == 0.0) "${rounded.toInt()}h" else "${rounded}h"
 }
 
 private data class TimeAxisSpec(
@@ -528,6 +533,9 @@ fun WeeklyStudyGraphCard(
     val activeIso = tappedDateIso ?: referenceDateIso
 
     val totalSec = points.sumOf { it.seconds }
+    val dailyTargetHours = data.dailyTargetHours.coerceIn(0.5, 24.0)
+    val dailyTargetLabel = formatTargetHoursCompact(dailyTargetHours)
+    val weekAchievedDisplay = formatCompactDuration(totalSec)
     val activeDays = points.count { it.seconds > 0L }
     val activePoint = points.firstOrNull { it.dateIso == activeIso } ?: points.lastOrNull()
     val timeAxis = remember(points) { computeTimeAxisSpec((points.maxOfOrNull { it.seconds } ?: 0L).coerceAtLeast(1800L)) }
@@ -572,7 +580,7 @@ fun WeeklyStudyGraphCard(
                 ) {
                     Surface(color = MaterialTheme.colorScheme.surfaceVariant, shape = RoundedCornerShape(8.dp)) {
                         Text(
-                            text = PlannerFormatting.formatHMS(totalSec),
+                            text = weekAchievedDisplay,
                             fontSize = 11.sp,
                             fontWeight = FontWeight.ExtraBold,
                             color = titleColor,
@@ -608,15 +616,15 @@ fun WeeklyStudyGraphCard(
             ) {
                 GraphLegendTile(
                     dotColor = timeColor,
-                    label = "⏱️ Study Time",
-                    value = formatCompactDuration(totalSec),
+                    label = "⏱️ Week Study",
+                    value = weekAchievedDisplay,
                     modifier = Modifier.weight(1f)
                 )
                 if (activePoint != null) {
                     GraphLegendTile(
                         dotColor = highlightLineColor,
                         label = "📅 ${activePoint.dateIso.takeLast(5)}",
-                        value = formatCompactDuration(activePoint.seconds),
+                        value = "${formatCompactDuration(activePoint.seconds)} / $dailyTargetLabel",
                         modifier = Modifier.weight(1f)
                     )
                 }
@@ -825,6 +833,9 @@ fun MonthlyStudyGraphCard(
     val activeIso = tappedDateIso ?: highlightedDateIso
 
     val totalSec = points.sumOf { it.seconds }
+    val dailyTargetHours = data.dailyTargetHours.coerceIn(0.5, 24.0)
+    val dailyTargetLabel = formatTargetHoursCompact(dailyTargetHours)
+    val monthAchievedDisplay = formatCompactDuration(totalSec)
     val activeDays = points.count { it.seconds > 0L }
     val avgSecPerActiveDay = if (activeDays > 0) totalSec / activeDays else 0L
     val activePoint = points.firstOrNull { it.dateIso == activeIso } ?: points.lastOrNull()
@@ -870,7 +881,7 @@ fun MonthlyStudyGraphCard(
                 ) {
                     Surface(color = MaterialTheme.colorScheme.surfaceVariant, shape = RoundedCornerShape(8.dp)) {
                         Text(
-                            text = PlannerFormatting.formatHMS(totalSec),
+                            text = monthAchievedDisplay,
                             fontSize = 11.sp,
                             fontWeight = FontWeight.ExtraBold,
                             color = titleColor,
@@ -908,15 +919,15 @@ fun MonthlyStudyGraphCard(
             ) {
                 GraphLegendTile(
                     dotColor = timeColor,
-                    label = "⏱️ Study Time",
-                    value = formatCompactDuration(totalSec),
+                    label = "⏱️ Month Study",
+                    value = monthAchievedDisplay,
                     modifier = Modifier.weight(1f)
                 )
                 if (activePoint != null) {
                     GraphLegendTile(
                         dotColor = highlightLineColor,
                         label = "📅 ${activePoint.dateIso.takeLast(5)}",
-                        value = formatCompactDuration(activePoint.seconds),
+                        value = "${formatCompactDuration(activePoint.seconds)} / $dailyTargetLabel",
                         modifier = Modifier.weight(1f)
                     )
                 }

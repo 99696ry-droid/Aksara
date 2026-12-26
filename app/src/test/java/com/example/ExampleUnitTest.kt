@@ -1061,7 +1061,7 @@ class ExampleUnitTest {
     }
 
     @Test
-    fun webAndFooterParity_staysCleanAndSynced() {
+    fun androidFooterAndWebRemoval_verified() {
         val loginSrc = listOf(
             "src/main/java/com/example/ui/screens/LoginScreen.kt",
             "app/src/main/java/com/example/ui/screens/LoginScreen.kt"
@@ -1070,20 +1070,8 @@ class ExampleUnitTest {
         val versionIdx = loginSrc.indexOf("AKSARA Version")
         assertTrue(poweredIdx in 0 until versionIdx)
 
-        val indexFile = listOf("index.html", "../index.html").first { File(it).exists() }
-        val html = indexFile.let { File(it).readText() }
-        assertTrue(html.contains("./aksara_logo.png"))
-        assertTrue(html.contains("Chat Lock Settings"))
-        assertTrue(html.contains("Master Passwords"))
-        assertTrue(html.contains("userChatNotificationsDisabled"))
-        assertFalse(html.contains("data-nav=\"chat\""))
-        assertTrue(html.contains("data-nav=\"login\""))
-        assertTrue(html.contains("loginTapTimestamps"))
-        assertFalse(html.contains("15 sec", ignoreCase = true))
-        assertFalse(html.contains("Live Time", ignoreCase = true))
-        val webPoweredIdx = html.lastIndexOf("Powered by Rahul Yadav")
-        val webVersionIdx = html.lastIndexOf("AKSARA Version")
-        assertTrue(webPoweredIdx in 0 until webVersionIdx)
+        assertFalse(File("index.html").exists())
+        assertFalse(File("time_tracker.html").exists())
     }
 
     @Test
@@ -1220,7 +1208,7 @@ class ExampleUnitTest {
     }
 
     @Test
-    fun chatReceipts_mergeMonotonicallyAndPreserveWebAndLegacyDefaults() {
+    fun chatReceipts_mergeMonotonicallyAndPreserveLegacyDefaults() {
         val pendingLocal = ChatMessage(
             id = "m_pending",
             sender = AuthCredentials.USER_RAHUL,
@@ -1321,13 +1309,6 @@ class ExampleUnitTest {
         ).first { File(it).exists() }.let { File(it).readText() }
         assertTrue(modelsSrc.contains("if (m.has(\"sentToServer\")) m.optBoolean(\"sentToServer\", true) else true"))
         assertTrue(modelsSrc.contains("put(\"delivered\", m.delivered || m.seen)"))
-
-        val indexFile = listOf("index.html", "../index.html").first { File(it).exists() }
-        val html = File(indexFile).readText()
-        assertTrue(html.contains("--blue-tick: #0284C7;"))
-        assertTrue(html.contains("--blue-tick: #38BDF8;"))
-        assertTrue(html.contains("sentToServer"))
-        assertTrue(html.contains("deliveredAt"))
     }
 
     @Test
@@ -1364,7 +1345,7 @@ class ExampleUnitTest {
     }
 
     @Test
-    fun adminSystemBackupBundle_summaryAndCodecsAndWebParityPresent() {
+    fun adminSystemBackupBundle_summaryAndCodecsPresent() {
         val admin = DefaultCivilData.createUserState(AuthCredentials.USER_RAHUL).copy(
             examTitle = "SSC JE 2026",
             dailyStudySec = mapOf("2026-12-24" to mapOf("sub_1" to 13557L))
@@ -1428,15 +1409,6 @@ class ExampleUnitTest {
         ).first { File(it).exists() }.let { File(it).readText() }
         assertTrue(appSrc.contains("force_update_powered_by_footer"))
         assertTrue(appSrc.contains("Powered by Rahul Yadav"))
-
-        val indexFile = listOf("index.html", "../index.html").first { File(it).exists() }
-        val html = File(indexFile).readText()
-        assertFalse(html.contains("btn-manual-study"))
-        assertFalse(html.contains("Akshanshi (User)"))
-        assertFalse(html.contains("Rahul (Admin)"))
-        assertFalse(html.contains("All Users"))
-        assertTrue(html.contains("admin_system_backup"))
-        assertTrue(html.contains("dailyStudyUpdatedAt"))
     }
 
     @Test
@@ -1475,5 +1447,37 @@ class ExampleUnitTest {
         assertNull(rolled.timerSession.startedAt)
         assertEquals(0L, rolled.timerSession.accumulatedSec)
         assertEquals("2026-12-26", rolled.timerSession.sessionDate)
+    }
+
+    @Test
+    fun versionResetV1_0_gateDoesNotBlockCurrentVersionAndZeroDataLossMergeWorks() {
+        val gate = AppUpdateGateConfig(
+            minSupportedVersionCode = 1,
+            latestVersionCode = 1,
+            latestVersionName = "v1.0",
+            forceUpdate = true
+        )
+        assertFalse(AppUpdateChecker.isUpdateRequired(1, "1.0", gate))
+        assertEquals(0, AppUpdateChecker.compareVersionTags("v1.0", "1.0"))
+
+        val current = DefaultCivilData.createUserState(AuthCredentials.USER_RAHUL).copy(
+            dailyTaskTemplates = listOf(DailyTaskTemplate("tpl_cur", "Revise Soil")),
+            dailyTasksByDate = mapOf("2026-12-26" to listOf(DailyTaskItem("dt_1", "Mock Test", done = true))),
+            updatedAt = 2000L
+        )
+        val restored = DefaultCivilData.createUserState(AuthCredentials.USER_RAHUL).copy(
+            dailyTaskTemplates = listOf(DailyTaskTemplate("tpl_old", "Practice PYQ")),
+            dailyTasksByDate = mapOf("2026-12-26" to listOf(DailyTaskItem("dt_1", "Mock Test", done = false), DailyTaskItem("dt_2", "Notes", done = true))),
+            updatedAt = 1000L
+        )
+        val merged = PlannerJsonCodec.mergePlanners(current, restored)
+        assertTrue(merged.dailyTaskTemplates.any { it.id == "tpl_cur" })
+        assertTrue(merged.dailyTaskTemplates.any { it.id == "tpl_old" })
+        val mergedToday = merged.dailyTasksByDate["2026-12-26"].orEmpty()
+        assertTrue(mergedToday.first { it.id == "dt_1" }.done)
+        assertTrue(mergedToday.first { it.id == "dt_2" }.done)
+
+        val notifId = com.example.notifications.RoutineReminderScheduler.notifIdFor("rr_morning")
+        assertTrue(notifId >= com.example.notifications.PlannerNotifier.NOTIF_ID_REMINDER_BASE)
     }
 }

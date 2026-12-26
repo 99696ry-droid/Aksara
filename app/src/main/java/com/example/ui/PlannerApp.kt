@@ -369,8 +369,6 @@ fun PlannerApp(
                             onToggleAdminMasterEnabled = viewModel::toggleAdminMasterLoginEnabled,
                             onUpdateAdminMasterPassword = viewModel::updateAdminMasterPassword,
                             onUpdateMasterLockPassword = viewModel::updateMasterLockPassword,
-                            onManualCloudPush = viewModel::manualCloudPush,
-                            onManualCloudPull = viewModel::manualCloudPull,
                             onCloudBackupNow = viewModel::saveFullCloudBackup,
                             onCloudRestoreNow = viewModel::restoreFullCloudBackup,
                             buildWhatsAppReportText = viewModel::buildWhatsAppReportText,

@@ -32,6 +32,7 @@ import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.DatePicker
+import androidx.compose.material3.DatePickerDefaults
 import androidx.compose.material3.DatePickerDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
@@ -315,9 +316,9 @@ fun DashboardScreen(
                 val activeTimerLabel = activeTimerSub?.name
                 val isRunning = data.timerSession.running
                 val timerGrad = if (isDark) {
-                    listOf(Color(0xFF241D18), Color(0xFF1A1512))
+                    listOf(Color(0xFF1A251E), Color(0xFF131B16))
                 } else {
-                    listOf(Color(0xFFFBF4ED), Color(0xFFF4E5D8))
+                    listOf(Color(0xFFF6F9F4), Color(0xFFEAF2E7))
                 }
 
                 Card(
@@ -950,8 +951,25 @@ fun DashboardScreen(
             }.getOrNull() ?: System.currentTimeMillis()
         }
         val datePickerState = rememberDatePickerState(initialSelectedDateMillis = initialUtcMillis)
+        val datePickerColors = DatePickerDefaults.colors(
+            containerColor = MaterialTheme.colorScheme.surface,
+            titleContentColor = MaterialTheme.colorScheme.onPrimaryContainer,
+            headlineContentColor = MaterialTheme.colorScheme.primary,
+            weekdayContentColor = MaterialTheme.colorScheme.onSurfaceVariant,
+            subheadContentColor = MaterialTheme.colorScheme.onPrimaryContainer,
+            yearContentColor = MaterialTheme.colorScheme.onSurface,
+            currentYearContentColor = MaterialTheme.colorScheme.primary,
+            selectedYearContainerColor = MaterialTheme.colorScheme.primary,
+            selectedYearContentColor = MaterialTheme.colorScheme.onPrimary,
+            dayContentColor = MaterialTheme.colorScheme.onSurface,
+            selectedDayContainerColor = MaterialTheme.colorScheme.primary,
+            selectedDayContentColor = MaterialTheme.colorScheme.onPrimary,
+            todayContentColor = MaterialTheme.colorScheme.primary,
+            todayDateBorderColor = MaterialTheme.colorScheme.primary
+        )
         DatePickerDialog(
             onDismissRequest = { showDateDialog = false },
+            colors = datePickerColors,
             confirmButton = {
                 Button(
                     onClick = {
@@ -981,7 +999,7 @@ fun DashboardScreen(
                 }
             }
         ) {
-            DatePicker(state = datePickerState)
+            DatePicker(state = datePickerState, colors = datePickerColors)
         }
     }
 

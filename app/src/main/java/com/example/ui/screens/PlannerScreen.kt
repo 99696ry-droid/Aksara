@@ -118,9 +118,9 @@ fun PlannerScreen(
     val isDark = LocalIsDarkTheme.current
     val headerBrush = remember(isDark) {
         val colors = if (isDark) {
-            listOf(Color(0xFF282019), Color(0xFF1B1714))
+            listOf(Color(0xFF1A251E), Color(0xFF131B16))
         } else {
-            listOf(Color(0xFFFDF5EC), Color(0xFFF5E5D5))
+            listOf(Color(0xFFF6F9F4), Color(0xFFEAF2E7))
         }
         Brush.linearGradient(colors)
     }
@@ -547,12 +547,12 @@ private fun MasterSubjectCard(
                     }
                     val prioBg = when (sub.priority.uppercase(Locale.US)) {
                         "HIGH" -> if (isDark) Color(0xFF332418) else Color(0xFFFFEED9)
-                        "MEDIUM" -> if (isDark) Color(0xFF1F2B38) else Color(0xFFE5F0FC)
+                        "MEDIUM" -> if (isDark) Color(0xFF1D2E25) else Color(0xFFE6F2EA)
                         else -> MaterialTheme.colorScheme.surfaceVariant
                     }
                     val prioText = when (sub.priority.uppercase(Locale.US)) {
                         "HIGH" -> if (isDark) Color(0xFFF7C785) else Color(0xFF935000)
-                        "MEDIUM" -> if (isDark) Color(0xFF93C5FD) else Color(0xFF1D4ED8)
+                        "MEDIUM" -> if (isDark) Color(0xFF95D5B2) else Color(0xFF1B4332)
                         else -> MaterialTheme.colorScheme.onSurfaceVariant
                     }
                     Surface(

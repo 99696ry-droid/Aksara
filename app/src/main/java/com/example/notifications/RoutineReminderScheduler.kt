@@ -17,6 +17,28 @@ object RoutineReminderScheduler {
     private const val KEY_REMINDERS_JSON = "stored_reminders_json"
     private const val KEY_FIRED_DATE = "fired_date_iso"
     private const val KEY_FIRED_TOKENS = "fired_tokens_set"
+    private const val KEY_DONE_DATE = "done_date_iso"
+    private const val KEY_DONE_IDS = "done_ids_set"
+
+    fun notifIdFor(reminderId: String): Int =
+        PlannerNotifier.NOTIF_ID_REMINDER_BASE + ((reminderId.hashCode() and 0x0FFF) % 500)
+
+    @Synchronized
+    fun syncDoneForDate(context: Context, dateIso: String, doneIds: Set<String>) {
+        val prefs = context.applicationContext.getSharedPreferences(PREF_NAME, Context.MODE_PRIVATE)
+        prefs.edit()
+            .putString(KEY_DONE_DATE, dateIso)
+            .putStringSet(KEY_DONE_IDS, doneIds)
+            .commit()
+    }
+
+    @Synchronized
+    fun isDoneOnDate(context: Context, reminderId: String, dateIso: String): Boolean {
+        val prefs = context.applicationContext.getSharedPreferences(PREF_NAME, Context.MODE_PRIVATE)
+        val savedDate = prefs.getString(KEY_DONE_DATE, "") ?: ""
+        if (savedDate != dateIso) return false
+        return reminderId in prefs.getStringSet(KEY_DONE_IDS, emptySet()).orEmpty()
+    }
 
     @Synchronized
     fun markFiredIfFresh(

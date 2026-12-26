@@ -150,7 +150,7 @@ private val NOTES_PALETTE = listOf(
     NotePaletteOption("cream", "Cream", NoteCreamBg, Color(0xFF282419), NoteCreamBorder),
     NotePaletteOption("rose", "Rose", NoteRoseBg, Color(0xFF2C1B1E), NoteRoseBorder),
     NotePaletteOption("mint", "Mint", NoteMintBg, Color(0xFF162A22), NoteMintBorder),
-    NotePaletteOption("sky", "Sky", NoteSkyBg, Color(0xFF172531), NoteSkyBorder),
+    NotePaletteOption("sky", "Mist", NoteSkyBg, Color(0xFF192821), NoteSkyBorder),
     NotePaletteOption("amber", "Amber", NoteAmberBg, Color(0xFF2B2017), NoteAmberBorder),
     NotePaletteOption("lavender", "Lavender", NoteLavenderBg, Color(0xFF231F30), NoteLavenderBorder)
 )
@@ -453,21 +453,12 @@ fun NotesScreen(
                                         verticalAlignment = Alignment.CenterVertically,
                                         horizontalArrangement = Arrangement.spacedBy(4.dp)
                                     ) {
-                                        // Completion checkbox with 48dp touch target + confirmation dialog
+                                        // Completion checkbox with 48dp touch target — stops ringing alarm immediately on tap
                                         Box(
                                             modifier = Modifier
                                                 .minimumInteractiveComponentSize()
                                                 .clip(RoundedCornerShape(10.dp))
-                                                .clickable {
-                                                    val willDone = !isDoneToday
-                                                    pendingConfirm = NotesConfirmRequest(
-                                                        title = if (willDone) "✅ Mark Routine Complete?" else "⏳ Mark Routine Pending?",
-                                                        message = "Mark \"${reminder.title}\" (${reminder.formattedTime12h()}) as ${if (willDone) "Complete" else "Pending"} for today?",
-                                                        confirmLabel = if (willDone) "Yes, Done" else "Mark Pending"
-                                                    ) {
-                                                        onToggleRoutineDone(reminder.id)
-                                                    }
-                                                }
+                                                .clickable { onToggleRoutineDone(reminder.id) }
                                                 .padding(10.dp)
                                                 .testTag("routine_done_toggle_${reminder.id}"),
                                             contentAlignment = Alignment.Center
@@ -1176,8 +1167,37 @@ fun NotesScreen(
 
     if (showAddRoutineDialog || editingRoutineReminder != null) {
         val target = editingRoutineReminder
+        val targetIsDoneToday = target != null && state.plannerData.isRoutineDoneOn(state.selectedDate, target.id)
         RoutineReminderEditorDialog(
             existing = target,
+            isDoneToday = targetIsDoneToday,
+            onToggleDone = if (target != null) {
+                {
+                    onToggleRoutineDone(target.id)
+                    editingRoutineReminder = null
+                }
+            } else null,
+            onToggleEnabled = if (target != null) {
+                { nextEnabled ->
+                    if (nextEnabled) {
+                        runWithNotifPermission { onToggleRoutineReminder(target.id, true) }
+                    } else {
+                        onToggleRoutineReminder(target.id, false)
+                    }
+                    editingRoutineReminder = target.copy(enabled = nextEnabled)
+                }
+            } else null,
+            onDelete = if (target != null) {
+                {
+                    editingRoutineReminder = null
+                    pendingConfirm = NotesConfirmRequest(
+                        title = "🗑️ Delete Reminder?",
+                        message = "Delete \"${target.title}\" (${target.formattedTime12h()})?",
+                        confirmLabel = "Yes, Delete",
+                        isDestructive = true
+                    ) { onDeleteRoutineReminder(target.id) }
+                }
+            } else null,
             onSave = { title, hour24, minute ->
                 showAddRoutineDialog = false
                 editingRoutineReminder = null
@@ -1271,14 +1291,18 @@ fun NotesScreen(
 @Composable
 private fun RoutineReminderEditorDialog(
     existing: RoutineReminder?,
+    isDoneToday: Boolean = false,
+    onToggleDone: (() -> Unit)? = null,
+    onToggleEnabled: ((Boolean) -> Unit)? = null,
+    onDelete: (() -> Unit)? = null,
     onSave: (title: String, hour24: Int, minute: Int) -> Unit,
     onDismiss: () -> Unit
 ) {
     val initH24 = existing?.hour ?: 6
     val initM = existing?.minute ?: 0
-    var title by remember(existing) { mutableStateOf(existing?.title.orEmpty()) }
-    var isPm by remember(existing) { mutableStateOf(initH24 >= 12) }
-    var hour12 by remember(existing) {
+    var title by remember(existing?.id) { mutableStateOf(existing?.title.orEmpty()) }
+    var isPm by remember(existing?.id) { mutableStateOf(initH24 >= 12) }
+    var hour12 by remember(existing?.id) {
         mutableIntStateOf(
             when {
                 initH24 == 0 -> 12
@@ -1287,7 +1311,7 @@ private fun RoutineReminderEditorDialog(
             }
         )
     }
-    var minute by remember(existing) { mutableIntStateOf(initM.coerceIn(0, 59)) }
+    var minute by remember(existing?.id) { mutableIntStateOf(initM.coerceIn(0, 59)) }
 
     val quickPresets = remember {
         listOf(
@@ -1307,19 +1331,101 @@ private fun RoutineReminderEditorDialog(
             tonalElevation = 6.dp,
             modifier = Modifier
                 .fillMaxWidth()
-                .widthIn(max = 330.dp)
+                .widthIn(max = 340.dp)
                 .testTag("routine_editor_dialog")
         ) {
             Column(
                 modifier = Modifier.padding(14.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
-                Text(
-                    text = if (existing == null) "⏰ New Routine Reminder" else "✏️ Edit Reminder",
-                    fontWeight = FontWeight.ExtraBold,
-                    fontSize = 15.sp,
-                    color = MaterialTheme.colorScheme.onPrimaryContainer
-                )
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = if (existing == null) "⏰ New Routine Reminder" else "✏️ Edit Routine & Alarm",
+                        fontWeight = FontWeight.ExtraBold,
+                        fontSize = 15.sp,
+                        color = MaterialTheme.colorScheme.onPrimaryContainer,
+                        modifier = Modifier.weight(1f)
+                    )
+                    if (existing != null && onDelete != null) {
+                        IconButton(
+                            onClick = onDelete,
+                            modifier = Modifier
+                                .minimumInteractiveComponentSize()
+                                .testTag("routine_popup_delete_btn")
+                        ) {
+                            Icon(
+                                imageVector = Icons.Filled.DeleteOutline,
+                                contentDescription = "Delete reminder",
+                                tint = StatusDanger,
+                                modifier = Modifier.size(20.dp)
+                            )
+                        }
+                    }
+                }
+
+                if (existing != null) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        if (onToggleDone != null) {
+                            Button(
+                                onClick = onToggleDone,
+                                colors = ButtonDefaults.buttonColors(
+                                    containerColor = if (isDoneToday) MaterialTheme.colorScheme.surfaceVariant else StatusSuccess,
+                                    contentColor = if (isDoneToday) MaterialTheme.colorScheme.onSurfaceVariant else Color.White
+                                ),
+                                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
+                                shape = RoundedCornerShape(10.dp),
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .minimumInteractiveComponentSize()
+                                    .heightIn(min = 48.dp)
+                                    .testTag("routine_popup_done_btn")
+                            ) {
+                                Text(
+                                    text = if (isDoneToday) "⏳ Mark Pending" else "✅ Done & Stop Alarm",
+                                    fontSize = 11.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    maxLines = 1
+                                )
+                            }
+                        }
+                        if (onToggleEnabled != null) {
+                            Surface(
+                                shape = RoundedCornerShape(10.dp),
+                                color = if (existing.enabled) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.background,
+                                border = BorderStroke(
+                                    1.dp,
+                                    if (existing.enabled) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant
+                                ),
+                                modifier = Modifier
+                                    .minimumInteractiveComponentSize()
+                                    .heightIn(min = 48.dp)
+                                    .clickable { onToggleEnabled(!existing.enabled) }
+                                    .testTag("routine_popup_alarm_toggle")
+                            ) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp)
+                                ) {
+                                    Text(
+                                        text = if (existing.enabled) "🔔 ON" else "🔕 OFF",
+                                        fontSize = 11.sp,
+                                        fontWeight = FontWeight.ExtraBold,
+                                        color = if (existing.enabled) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
 
                 FlowRow(
                     horizontalArrangement = Arrangement.spacedBy(6.dp),

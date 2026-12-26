@@ -39,7 +39,9 @@ class RoutineReminderReceiver : BroadcastReceiver() {
         }
 
         val todayIso = com.example.data.PlannerFormatting.todayIso()
-        if (RoutineReminderScheduler.markFiredIfFresh(context, id, todayIso, hour, minute)) {
+        if (!RoutineReminderScheduler.isDoneOnDate(context, id, todayIso) &&
+            RoutineReminderScheduler.markFiredIfFresh(context, id, todayIso, hour, minute)
+        ) {
             val notifier = PlannerNotifier(context)
             notifier.showRoutineReminderNotification(
                 reminderId = id,

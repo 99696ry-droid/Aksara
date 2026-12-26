@@ -488,9 +488,9 @@ fun ChatScreen(
 
     val wallpaperBrush = remember(isDark) {
         if (isDark) {
-            Brush.verticalGradient(listOf(Color(0xFF0A1014), DarkWaWallpaper, Color(0xFF10191F)))
+            Brush.verticalGradient(listOf(Color(0xFF0E1511), DarkWaWallpaper, Color(0xFF141E18)))
         } else {
-            Brush.verticalGradient(listOf(Color(0xFFF4EDE3), WaWallpaper, Color(0xFFEAE2D6)))
+            Brush.verticalGradient(listOf(Color(0xFFF6F2EA), WaWallpaper, Color(0xFFECE5D8)))
         }
     }
 
@@ -1142,7 +1142,7 @@ fun ChatScreen(
                                     contentAlignment = Alignment.Center
                                 ) {
                                     Surface(
-                                        color = if (isDark) Color(0xFF1E2B33) else Color(0xFFE7DFD3),
+                                        color = if (isDark) Color(0xFF1D2922) else Color(0xFFE8E2D5),
                                         shape = RoundedCornerShape(10.dp),
                                         shadowElevation = 0.5.dp,
                                         modifier = Modifier.testTag("chat_date_pill_$idx")
@@ -1151,7 +1151,7 @@ fun ChatScreen(
                                             text = PlannerFormatting.formatChatDateSeparator(msg.sentAt, todayIso),
                                             fontSize = 11.sp,
                                             fontWeight = FontWeight.SemiBold,
-                                            color = if (isDark) Color(0xFFCBD5E1) else Color(0xFF475569),
+                                            color = if (isDark) Color(0xFFDCE5DD) else Color(0xFF445047),
                                             modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp)
                                         )
                                     }
@@ -2309,12 +2309,12 @@ private fun RoundedChatBubble(
                     }
                     Text(msg.time, fontSize = 10.sp, color = subtleTextColor)
                     if (isMine) {
-                        val blueTickColor = if (isDark) Color(0xFF38BDF8) else WaBlueTick
+                        val readTickColor = if (isDark) Color(0xFF74C69D) else WaBlueTick
                         when {
                             msg.seen -> Icon(
                                 imageVector = Icons.Filled.DoneAll,
                                 contentDescription = "Read",
-                                tint = blueTickColor,
+                                tint = readTickColor,
                                 modifier = Modifier.size(15.dp)
                             )
                             msg.delivered -> Icon(

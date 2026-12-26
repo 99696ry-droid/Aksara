@@ -485,7 +485,7 @@ class PlannerNotifier(private val context: Context) {
 
         val alarmSound = RingtoneManager.getDefaultUri(RingtoneManager.TYPE_ALARM)
             ?: RingtoneManager.getDefaultUri(RingtoneManager.TYPE_NOTIFICATION)
-        val notifId = NOTIF_ID_REMINDER_BASE + ((reminderId.hashCode() and 0x0FFF) % 500)
+        val notifId = RoutineReminderScheduler.notifIdFor(reminderId)
         val stopIntent = Intent(context, RoutineReminderReceiver::class.java).apply {
             action = RoutineReminderReceiver.ACTION_STOP_ROUTINE_ALARM
             putExtra(RoutineReminderReceiver.EXTRA_NOTIF_ID, notifId)

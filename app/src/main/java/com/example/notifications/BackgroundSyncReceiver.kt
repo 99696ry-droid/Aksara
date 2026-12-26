@@ -10,12 +10,14 @@ import android.os.Build
 import android.os.PowerManager
 import com.example.data.AuthCredentials
 import com.example.data.CallSignalStatus
+import com.example.data.ChatSyncCoordinator
 import com.example.data.FirebaseRtdbClient
 import com.example.data.PlannerJsonCodec
 import com.example.data.PlannerStorage
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.withLock
 
 /**
  * Lightweight background receiver that polls Firebase RTDB when the app is
@@ -131,46 +133,61 @@ class BackgroundSyncReceiver : BroadcastReceiver() {
             return
         }
 
-        // 1. Check for fresh incoming messages & acknowledge delivery when data is connected
+        // 1. Check for fresh incoming messages & acknowledge delivery when data is connected (ETag cached)
         val nowSync = System.currentTimeMillis()
-        val remoteChat = rtdb.fetchChat().getOrNull()
-        if (remoteChat != null) {
-            val localChat = storage.loadChatState()
-            var merged = PlannerJsonCodec.mergeChatStates(localChat, remoteChat)
-            var deliveredChanged = false
-            val ackedMessages = merged.messages.map { m ->
-                if (m.sender != activeUser && !m.delivered) {
-                    deliveredChanged = true
-                    m.copy(
-                        sentToServer = true,
-                        delivered = true,
-                        deliveredAt = if (m.deliveredAt > 0L) m.deliveredAt else nowSync
-                    )
-                } else if (!m.sentToServer && remoteChat.messages.any { it.id == m.id }) {
-                    m.copy(sentToServer = true)
-                } else m
-            }
-            if (deliveredChanged) {
-                merged = merged.copy(messages = ackedMessages, updatedAt = maxOf(nowSync, merged.updatedAt + 1L))
-            }
-            storage.saveChatState(merged)
-            if (deliveredChanged) {
-                runCatching { rtdb.saveChat(merged) }
-            }
+        ChatSyncCoordinator.mutex.withLock {
+            val fetchRes = rtdb.fetchChatWithETag(ChatSyncCoordinator.lastChatETag).getOrNull()
+            if (fetchRes != null) {
+                ChatSyncCoordinator.lastBgSyncAtMs = System.currentTimeMillis()
+                if (!fetchRes.etag.isNullOrBlank()) {
+                    ChatSyncCoordinator.lastChatETag = fetchRes.etag
+                }
+                val localChat = storage.loadChatState()
+                val remoteChat = fetchRes.state
+                var merged = if (!fetchRes.notModified && remoteChat != null) {
+                    PlannerJsonCodec.mergeChatStates(localChat, remoteChat)
+                } else {
+                    localChat
+                }
+                var deliveredChanged = false
+                val ackedMessages = merged.messages.map { m ->
+                    if (m.sender != activeUser && !m.delivered) {
+                        deliveredChanged = true
+                        m.copy(
+                            sentToServer = true,
+                            delivered = true,
+                            deliveredAt = if (m.deliveredAt > 0L) m.deliveredAt else nowSync
+                        )
+                    } else if (!fetchRes.notModified && remoteChat != null && !m.sentToServer && remoteChat.messages.any { it.id == m.id }) {
+                        m.copy(sentToServer = true)
+                    } else m
+                }
+                if (deliveredChanged) {
+                    merged = merged.copy(messages = ackedMessages, updatedAt = maxOf(nowSync, merged.updatedAt + 1L))
+                }
+                if (!fetchRes.notModified || deliveredChanged) {
+                    storage.saveChatState(merged)
+                }
+                if (deliveredChanged) {
+                    rtdb.saveChatWithETag(merged).onSuccess { newEtag ->
+                        if (!newEtag.isNullOrBlank()) ChatSyncCoordinator.lastChatETag = newEtag
+                    }
+                }
 
-            if (notifier.hasNotificationPermission()) {
-                val notifiedMsgIds = storage.loadNotifiedMessageIds()
-                val unseenIncoming = merged.messages.filter { it.sender != activeUser && !it.seen }
-                val fresh = unseenIncoming.filter { it.id !in notifiedMsgIds }
-                if (fresh.isNotEmpty()) {
-                    val posted = notifier.showChatMessageNotification(
-                        sender = "AKSARA",
-                        preview = "New message received",
-                        unreadCount = unseenIncoming.size,
-                        isPrivateLockActive = true
-                    )
-                    if (posted) {
-                        storage.saveNotifiedMessageIds(notifiedMsgIds + fresh.map { it.id })
+                if (notifier.hasNotificationPermission()) {
+                    val notifiedMsgIds = storage.loadNotifiedMessageIds()
+                    val unseenIncoming = merged.messages.filter { it.sender != activeUser && !it.seen }
+                    val fresh = unseenIncoming.filter { it.id !in notifiedMsgIds }
+                    if (fresh.isNotEmpty()) {
+                        val posted = notifier.showChatMessageNotification(
+                            sender = "AKSARA",
+                            preview = "New message received",
+                            unreadCount = unseenIncoming.size,
+                            isPrivateLockActive = true
+                        )
+                        if (posted) {
+                            storage.saveNotifiedMessageIds(notifiedMsgIds + fresh.map { it.id })
+                        }
                     }
                 }
             }

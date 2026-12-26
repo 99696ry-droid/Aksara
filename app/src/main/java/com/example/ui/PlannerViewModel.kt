@@ -29,6 +29,7 @@ import com.example.data.ChatMessage
 import com.example.data.ChatNotification
 import com.example.data.ChatReplyTarget
 import com.example.data.ChatState
+import com.example.data.ChatSyncCoordinator
 import com.example.data.DailyTaskItem
 import com.example.data.DailyTaskTemplate
 import com.example.data.DayHistory
@@ -186,7 +187,6 @@ class PlannerViewModel(application: Application) : AndroidViewModel(application)
     private var debouncedBackupJob: Job? = null
     private val plannerPushMutex = Mutex()
     private val plannerPullMutex = Mutex()
-    private val chatSyncMutex = Mutex()
     private val authSyncMutex = Mutex()
     private val authPushMutex = Mutex()
     @Volatile
@@ -197,9 +197,12 @@ class PlannerViewModel(application: Application) : AndroidViewModel(application)
     private var lastPlannerSyncKey: String = ""
     @Volatile
     private var lastKnownRemoteUpdatedAt: Long = 0L
+    @Volatile
     private var notifiedMessageIds: Set<String> = storage.loadNotifiedMessageIds()
+    @Volatile
     private var notifiedCallIds: Set<String> = storage.loadNotifiedCallIds()
 
+    @Synchronized
     private fun recordNotifiedMessages(ids: Collection<String>) {
         if (ids.isEmpty()) return
         val next = notifiedMessageIds + ids
@@ -209,6 +212,7 @@ class PlannerViewModel(application: Application) : AndroidViewModel(application)
         }
     }
 
+    @Synchronized
     private fun recordNotifiedCall(callId: String) {
         if (callId.isBlank()) return
         val next = notifiedCallIds + callId
@@ -611,7 +615,8 @@ class PlannerViewModel(application: Application) : AndroidViewModel(application)
                     if (minuteKey != lastCheckedMinuteKey) {
                         lastCheckedMinuteKey = minuteKey
                         curSnapshot.plannerData.routineReminders.filter { r ->
-                            r.enabled && r.hour == hh && r.minute == mm
+                            r.enabled && r.hour == hh && r.minute == mm &&
+                                !curSnapshot.plannerData.isRoutineDoneOn(today, r.id)
                         }.forEach { due ->
                             val fireToken = "${due.id}_$minuteKey"
                             if (firedRoutineKeysToday.add(fireToken) &&
@@ -922,6 +927,7 @@ class PlannerViewModel(application: Application) : AndroidViewModel(application)
         lastPlannerSyncKey = ""
         lastPlannerETag = null
         lastKnownRemoteUpdatedAt = 0L
+        ChatSyncCoordinator.reset()
         val defaultActiveSub = resolveActiveTimerSubId(localPlanner)
 
         val cal = PlannerFormatting.istCalendar()
@@ -951,7 +957,7 @@ class PlannerViewModel(application: Application) : AndroidViewModel(application)
                 loginError = null
             )
         }
-        syncRoutineAlarmSchedule(localPlanner.routineReminders)
+        syncRoutineAlarmSchedule(localPlanner.routineReminders, localPlanner.dailyRoutineDoneByDate)
         publishUiVisibility(_uiState.value)
         NotificationSyncService.startIfLoggedIn(getApplication())
         BackgroundSyncReceiver.scheduleNext(getApplication(), delayMs = 20_000L)
@@ -977,6 +983,7 @@ class PlannerViewModel(application: Application) : AndroidViewModel(application)
         lastPlannerSyncKey = ""
         lastPlannerETag = null
         lastKnownRemoteUpdatedAt = 0L
+        ChatSyncCoordinator.reset()
         notifiedMessageIds = emptySet()
         notifiedCallIds = emptySet()
         storage.clearNotifiedTracking()
@@ -1560,7 +1567,7 @@ class PlannerViewModel(application: Application) : AndroidViewModel(application)
                                 cloudSyncStatus = CloudSyncStatus.SYNCED
                             )
                         }
-                        syncRoutineAlarmSchedule(hydrated.routineReminders)
+                        syncRoutineAlarmSchedule(hydrated.routineReminders, hydrated.dailyRoutineDoneByDate)
                         if (notify) showToast("☁️ Loaded cloud data for $userName")
                     }
                     needsSafeMerge && local.updatedAt != remote.updatedAt -> {
@@ -1583,7 +1590,7 @@ class PlannerViewModel(application: Application) : AndroidViewModel(application)
                         }
                         storage.setPendingPlannerPush(userName, true)
                         flushPendingPlannerPush(userName)
-                        syncRoutineAlarmSchedule(merged.routineReminders)
+                        syncRoutineAlarmSchedule(merged.routineReminders, merged.dailyRoutineDoneByDate)
                         if (notify) showToast("☁️ Merged & synced $userName data")
                     }
                     remote.updatedAt > local.updatedAt -> {
@@ -1604,7 +1611,7 @@ class PlannerViewModel(application: Application) : AndroidViewModel(application)
                                 cloudSyncStatus = CloudSyncStatus.SYNCED
                             )
                         }
-                        syncRoutineAlarmSchedule(hydrated.routineReminders)
+                        syncRoutineAlarmSchedule(hydrated.routineReminders, hydrated.dailyRoutineDoneByDate)
                         if (notify) showToast("☁️ Loaded cloud data for $userName")
                     }
                     local.updatedAt > remote.updatedAt -> {
@@ -1628,18 +1635,27 @@ class PlannerViewModel(application: Application) : AndroidViewModel(application)
         )
     }
 
-    private suspend fun syncChatOnce(markSeenIfInChat: Boolean) = chatSyncMutex.withLock {
+    private suspend fun syncChatOnce(markSeenIfInChat: Boolean) = ChatSyncCoordinator.mutex.withLock {
         val state = _uiState.value
         val user = state.currentUser ?: return@withLock
-        rtdb.fetchChat().onSuccess { remote ->
-            val local = storage.loadChatState()
-            var merged = if (remote != null) PlannerJsonCodec.mergeChatStates(local, remote) else local
+        ChatSyncCoordinator.lastUiSyncAtMs = System.currentTimeMillis()
+        rtdb.fetchChatWithETag(ChatSyncCoordinator.lastChatETag).onSuccess { fetchRes ->
+            if (!fetchRes.etag.isNullOrBlank()) {
+                ChatSyncCoordinator.lastChatETag = fetchRes.etag
+            }
+            val local = withContext(Dispatchers.IO) { storage.loadChatState() }
+            val remote = fetchRes.state
+            var merged = if (!fetchRes.notModified && remote != null) {
+                PlannerJsonCodec.mergeChatStates(local, remote)
+            } else {
+                local
+            }
 
             val canReadChat = !state.isPinLocked && state.activeTab == AppTab.CHAT &&
                 (!state.plannerData.security.lockChat || state.isChatUnlocked)
 
             val suppressNotifs = isChatNotificationsSuppressed(state)
-            notifiedMessageIds = notifiedMessageIds + storage.loadNotifiedMessageIds()
+            notifiedMessageIds = notifiedMessageIds + withContext(Dispatchers.IO) { storage.loadNotifiedMessageIds() }
             val unseenIncoming = merged.messages.filter { m -> m.sender != user && !m.seen }
             val freshUnnotified = unseenIncoming.filter { !notifiedMessageIds.contains(it.id) }
 
@@ -1676,7 +1692,7 @@ class PlannerViewModel(application: Application) : AndroidViewModel(application)
                 val isFromPartner = m.sender != user
                 val needDelivered = isFromPartner && !m.delivered
                 val needSeen = markSeenIfInChat && canReadChat && isFromPartner && !m.seen
-                val needSentFlag = !m.sentToServer && (m.id in remoteIds || needDelivered || needSeen)
+                val needSentFlag = !fetchRes.notModified && !m.sentToServer && (m.id in remoteIds || needDelivered || needSeen)
                 if (needDelivered || needSeen || needSentFlag) {
                     if (needDelivered || needSeen) changed = true
                     m.copy(
@@ -1694,26 +1710,32 @@ class PlannerViewModel(application: Application) : AndroidViewModel(application)
                 messages = updatedMsgs,
                 updatedAt = if (changed) maxOf(nowTs, merged.updatedAt + 1L) else merged.updatedAt
             )
-            storage.saveChatState(merged)
+            if (!fetchRes.notModified || changed) {
+                withContext(Dispatchers.IO) { storage.saveChatState(merged) }
+            }
             _uiState.update {
                 it.copy(
                     chatState = merged,
                     chatBannerAlert = if (suppressNotifs || canReadChat || unseenIncoming.isEmpty()) null else it.chatBannerAlert
                 )
             }
-            val cloudNeedsPush = remote == null ||
-                local.clearedAt > remote.clearedAt ||
-                changed ||
-                hasUnsentLocal ||
-                merged.messages.size > remote.messages.size ||
-                merged.deletedMessageIds.size > remote.deletedMessageIds.size
+            val cloudNeedsPush = when {
+                fetchRes.notModified -> changed || hasUnsentLocal
+                remote == null -> true
+                else -> local.clearedAt > remote.clearedAt ||
+                    changed ||
+                    hasUnsentLocal ||
+                    merged.messages.size > remote.messages.size ||
+                    merged.deletedMessageIds.size > remote.deletedMessageIds.size
+            }
             if (cloudNeedsPush) {
                 val uploadPayload = merged.copy(
                     messages = merged.messages.map { if (!it.sentToServer) it.copy(sentToServer = true) else it },
                     updatedAt = maxOf(nowTs, merged.updatedAt + 1L)
                 )
-                if (rtdb.saveChat(uploadPayload).isSuccess) {
-                    storage.saveChatState(uploadPayload)
+                rtdb.saveChatWithETag(uploadPayload).onSuccess { newEtag ->
+                    if (!newEtag.isNullOrBlank()) ChatSyncCoordinator.lastChatETag = newEtag
+                    withContext(Dispatchers.IO) { storage.saveChatState(uploadPayload) }
                     _uiState.update { it.copy(chatState = uploadPayload) }
                 }
             }
@@ -1741,7 +1763,7 @@ class PlannerViewModel(application: Application) : AndroidViewModel(application)
                 cloudSyncStatus = CloudSyncStatus.SYNCING
             )
         }
-        syncRoutineAlarmSchedule(next.routineReminders)
+        syncRoutineAlarmSchedule(next.routineReminders, next.dailyRoutineDoneByDate)
         triggerSilentAutoBackup(immediate = immediateCloud)
         debouncedPushJob?.cancel()
         debouncedPushJob = viewModelScope.launch {
@@ -3232,6 +3254,48 @@ class PlannerViewModel(application: Application) : AndroidViewModel(application)
         }.getOrNull()
     }
 
+    private fun mergeRestoredPlannerNonDestructive(
+        currentData: PlannerAppData,
+        restoredPlanner: PlannerAppData,
+        ownerName: String,
+        selectedDate: String,
+        nowTs: Long
+    ): PlannerAppData {
+        val alignedResetAt = maxOf(currentData.plannerResetAt, restoredPlanner.plannerResetAt)
+        val alignedStatsVer = maxOf(currentData.statsResetVersion, restoredPlanner.statsResetVersion)
+        val currentAligned = currentData.copy(
+            owner = ownerName,
+            plannerResetAt = alignedResetAt,
+            statsResetVersion = alignedStatsVer
+        )
+        val incomingAligned = restoredPlanner.copy(
+            owner = ownerName,
+            plannerResetAt = alignedResetAt,
+            statsResetVersion = alignedStatsVer
+        )
+        val merged = PlannerJsonCodec.mergePlanners(currentAligned, incomingAligned)
+        val todayNow = PlannerFormatting.todayIso(nowTs)
+        val safeSubId = currentData.timerSession.subId
+            ?.takeIf { id -> merged.subjects.any { it.id == id } }
+            ?: restoredPlanner.timerSession.subId?.takeIf { id -> merged.subjects.any { it.id == id } }
+            ?: DefaultCivilData.BLANK_STUDY_KEY
+        val preservedTimer = if (currentData.timerSession.running || currentData.timerSession.accumulatedSec > 0L) {
+            currentData.timerSession.copy(subId = safeSubId)
+        } else {
+            TimerSession(subId = safeSubId, sessionDate = todayNow)
+        }
+        return ensureTasksForDate(
+            merged.copy(
+                owner = ownerName,
+                updatedAt = maxOf(nowTs, currentData.updatedAt + 1L, restoredPlanner.updatedAt + 1L),
+                plannerResetAt = alignedResetAt,
+                statsResetVersion = alignedStatsVer,
+                timerSession = preservedTimer
+            ),
+            selectedDate
+        )
+    }
+
     fun importFullBackupJsonString(rawJson: String) {
         val user = _uiState.value.currentUser ?: return
         runCatching {
@@ -3242,25 +3306,21 @@ class PlannerViewModel(application: Application) : AndroidViewModel(application)
                     importAdminSystemBackupJsonString(rawJson)
                 } else {
                     val nowTs = System.currentTimeMillis()
-                    val todayNow = PlannerFormatting.todayIso(nowTs)
-                    val safeSubId = adminBundle.userPlanner.timerSession.subId
-                        ?.takeIf { id -> adminBundle.userPlanner.subjects.any { it.id == id } }
-                        ?: DefaultCivilData.BLANK_STUDY_KEY
-                    val normalized = ensureTasksForDate(
-                        adminBundle.userPlanner.copy(
-                            owner = user,
-                            updatedAt = nowTs,
-                            plannerResetAt = nowTs,
-                            timerSession = TimerSession(subId = safeSubId, sessionDate = todayNow)
-                        ),
-                        _uiState.value.selectedDate
-                    )
-                    updatePlannerAndPersist(immediateCloud = true) { normalized }
+                    val selectedDate = _uiState.value.selectedDate
+                    updatePlannerAndPersist(immediateCloud = true) { current ->
+                        mergeRestoredPlannerNonDestructive(
+                            currentData = current,
+                            restoredPlanner = adminBundle.userPlanner,
+                            ownerName = user,
+                            selectedDate = selectedDate,
+                            nowTs = nowTs
+                        )
+                    }
                     if (adminBundle.chat != null) {
                         val mergedChat = PlannerJsonCodec.mergeChatStates(_uiState.value.chatState, adminBundle.chat)
                         persistAndPushChat(mergedChat)
                     }
-                    showToast("✅ Restored $user data from Admin system backup")
+                    showToast("✅ Restored $user data safely without losing current progress")
                 }
                 return
             }
@@ -3277,26 +3337,22 @@ class PlannerViewModel(application: Application) : AndroidViewModel(application)
             val bundle = PlannerJsonCodec.fullBackupFromJson(parsedObj, user)
             if (bundle != null) {
                 val nowTs = System.currentTimeMillis()
-                val todayNow = PlannerFormatting.todayIso(nowTs)
-                val safeSubId = bundle.planner.timerSession.subId
-                    ?.takeIf { id -> bundle.planner.subjects.any { it.id == id } }
-                    ?: DefaultCivilData.BLANK_STUDY_KEY
-                val normalized = ensureTasksForDate(
-                    bundle.planner.copy(
-                        owner = user,
-                        updatedAt = nowTs,
-                        plannerResetAt = nowTs,
-                        timerSession = TimerSession(subId = safeSubId, sessionDate = todayNow)
-                    ),
-                    _uiState.value.selectedDate
-                )
-                updatePlannerAndPersist(immediateCloud = true) { normalized }
+                val selectedDate = _uiState.value.selectedDate
+                updatePlannerAndPersist(immediateCloud = true) { current ->
+                    mergeRestoredPlannerNonDestructive(
+                        currentData = current,
+                        restoredPlanner = bundle.planner,
+                        ownerName = user,
+                        selectedDate = selectedDate,
+                        nowTs = nowTs
+                    )
+                }
                 if (bundle.chat != null) {
                     val mergedChat = PlannerJsonCodec.mergeChatStates(_uiState.value.chatState, bundle.chat)
                     persistAndPushChat(mergedChat)
                 }
                 val c = bundle.counts()
-                showToast("✅ Backup restored (${c.subjectsCount} subjects, ${c.notesCount + c.personalWorkCount} notes, ${c.chatMessagesCount} chats)")
+                showToast("✅ Merged backup (${c.subjectsCount} subjects, ${c.notesCount + c.personalWorkCount} notes, ${c.chatMessagesCount} chats)")
             } else if (parsedObj.has("messages")) {
                 importChatJsonString(rawJson)
             } else {
@@ -3403,28 +3459,27 @@ class PlannerViewModel(application: Application) : AndroidViewModel(application)
         val state = _uiState.value
         val syncId = state.cloudSyncId
         val nowTs = System.currentTimeMillis()
-        val todayNow = PlannerFormatting.todayIso(nowTs)
-        val safeAdminSub = bundle.adminPlanner.timerSession.subId
-            ?.takeIf { id -> bundle.adminPlanner.subjects.any { it.id == id } }
-            ?: DefaultCivilData.BLANK_STUDY_KEY
-        val safeUserSub = bundle.userPlanner.timerSession.subId
-            ?.takeIf { id -> bundle.userPlanner.subjects.any { it.id == id } }
-            ?: DefaultCivilData.BLANK_STUDY_KEY
 
-        val restoredAdmin = ensureTasksForDate(
-            bundle.adminPlanner.copy(
-                owner = AuthCredentials.USER_RAHUL,
-                updatedAt = nowTs,
-                plannerResetAt = nowTs,
-                timerSession = TimerSession(subId = safeAdminSub, sessionDate = todayNow)
-            ),
-            state.selectedDate
+        val existingUserPlanner = rtdb.fetchPlanner(syncId, AuthCredentials.USER_AKSHANSHI).getOrNull()
+            ?: if (storage.hasSavedUserPlanner(AuthCredentials.USER_AKSHANSHI)) {
+                storage.loadUserPlanner(AuthCredentials.USER_AKSHANSHI)
+            } else {
+                DefaultCivilData.createUserState(AuthCredentials.USER_AKSHANSHI)
+            }
+
+        val restoredAdmin = mergeRestoredPlannerNonDestructive(
+            currentData = state.plannerData,
+            restoredPlanner = bundle.adminPlanner,
+            ownerName = AuthCredentials.USER_RAHUL,
+            selectedDate = state.selectedDate,
+            nowTs = nowTs
         )
-        val restoredUser = bundle.userPlanner.copy(
-            owner = AuthCredentials.USER_AKSHANSHI,
-            updatedAt = nowTs,
-            plannerResetAt = nowTs,
-            timerSession = TimerSession(subId = safeUserSub, sessionDate = todayNow)
+        val restoredUser = mergeRestoredPlannerNonDestructive(
+            currentData = existingUserPlanner,
+            restoredPlanner = bundle.userPlanner,
+            ownerName = AuthCredentials.USER_AKSHANSHI,
+            selectedDate = state.selectedDate,
+            nowTs = nowTs
         )
 
         storage.saveUserPlanner(AuthCredentials.USER_RAHUL, restoredAdmin)
@@ -3441,7 +3496,7 @@ class PlannerViewModel(application: Application) : AndroidViewModel(application)
                 cloudSyncStatus = CloudSyncStatus.SYNCED
             )
         }
-        syncRoutineAlarmSchedule(restoredAdmin.routineReminders)
+        syncRoutineAlarmSchedule(restoredAdmin.routineReminders, restoredAdmin.dailyRoutineDoneByDate)
 
         rtdb.savePlanner(syncId, AuthCredentials.USER_RAHUL, restoredAdmin)
         rtdb.savePlanner(syncId, AuthCredentials.USER_AKSHANSHI, restoredUser)
@@ -3542,20 +3597,16 @@ class PlannerViewModel(application: Application) : AndroidViewModel(application)
                 showToast(if (res.isFailure) "⚠️ Could not load cloud backup. Check internet." else "ℹ️ No backup found yet")
             } else {
                 val nowTs = System.currentTimeMillis()
-                val todayNow = PlannerFormatting.todayIso(nowTs)
-                val safeSubId = bundle.planner.timerSession.subId
-                    ?.takeIf { id -> bundle.planner.subjects.any { it.id == id } }
-                    ?: DefaultCivilData.BLANK_STUDY_KEY
-                val normalized = ensureTasksForDate(
-                    bundle.planner.copy(
-                        owner = user,
-                        updatedAt = nowTs,
-                        plannerResetAt = nowTs,
-                        timerSession = TimerSession(subId = safeSubId, sessionDate = todayNow)
-                    ),
-                    _uiState.value.selectedDate
-                )
-                updatePlannerAndPersist(immediateCloud = true) { normalized }
+                val selectedDate = _uiState.value.selectedDate
+                updatePlannerAndPersist(immediateCloud = true) { current ->
+                    mergeRestoredPlannerNonDestructive(
+                        currentData = current,
+                        restoredPlanner = bundle.planner,
+                        ownerName = user,
+                        selectedDate = selectedDate,
+                        nowTs = nowTs
+                    )
+                }
                 if (bundle.chat != null) {
                     val mergedChat = PlannerJsonCodec.mergeChatStates(_uiState.value.chatState, bundle.chat)
                     persistAndPushChat(mergedChat)
@@ -3566,8 +3617,8 @@ class PlannerViewModel(application: Application) : AndroidViewModel(application)
                 }
                 _uiState.update { it.copy(isBackupBusy = false) }
                 showToast(
-                    if (fromLocalFallback) "💾 Restored from local auto-backup"
-                    else "✅ Restored complete data from Cloud"
+                    if (fromLocalFallback) "💾 Restored & merged from local backup"
+                    else "✅ Restored & merged from Cloud (zero data loss)"
                 )
             }
         }
@@ -3650,8 +3701,8 @@ class PlannerViewModel(application: Application) : AndroidViewModel(application)
                         val compressed = MediaUriHelper.decodeAndCompressImageUri(
                             contentResolver = contentResolver,
                             uri = uri,
-                            maxDim = 1080,
-                            jpegQuality = 80
+                            maxDim = 960,
+                            jpegQuality = 72
                         )
                         if (compressed != null) {
                             finalMime = "image/jpeg"
@@ -4084,29 +4135,40 @@ class PlannerViewModel(application: Application) : AndroidViewModel(application)
 
     private fun persistAndPushChat(nextChat: ChatState) {
         recordNotifiedMessages(nextChat.messages.map { it.id })
-        storage.saveChatState(nextChat)
         _uiState.update { it.copy(chatState = nextChat) }
-        triggerSilentAutoBackup()
-        viewModelScope.launch {
-            val remote = rtdb.fetchChat().getOrNull()
-            val merged = if (remote != null) PlannerJsonCodec.mergeChatStates(nextChat, remote) else nextChat
-            val nowTs = System.currentTimeMillis()
-            val uploadPayload = merged.copy(
-                messages = merged.messages.map { if (!it.sentToServer) it.copy(sentToServer = true) else it },
-                updatedAt = maxOf(nowTs, merged.updatedAt + 1L)
-            )
-            if (rtdb.saveChat(uploadPayload).isSuccess) {
-                recordNotifiedMessages(uploadPayload.messages.map { it.id })
-                storage.saveChatState(uploadPayload)
-                _uiState.update { it.copy(chatState = uploadPayload) }
-                triggerSilentAutoBackup()
+        viewModelScope.launch(Dispatchers.IO) {
+            ChatSyncCoordinator.mutex.withLock {
+                storage.saveChatState(nextChat)
+                ChatSyncCoordinator.lastUiSyncAtMs = System.currentTimeMillis()
+                val remote = rtdb.fetchChatWithETag(null).getOrNull()?.state
+                val merged = if (remote != null) PlannerJsonCodec.mergeChatStates(nextChat, remote) else nextChat
+                val nowTs = System.currentTimeMillis()
+                val uploadPayload = merged.copy(
+                    messages = merged.messages.map { if (!it.sentToServer) it.copy(sentToServer = true) else it },
+                    updatedAt = maxOf(nowTs, merged.updatedAt + 1L)
+                )
+                rtdb.saveChatWithETag(uploadPayload).onSuccess { newEtag ->
+                    if (!newEtag.isNullOrBlank()) ChatSyncCoordinator.lastChatETag = newEtag
+                    recordNotifiedMessages(uploadPayload.messages.map { it.id })
+                    storage.saveChatState(uploadPayload)
+                    _uiState.update { it.copy(chatState = uploadPayload) }
+                    triggerSilentAutoBackup()
+                }.onFailure {
+                    triggerSilentAutoBackup()
+                }
             }
         }
     }
 
     // Daily Routine Reminders (Wake up, Library, Sleep, Custom)
-    private fun syncRoutineAlarmSchedule(reminders: List<RoutineReminder>) {
+    private fun syncRoutineAlarmSchedule(
+        reminders: List<RoutineReminder>,
+        doneByDate: Map<String, Map<String, Boolean>> = _uiState.value.plannerData.dailyRoutineDoneByDate
+    ) {
         runCatching {
+            val today = PlannerFormatting.todayIso()
+            val doneIdsToday = doneByDate[today].orEmpty().filterValues { it }.keys
+            RoutineReminderScheduler.syncDoneForDate(getApplication(), today, doneIdsToday)
             RoutineReminderScheduler.syncReminders(getApplication(), reminders)
         }
     }
@@ -4135,6 +4197,7 @@ class PlannerViewModel(application: Application) : AndroidViewModel(application)
         if (cleanTitle.isBlank()) return
         val safeH = hour.coerceIn(0, 23)
         val safeM = minute.coerceIn(0, 59)
+        PlannerNotifier.stopRoutineAlarm(getApplication(), RoutineReminderScheduler.notifIdFor(id))
         updatePlannerAndPersist(immediateCloud = true) { data ->
             data.copy(
                 routineReminders = data.routineReminders.map { r ->
@@ -4148,6 +4211,9 @@ class PlannerViewModel(application: Application) : AndroidViewModel(application)
     fun toggleRoutineReminder(id: String, enabled: Boolean) {
         var toggledTitle = ""
         var toggledTime = ""
+        if (!enabled) {
+            PlannerNotifier.stopRoutineAlarm(getApplication(), RoutineReminderScheduler.notifIdFor(id))
+        }
         updatePlannerAndPersist(immediateCloud = true) { data ->
             data.copy(
                 routineReminders = data.routineReminders.map { r ->
@@ -4168,6 +4234,7 @@ class PlannerViewModel(application: Application) : AndroidViewModel(application)
     }
 
     fun deleteRoutineReminder(id: String) {
+        PlannerNotifier.stopRoutineAlarm(getApplication(), RoutineReminderScheduler.notifIdFor(id))
         updatePlannerAndPersist(immediateCloud = true) { data ->
             val cleanedDoneByDate = data.dailyRoutineDoneByDate.mapValues { (_, m) ->
                 m - id
@@ -4201,9 +4268,12 @@ class PlannerViewModel(application: Application) : AndroidViewModel(application)
 
             data.copy(dailyRoutineDoneByDate = nextDoneByDate)
         }
+        if (becameDone) {
+            PlannerNotifier.stopRoutineAlarm(getApplication(), RoutineReminderScheduler.notifIdFor(reminderId))
+        }
         if (itemTitle.isNotBlank()) {
             showToast(
-                if (becameDone) "✅ '$itemTitle' marked Done"
+                if (becameDone) "✅ '$itemTitle' marked Done & alarm stopped"
                 else "⏳ '$itemTitle' marked pending"
             )
         }

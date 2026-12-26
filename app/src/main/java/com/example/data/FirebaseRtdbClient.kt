@@ -264,10 +264,34 @@ class FirebaseRtdbClient(
         }
     }
 
+    data class ChatFetchResult(
+        val notModified: Boolean,
+        val state: ChatState? = null,
+        val etag: String? = null
+    )
+
+    suspend fun fetchChatWithETag(ifNoneMatch: String?): Result<ChatFetchResult> {
+        return getJsonWithETag("chats/shared_dual_chat", ifNoneMatch).map { res ->
+            if (res.notModified) {
+                ChatFetchResult(notModified = true, etag = res.etag)
+            } else {
+                ChatFetchResult(
+                    notModified = false,
+                    state = res.json?.let { PlannerJsonCodec.chatFromJson(it) },
+                    etag = res.etag
+                )
+            }
+        }
+    }
+
     suspend fun fetchChat(): Result<ChatState?> {
         return getJson("chats/shared_dual_chat").map { json ->
             json?.let { PlannerJsonCodec.chatFromJson(it) }
         }
+    }
+
+    suspend fun saveChatWithETag(state: ChatState): Result<String?> {
+        return putJsonWithETag("chats/shared_dual_chat", PlannerJsonCodec.chatToJson(state))
     }
 
     suspend fun saveChat(state: ChatState): Result<Unit> {

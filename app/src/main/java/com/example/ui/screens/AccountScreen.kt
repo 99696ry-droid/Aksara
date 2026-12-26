@@ -92,6 +92,7 @@ import com.example.ui.components.SimpleTextInputDialog
 import com.example.ui.components.UserAvatar
 import com.example.ui.theme.LocalIsDarkTheme
 import com.example.ui.theme.StatusDanger
+import com.example.ui.theme.StatusSuccessBorder
 import com.example.ui.theme.WaTealHeader
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -121,8 +122,6 @@ fun AccountScreen(
     onToggleAdminMasterEnabled: (Boolean) -> Unit,
     onUpdateAdminMasterPassword: (targetUser: String, newPassword: String) -> Unit,
     onUpdateMasterLockPassword: (newPassword: String) -> Unit,
-    onManualCloudPush: () -> Unit,
-    onManualCloudPull: () -> Unit,
     onCloudBackupNow: () -> Unit,
     onCloudRestoreNow: () -> Unit,
     buildWhatsAppReportText: () -> String,
@@ -146,7 +145,6 @@ fun AccountScreen(
     var showEditProfileNameDialog by remember { mutableStateOf(false) }
     var showEditDashboardNameDialog by remember { mutableStateOf(false) }
     var showAdminPassDialog by remember { mutableStateOf(false) }
-    var showRulesDialog by remember { mutableStateOf(false) }
     var showLogoutConfirm by remember { mutableStateOf(false) }
     var pendingConfirm by remember { mutableStateOf<AccountConfirmRequest?>(null) }
 
@@ -289,24 +287,29 @@ fun AccountScreen(
 
 
 
-    LazyColumn(
+    Column(
         modifier = Modifier
             .fillMaxSize()
-            .background(MaterialTheme.colorScheme.background),
-        contentPadding = PaddingValues(12.dp),
-        verticalArrangement = Arrangement.spacedBy(10.dp)
+            .background(MaterialTheme.colorScheme.background)
     ) {
-        // 1. Polished Profile Card
-        item {
-            val profileGrad = if (isDark) {
-                listOf(Color(0xFF241D18), Color(0xFF1A1614))
-            } else {
-                listOf(Color(0xFFFDF6EF), Color(0xFFF5E7D9))
-            }
-            Card(
-                shape = RoundedCornerShape(14.dp),
-                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+        LazyColumn(
+            modifier = Modifier
+                .weight(1f)
+                .fillMaxWidth(),
+            contentPadding = PaddingValues(12.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            // 1. Polished Profile Card
+            item {
+                val profileGrad = if (isDark) {
+                    listOf(Color(0xFF1A251E), Color(0xFF131B16))
+                } else {
+                    listOf(Color(0xFFF6F9F4), Color(0xFFEAF2E7))
+                }
+                Card(
+                    shape = RoundedCornerShape(14.dp),
+                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
                 elevation = CardDefaults.cardElevation(defaultElevation = 1.dp),
                 modifier = Modifier.fillMaxWidth()
             ) {
@@ -584,6 +587,9 @@ fun AccountScreen(
             if (showBackupPopup) {
                 AlertDialog(
                     onDismissRequest = { showBackupPopup = false },
+                    containerColor = MaterialTheme.colorScheme.surface,
+                    titleContentColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                    textContentColor = MaterialTheme.colorScheme.onSurface,
                     title = {
                         Text(
                             text = "☁️ Backup & Cloud Sync",
@@ -593,11 +599,11 @@ fun AccountScreen(
                         )
                     },
                     text = {
-                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                             Surface(
-                                shape = RoundedCornerShape(10.dp),
-                                color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.35f),
-                                border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.25f)),
+                                shape = RoundedCornerShape(12.dp),
+                                color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.65f),
+                                border = BorderStroke(1.dp, StatusSuccessBorder.copy(alpha = 0.55f)),
                                 modifier = Modifier.fillMaxWidth()
                             ) {
                                 Column(modifier = Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
@@ -605,11 +611,11 @@ fun AccountScreen(
                                         text = "🟢 Automatic Cloud Sync Active",
                                         fontWeight = FontWeight.Bold,
                                         fontSize = 11.5.sp,
-                                        color = MaterialTheme.colorScheme.primary
+                                        color = MaterialTheme.colorScheme.onSecondaryContainer
                                     )
                                     Text(
-                                        text = if (isAdminRahul) "All user planners, chat, and settings back up automatically in background."
-                                               else "Your study data, tasks, notes, and chats back up automatically in background.",
+                                        text = if (isAdminRahul) "All user planners, chat, and settings sync & back up automatically in background."
+                                               else "Your study data, tasks, notes, and chats sync & back up automatically in background.",
                                         fontSize = 10.sp,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant
                                     )
@@ -706,59 +712,6 @@ fun AccountScreen(
                                 ) {
                                     Text("📂 Import", fontSize = 11.5.sp, fontWeight = FontWeight.Bold, maxLines = 1)
                                 }
-                            }
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.spacedBy(8.dp)
-                            ) {
-                                OutlinedButton(
-                                    onClick = {
-                                        showBackupPopup = false
-                                        pendingConfirm = AccountConfirmRequest(
-                                            title = "⬆️ Upload Live Sync?",
-                                            message = "Save your latest local study data to the cloud?"
-                                        ) { onManualCloudPush() }
-                                    },
-                                    contentPadding = PaddingValues(horizontal = 6.dp, vertical = 0.dp),
-                                    shape = RoundedCornerShape(10.dp),
-                                    modifier = Modifier
-                                        .weight(1f)
-                                        .height(48.dp)
-                                        .testTag("compact_firebase_push_btn")
-                                ) {
-                                    Text("⬆️ Live Push", fontSize = 11.sp, fontWeight = FontWeight.Bold, maxLines = 1)
-                                }
-                                OutlinedButton(
-                                    onClick = {
-                                        showBackupPopup = false
-                                        pendingConfirm = AccountConfirmRequest(
-                                            title = "⬇️ Load Live Sync?",
-                                            message = "Load the latest study data from the cloud?"
-                                        ) { onManualCloudPull() }
-                                    },
-                                    contentPadding = PaddingValues(horizontal = 6.dp, vertical = 0.dp),
-                                    shape = RoundedCornerShape(10.dp),
-                                    modifier = Modifier
-                                        .weight(1f)
-                                        .height(48.dp)
-                                        .testTag("compact_firebase_pull_btn")
-                                ) {
-                                    Text("⬇️ Live Pull", fontSize = 11.sp, fontWeight = FontWeight.Bold, maxLines = 1)
-                                }
-                            }
-                            OutlinedButton(
-                                onClick = {
-                                    showBackupPopup = false
-                                    showRulesDialog = true
-                                },
-                                shape = RoundedCornerShape(10.dp),
-                                contentPadding = PaddingValues(horizontal = 6.dp, vertical = 0.dp),
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .height(48.dp)
-                                    .testTag("compact_firebase_rules_btn")
-                            ) {
-                                Text("⚙️ Database Rules", fontSize = 11.sp, fontWeight = FontWeight.Bold, maxLines = 1)
                             }
                         }
                     },
@@ -887,29 +840,32 @@ fun AccountScreen(
                         )
                     }
                 }
-                Column(
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.spacedBy(2.dp),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(top = 6.dp, bottom = 2.dp)
-                ) {
-                    Text(
-                        text = "Powered by Rahul Yadav",
-                        fontSize = 11.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        textAlign = androidx.compose.ui.text.style.TextAlign.Center
-                    )
-                    Text(
-                        text = "AKSARA Version ${BuildConfig.VERSION_NAME}",
-                        fontSize = 10.sp,
-                        fontWeight = FontWeight.Medium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.8f),
-                        textAlign = androidx.compose.ui.text.style.TextAlign.Center
-                    )
-                }
             }
+        }
+    }
+
+        Column(
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(2.dp),
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 12.dp, vertical = 10.dp)
+                .testTag("account_powered_by_footer")
+        ) {
+            Text(
+                text = "Powered by Rahul Yadav",
+                fontSize = 11.sp,
+                fontWeight = FontWeight.SemiBold,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                textAlign = androidx.compose.ui.text.style.TextAlign.Center
+            )
+            Text(
+                text = "AKSARA Version ${BuildConfig.VERSION_NAME}",
+                fontSize = 10.sp,
+                fontWeight = FontWeight.Medium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.8f),
+                textAlign = androidx.compose.ui.text.style.TextAlign.Center
+            )
         }
     }
 
@@ -1083,28 +1039,6 @@ fun AccountScreen(
                 }
             }
         }
-    }
-
-
-    if (showRulesDialog) {
-        AlertDialog(
-            onDismissRequest = { showRulesDialog = false },
-            title = { Text("⚙️ Firebase Realtime Database Rules", fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onPrimaryContainer) },
-            text = {
-                Surface(color = MaterialTheme.colorScheme.surfaceVariant, shape = RoundedCornerShape(10.dp), modifier = Modifier.fillMaxWidth()) {
-                    Text(
-                        text = "{\n  \"rules\": {\n    \".read\": true,\n    \".write\": true\n  }\n}",
-                        fontFamily = FontFamily.Monospace,
-                        fontSize = 12.sp,
-                        color = MaterialTheme.colorScheme.onSurface,
-                        modifier = Modifier.padding(12.dp)
-                    )
-                }
-            },
-            confirmButton = {
-                Button(onClick = { showRulesDialog = false }) { Text("Got It") }
-            }
-        )
     }
 
     if (showLogoutConfirm) {
