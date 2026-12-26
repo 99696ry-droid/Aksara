@@ -534,8 +534,9 @@ fun WeeklyStudyGraphCard(
 
     val totalSec = points.sumOf { it.seconds }
     val dailyTargetHours = data.dailyTargetHours.coerceIn(0.5, 24.0)
-    val dailyTargetLabel = formatTargetHoursCompact(dailyTargetHours)
+    val weeklyTargetLabel = formatTargetHoursCompact(dailyTargetHours * 7.0)
     val weekAchievedDisplay = formatCompactDuration(totalSec)
+    val weekSummaryDisplay = "$weekAchievedDisplay / $weeklyTargetLabel"
     val activeDays = points.count { it.seconds > 0L }
     val activePoint = points.firstOrNull { it.dateIso == activeIso } ?: points.lastOrNull()
     val timeAxis = remember(points) { computeTimeAxisSpec((points.maxOfOrNull { it.seconds } ?: 0L).coerceAtLeast(1800L)) }
@@ -580,7 +581,7 @@ fun WeeklyStudyGraphCard(
                 ) {
                     Surface(color = MaterialTheme.colorScheme.surfaceVariant, shape = RoundedCornerShape(8.dp)) {
                         Text(
-                            text = weekAchievedDisplay,
+                            text = weekSummaryDisplay,
                             fontSize = 11.sp,
                             fontWeight = FontWeight.ExtraBold,
                             color = titleColor,
@@ -617,14 +618,14 @@ fun WeeklyStudyGraphCard(
                 GraphLegendTile(
                     dotColor = timeColor,
                     label = "⏱️ Week Study",
-                    value = weekAchievedDisplay,
+                    value = weekSummaryDisplay,
                     modifier = Modifier.weight(1f)
                 )
                 if (activePoint != null) {
                     GraphLegendTile(
                         dotColor = highlightLineColor,
                         label = "📅 ${activePoint.dateIso.takeLast(5)}",
-                        value = "${formatCompactDuration(activePoint.seconds)} / $dailyTargetLabel",
+                        value = formatCompactDuration(activePoint.seconds),
                         modifier = Modifier.weight(1f)
                     )
                 }
@@ -834,8 +835,9 @@ fun MonthlyStudyGraphCard(
 
     val totalSec = points.sumOf { it.seconds }
     val dailyTargetHours = data.dailyTargetHours.coerceIn(0.5, 24.0)
-    val dailyTargetLabel = formatTargetHoursCompact(dailyTargetHours)
+    val monthlyTargetLabel = formatTargetHoursCompact(dailyTargetHours * points.size.toDouble().coerceAtLeast(1.0))
     val monthAchievedDisplay = formatCompactDuration(totalSec)
+    val monthSummaryDisplay = "$monthAchievedDisplay / $monthlyTargetLabel"
     val activeDays = points.count { it.seconds > 0L }
     val avgSecPerActiveDay = if (activeDays > 0) totalSec / activeDays else 0L
     val activePoint = points.firstOrNull { it.dateIso == activeIso } ?: points.lastOrNull()
@@ -881,7 +883,7 @@ fun MonthlyStudyGraphCard(
                 ) {
                     Surface(color = MaterialTheme.colorScheme.surfaceVariant, shape = RoundedCornerShape(8.dp)) {
                         Text(
-                            text = monthAchievedDisplay,
+                            text = monthSummaryDisplay,
                             fontSize = 11.sp,
                             fontWeight = FontWeight.ExtraBold,
                             color = titleColor,
@@ -920,14 +922,14 @@ fun MonthlyStudyGraphCard(
                 GraphLegendTile(
                     dotColor = timeColor,
                     label = "⏱️ Month Study",
-                    value = monthAchievedDisplay,
+                    value = monthSummaryDisplay,
                     modifier = Modifier.weight(1f)
                 )
                 if (activePoint != null) {
                     GraphLegendTile(
                         dotColor = highlightLineColor,
                         label = "📅 ${activePoint.dateIso.takeLast(5)}",
-                        value = "${formatCompactDuration(activePoint.seconds)} / $dailyTargetLabel",
+                        value = formatCompactDuration(activePoint.seconds),
                         modifier = Modifier.weight(1f)
                     )
                 }

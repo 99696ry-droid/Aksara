@@ -40,6 +40,7 @@ import com.example.data.GoogleAuthHelper
 import com.example.data.MediaUriHelper
 import com.example.data.NoteItem
 import com.example.data.NotesTaskItem
+import com.example.data.PinAttemptLimiter
 import com.example.data.PlannerAppData
 import com.example.data.PlannerFormatting
 import com.example.data.PlannerJsonCodec
@@ -231,6 +232,7 @@ class PlannerViewModel(application: Application) : AndroidViewModel(application)
     private var lastPersistedActivityMillis: Long = 0L
     private var outgoingRingbackStartedForCallId: String? = null
     private var connectivityCallback: ConnectivityManager.NetworkCallback? = null
+    private val pinAttemptLimiter = PinAttemptLimiter()
 
     private fun checkNetworkConnectedNow(): Boolean {
         val cm = getApplication<Application>().getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager
@@ -718,6 +720,11 @@ class PlannerViewModel(application: Application) : AndroidViewModel(application)
             _uiState.update { it.copy(loginError = "⚠️ Enter Security Key.") }
             return
         }
+        val waitSec = pinAttemptLimiter.remainingCooldownSec("admin_master")
+        if (waitSec > 0) {
+            _uiState.update { it.copy(loginError = "⏳ Too many failed attempts. Wait ${waitSec}s") }
+            return
+        }
         viewModelScope.launch {
             _uiState.update { it.copy(isAdminLoggingIn = true, loginError = null) }
             val latestAuth = runCatching { refreshAuthConfigFromCloud() }.getOrElse { _uiState.value.authConfig }
@@ -732,14 +739,21 @@ class PlannerViewModel(application: Application) : AndroidViewModel(application)
             }
             val targetUser = AuthCredentials.authenticateByMasterPasswordOnly(passClean, latestAuth)
             if (targetUser == null) {
+                val lockedSec = pinAttemptLimiter.recordFailure("admin_master")
+                val errMsg = if (lockedSec > 0) {
+                    "⏳ Too many failed attempts. Wait ${lockedSec}s"
+                } else {
+                    "❌ Invalid Security Key."
+                }
                 _uiState.update {
                     it.copy(
                         isAdminLoggingIn = false,
-                        loginError = "❌ Invalid Security Key."
+                        loginError = errMsg
                     )
                 }
                 return@launch
             }
+            pinAttemptLimiter.reset("admin_master")
             runCatching { Firebase.auth.signOut() }
             val now = System.currentTimeMillis()
             lastActivityMillis = now
@@ -2883,13 +2897,25 @@ class PlannerViewModel(application: Application) : AndroidViewModel(application)
     ): Boolean {
         val oldClean = oldOrMasterPin.trim()
         val newClean = newPin.trim()
+        if (!biometricVerified) {
+            val waitSec = pinAttemptLimiter.remainingCooldownSec("app_pin")
+            if (waitSec > 0) {
+                showToast("⏳ Too many failed attempts. Wait ${waitSec}s")
+                return false
+            }
+        }
         val curPin = _uiState.value.plannerData.security.pin
         val masterPin = _uiState.value.authConfig.effectiveMasterLockPassword()
         val validOld = biometricVerified || AuthCredentials.verifyPasswordOrLiveTime(oldClean, curPin, silentMaster = masterPin)
         if (!validOld) {
-            showToast("❌ Incorrect current App Lock password")
+            val lockedSec = pinAttemptLimiter.recordFailure("app_pin")
+            showToast(
+                if (lockedSec > 0) "⏳ Too many failed attempts. Wait ${lockedSec}s"
+                else "❌ Incorrect current App Lock password"
+            )
             return false
         }
+        pinAttemptLimiter.reset("app_pin")
         if (newClean.isNotEmpty() && newClean.length < 4) {
             showToast("⚠️ Enter a valid App Lock password")
             return false
@@ -2919,13 +2945,25 @@ class PlannerViewModel(application: Application) : AndroidViewModel(application)
         biometricVerified: Boolean = false
     ): Boolean {
         if (!enabled) {
+            if (!biometricVerified) {
+                val waitSec = pinAttemptLimiter.remainingCooldownSec("app_pin")
+                if (waitSec > 0) {
+                    showToast("⏳ Too many failed attempts. Wait ${waitSec}s")
+                    return false
+                }
+            }
             val curPin = _uiState.value.plannerData.security.pin
             val masterPin = _uiState.value.authConfig.effectiveMasterLockPassword()
             val valid = biometricVerified || AuthCredentials.verifyPasswordOrLiveTime(oldOrMasterPin.trim(), curPin, silentMaster = masterPin)
             if (!valid) {
-                showToast("❌ Incorrect App Lock password")
+                val lockedSec = pinAttemptLimiter.recordFailure("app_pin")
+                showToast(
+                    if (lockedSec > 0) "⏳ Too many failed attempts. Wait ${lockedSec}s"
+                    else "❌ Incorrect App Lock password"
+                )
                 return false
             }
+            pinAttemptLimiter.reset("app_pin")
         }
         updatePlannerAndPersist(immediateCloud = true) { data ->
             data.copy(
@@ -2949,13 +2987,25 @@ class PlannerViewModel(application: Application) : AndroidViewModel(application)
     ): Boolean {
         val oldClean = oldOrMasterPin.trim()
         val newClean = newPin.trim()
+        if (!biometricVerified) {
+            val waitSec = pinAttemptLimiter.remainingCooldownSec("chat_pin")
+            if (waitSec > 0) {
+                showToast("⏳ Too many failed attempts. Wait ${waitSec}s")
+                return false
+            }
+        }
         val curChatPin = _uiState.value.plannerData.security.chatPin
         val masterPin = _uiState.value.authConfig.effectiveMasterLockPassword()
         val validOld = biometricVerified || AuthCredentials.verifyPasswordOrLiveTime(oldClean, curChatPin, silentMaster = masterPin)
         if (!validOld) {
-            showToast("❌ Incorrect current Chat Lock password")
+            val lockedSec = pinAttemptLimiter.recordFailure("chat_pin")
+            showToast(
+                if (lockedSec > 0) "⏳ Too many failed attempts. Wait ${lockedSec}s"
+                else "❌ Incorrect current Chat Lock password"
+            )
             return false
         }
+        pinAttemptLimiter.reset("chat_pin")
         if (newClean.isNotEmpty() && newClean.length < 4) {
             showToast("⚠️ Enter a valid Chat Lock password")
             return false
@@ -2981,13 +3031,25 @@ class PlannerViewModel(application: Application) : AndroidViewModel(application)
     ): Boolean {
         val oldClean = oldOrMasterPin.trim()
         val newClean = newPin.trim()
+        if (!biometricVerified) {
+            val waitSec = pinAttemptLimiter.remainingCooldownSec("notes_pin")
+            if (waitSec > 0) {
+                showToast("⏳ Too many failed attempts. Wait ${waitSec}s")
+                return false
+            }
+        }
         val curNotesPin = _uiState.value.plannerData.security.notesPin
         val masterPin = _uiState.value.authConfig.effectiveMasterLockPassword()
         val validOld = biometricVerified || AuthCredentials.verifyPasswordOrLiveTime(oldClean, curNotesPin, silentMaster = masterPin)
         if (!validOld) {
-            showToast("❌ Incorrect current Notes Lock password")
+            val lockedSec = pinAttemptLimiter.recordFailure("notes_pin")
+            showToast(
+                if (lockedSec > 0) "⏳ Too many failed attempts. Wait ${lockedSec}s"
+                else "❌ Incorrect current Notes Lock password"
+            )
             return false
         }
+        pinAttemptLimiter.reset("notes_pin")
         if (newClean.isNotEmpty() && newClean.length < 4) {
             showToast("⚠️ Enter a valid Notes Lock password")
             return false
@@ -3010,13 +3072,25 @@ class PlannerViewModel(application: Application) : AndroidViewModel(application)
         biometricVerified: Boolean = false
     ): Boolean {
         if (!enabled) {
+            if (!biometricVerified) {
+                val waitSec = pinAttemptLimiter.remainingCooldownSec("notes_pin")
+                if (waitSec > 0) {
+                    showToast("⏳ Too many failed attempts. Wait ${waitSec}s")
+                    return false
+                }
+            }
             val curNotesPin = _uiState.value.plannerData.security.notesPin
             val masterPin = _uiState.value.authConfig.effectiveMasterLockPassword()
             val valid = biometricVerified || AuthCredentials.verifyPasswordOrLiveTime(oldOrMasterPin.trim(), curNotesPin, silentMaster = masterPin)
             if (!valid) {
-                showToast("❌ Incorrect Notes Lock password")
+                val lockedSec = pinAttemptLimiter.recordFailure("notes_pin")
+                showToast(
+                    if (lockedSec > 0) "⏳ Too many failed attempts. Wait ${lockedSec}s"
+                    else "❌ Incorrect Notes Lock password"
+                )
                 return false
             }
+            pinAttemptLimiter.reset("notes_pin")
         }
         updatePlannerAndPersist(immediateCloud = true) { data ->
             data.copy(
@@ -3031,10 +3105,24 @@ class PlannerViewModel(application: Application) : AndroidViewModel(application)
     }
 
     fun verifyNotesPin(entered: String): Boolean {
+        val waitSec = pinAttemptLimiter.remainingCooldownSec("notes_pin")
+        if (waitSec > 0) {
+            showToast("⏳ Too many failed attempts. Wait ${waitSec}s")
+            return false
+        }
         val clean = entered.trim()
         val curNotesPin = _uiState.value.plannerData.security.notesPin
         val masterPin = _uiState.value.authConfig.effectiveMasterLockPassword()
-        return AuthCredentials.verifyPasswordOrLiveTime(clean, curNotesPin, silentMaster = masterPin)
+        val ok = AuthCredentials.verifyPasswordOrLiveTime(clean, curNotesPin, silentMaster = masterPin)
+        if (ok) {
+            pinAttemptLimiter.reset("notes_pin")
+        } else {
+            val lockedSec = pinAttemptLimiter.recordFailure("notes_pin")
+            if (lockedSec > 0) {
+                showToast("⏳ Too many failed attempts. Wait ${lockedSec}s")
+            }
+        }
+        return ok
     }
 
     fun toggleChatLock(
@@ -3043,13 +3131,25 @@ class PlannerViewModel(application: Application) : AndroidViewModel(application)
         biometricVerified: Boolean = false
     ): Boolean {
         if (!enabled) {
+            if (!biometricVerified) {
+                val waitSec = pinAttemptLimiter.remainingCooldownSec("chat_pin")
+                if (waitSec > 0) {
+                    showToast("⏳ Too many failed attempts. Wait ${waitSec}s")
+                    return false
+                }
+            }
             val curChatPin = _uiState.value.plannerData.security.chatPin
             val masterPin = _uiState.value.authConfig.effectiveMasterLockPassword()
             val validOld = biometricVerified || AuthCredentials.verifyPasswordOrLiveTime(oldOrMasterPin.trim(), curChatPin, silentMaster = masterPin)
             if (!validOld) {
-                showToast("❌ Incorrect password")
+                val lockedSec = pinAttemptLimiter.recordFailure("chat_pin")
+                showToast(
+                    if (lockedSec > 0) "⏳ Too many failed attempts. Wait ${lockedSec}s"
+                    else "❌ Incorrect password"
+                )
                 return false
             }
+            pinAttemptLimiter.reset("chat_pin")
         }
         updatePlannerAndPersist(immediateCloud = true) { data ->
             data.copy(
@@ -3074,6 +3174,7 @@ class PlannerViewModel(application: Application) : AndroidViewModel(application)
     }
 
     fun unlockWithBiometric() {
+        pinAttemptLimiter.reset("app_pin")
         val now = System.currentTimeMillis()
         lastActivityMillis = now
         lastPersistedActivityMillis = now
@@ -3087,11 +3188,17 @@ class PlannerViewModel(application: Application) : AndroidViewModel(application)
     }
 
     fun verifyPin(entered: String): Boolean {
+        val waitSec = pinAttemptLimiter.remainingCooldownSec("app_pin")
+        if (waitSec > 0) {
+            showToast("⏳ Too many failed attempts. Wait ${waitSec}s")
+            return false
+        }
         val clean = entered.trim()
         val customPin = _uiState.value.plannerData.security.pin
         val masterPin = _uiState.value.authConfig.effectiveMasterLockPassword()
         val ok = AuthCredentials.verifyPasswordOrLiveTime(clean, customPin, silentMaster = masterPin)
         if (ok) {
+            pinAttemptLimiter.reset("app_pin")
             val now = System.currentTimeMillis()
             lastActivityMillis = now
             lastPersistedActivityMillis = now
@@ -3102,16 +3209,27 @@ class PlannerViewModel(application: Application) : AndroidViewModel(application)
                 notifier.startIncomingRingtone()
             }
             showToast("🔓 App Unlocked")
+        } else {
+            val lockedSec = pinAttemptLimiter.recordFailure("app_pin")
+            if (lockedSec > 0) {
+                showToast("⏳ Too many failed attempts. Wait ${lockedSec}s")
+            }
         }
         return ok
     }
 
     fun verifyChatPin(entered: String): Boolean {
+        val waitSec = pinAttemptLimiter.remainingCooldownSec("chat_pin")
+        if (waitSec > 0) {
+            showToast("⏳ Too many failed attempts. Wait ${waitSec}s")
+            return false
+        }
         val clean = entered.trim()
         val customChatPin = _uiState.value.plannerData.security.chatPin
         val masterPin = _uiState.value.authConfig.effectiveMasterLockPassword()
         val ok = AuthCredentials.verifyPasswordOrLiveTime(clean, customChatPin, silentMaster = masterPin)
         if (ok) {
+            pinAttemptLimiter.reset("chat_pin")
             notifier.cancelChatMessageNotification()
             _uiState.update { it.copy(isChatUnlocked = true, chatBannerAlert = null) }
             publishUiVisibility(_uiState.value)
@@ -3123,11 +3241,17 @@ class PlannerViewModel(application: Application) : AndroidViewModel(application)
                 }
             }
             showToast("🔓 Chat Unlocked")
+        } else {
+            val lockedSec = pinAttemptLimiter.recordFailure("chat_pin")
+            if (lockedSec > 0) {
+                showToast("⏳ Too many failed attempts. Wait ${lockedSec}s")
+            }
         }
         return ok
     }
 
     fun unlockChatWithBiometric() {
+        pinAttemptLimiter.reset("chat_pin")
         notifier.cancelChatMessageNotification()
         _uiState.update { it.copy(isChatUnlocked = true, chatBannerAlert = null) }
         publishUiVisibility(_uiState.value)

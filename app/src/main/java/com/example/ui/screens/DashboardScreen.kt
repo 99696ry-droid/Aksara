@@ -1265,13 +1265,13 @@ private fun ActiveSubjectCard(
                             )
                         }
                         Surface(
-                            color = if (isComplete) MaterialTheme.colorScheme.secondaryContainer else MaterialTheme.colorScheme.errorContainer,
+                            color = if (isComplete) MaterialTheme.colorScheme.secondaryContainer else MaterialTheme.colorScheme.primaryContainer,
                             shape = CircleShape,
-                            border = BorderStroke(1.dp, if (isComplete) StatusSuccessBorder else StatusDangerBorder)
+                            border = BorderStroke(1.dp, if (isComplete) StatusSuccessBorder else MaterialTheme.colorScheme.outlineVariant)
                         ) {
                             Text(
                                 text = if (isComplete) "DONE" else "$completedCount/${sub.totalClasses}",
-                                color = if (isComplete) MaterialTheme.colorScheme.onSecondaryContainer else MaterialTheme.colorScheme.onErrorContainer,
+                                color = if (isComplete) MaterialTheme.colorScheme.onSecondaryContainer else MaterialTheme.colorScheme.onPrimaryContainer,
                                 fontSize = 9.sp,
                                 fontWeight = FontWeight.ExtraBold,
                                 modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
@@ -1447,73 +1447,75 @@ private fun ActiveSubjectCard(
                 }
             }
 
-            // 5) Compact 8-column Unit Number Grid (narrower height & cleaner width)
-            val singularUnit = SubjectItem.shortUnitSingularFor(sub.kind)
-            val stepsDoneNow = steps.count { it }
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Text("$unitLabel (1–${sub.totalClasses})", fontSize = 10.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                Surface(
-                    color = if (stepsDoneNow == 3) MaterialTheme.colorScheme.secondaryContainer else MaterialTheme.colorScheme.primaryContainer,
-                    shape = CircleShape
-                ) {
-                    Text(
-                        "Live: $singularUnit #${cIdx + 1} ($stepsDoneNow/3)",
-                        fontSize = 9.5.sp,
-                        fontWeight = FontWeight.ExtraBold,
-                        color = if (stepsDoneNow == 3) MaterialTheme.colorScheme.onSecondaryContainer else MaterialTheme.colorScheme.onPrimaryContainer,
-                        modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp)
-                    )
-                }
-            }
-
+            // 5) Clean Calendar-Style 8-column Unit Number Grid (natural botanical tones)
             Column(
-                modifier = Modifier.fillMaxWidth(),
-                verticalArrangement = Arrangement.spacedBy(3.dp)
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("active_subject_calendar_grid_${sub.id}"),
+                verticalArrangement = Arrangement.spacedBy(5.dp)
             ) {
                 (0 until sub.totalClasses).chunked(8).forEach { rowIndices ->
                     Row(
                         modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(3.dp)
+                        horizontalArrangement = Arrangement.spacedBy(5.dp)
                     ) {
                         rowIndices.forEach { i ->
                             val st = sub.classSteps.getOrNull(i) ?: listOf(false, false, false)
                             val doneCount = st.count { it }
+                            val isCurrent = i == cIdx
                             val bg = when {
+                                isCurrent && doneCount == 0 -> MaterialTheme.colorScheme.primary
                                 doneCount == 3 -> MaterialTheme.colorScheme.secondaryContainer
                                 doneCount > 0 -> MaterialTheme.colorScheme.tertiaryContainer
-                                else -> MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.65f)
+                                else -> MaterialTheme.colorScheme.surface
                             }
                             val border = when {
-                                i == cIdx -> MaterialTheme.colorScheme.primary
+                                isCurrent -> MaterialTheme.colorScheme.primary
                                 doneCount == 3 -> StatusSuccessBorder
                                 doneCount > 0 -> StatusWarningBorder
-                                else -> StatusDangerBorder
+                                else -> MaterialTheme.colorScheme.outlineVariant
                             }
                             val textColor = when {
+                                isCurrent && doneCount == 0 -> MaterialTheme.colorScheme.onPrimary
                                 doneCount == 3 -> MaterialTheme.colorScheme.onSecondaryContainer
                                 doneCount > 0 -> MaterialTheme.colorScheme.onTertiaryContainer
-                                else -> MaterialTheme.colorScheme.onErrorContainer
+                                else -> MaterialTheme.colorScheme.onSurfaceVariant
+                            }
+                            val dotColor = when {
+                                isCurrent && doneCount == 0 -> MaterialTheme.colorScheme.onPrimary.copy(alpha = 0.85f)
+                                doneCount == 3 -> StatusSuccessBorder
+                                doneCount > 0 -> StatusWarningBorder
+                                else -> MaterialTheme.colorScheme.outlineVariant
                             }
                             Surface(
-                                shape = RoundedCornerShape(5.dp),
+                                shape = RoundedCornerShape(9.dp),
                                 color = bg,
-                                border = BorderStroke(if (i == cIdx) 1.8.dp else 1.dp, border),
+                                border = BorderStroke(if (isCurrent) 1.8.dp else 1.dp, border),
                                 modifier = Modifier
                                     .weight(1f)
+                                    .heightIn(min = 32.dp)
                                     .clickable { onClassClick(i) }
                             ) {
-                                Text(
-                                    text = "${i + 1}",
-                                    color = textColor,
-                                    fontSize = 10.sp,
-                                    fontWeight = FontWeight.ExtraBold,
-                                    textAlign = TextAlign.Center,
-                                    modifier = Modifier.padding(vertical = 3.dp)
-                                )
+                                Column(
+                                    horizontalAlignment = Alignment.CenterHorizontally,
+                                    verticalArrangement = Arrangement.Center,
+                                    modifier = Modifier.padding(vertical = 4.dp)
+                                ) {
+                                    Text(
+                                        text = "${i + 1}",
+                                        color = textColor,
+                                        fontSize = 10.5.sp,
+                                        fontWeight = if (isCurrent || doneCount == 3) FontWeight.ExtraBold else FontWeight.SemiBold,
+                                        textAlign = TextAlign.Center
+                                    )
+                                    Spacer(Modifier.height(1.dp))
+                                    Box(
+                                        modifier = Modifier
+                                            .size(4.dp)
+                                            .clip(CircleShape)
+                                            .background(dotColor)
+                                    )
+                                }
                             }
                         }
                         repeat(8 - rowIndices.size) {

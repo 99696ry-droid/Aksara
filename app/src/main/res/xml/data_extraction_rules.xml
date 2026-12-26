@@ -2,8 +2,10 @@
 <data-extraction-rules>
     <cloud-backup>
         <exclude domain="sharedpref" path="dual_user_session_prefs.xml" />
+        <exclude domain="sharedpref" path="civil_je_planner_prefs.xml" />
     </cloud-backup>
     <device-transfer>
         <exclude domain="sharedpref" path="dual_user_session_prefs.xml" />
+        <exclude domain="sharedpref" path="civil_je_planner_prefs.xml" />
     </device-transfer>
 </data-extraction-rules>

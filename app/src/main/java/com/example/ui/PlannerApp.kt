@@ -91,6 +91,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.example.BuildConfig
 import com.example.R
+import com.example.data.AppUpdateChecker
 import com.example.data.AppUpdateGateConfig
 import com.example.data.AuthCredentials
 import com.example.data.CallMode
@@ -488,7 +489,7 @@ fun PlannerApp(
                 SecurityLockDialog(
                     title = "💬 Chat Lock",
                     subtitle = "",
-                    allowBiometric = true,
+                    allowBiometric = state.plannerData.security.biometricAppLock,
                     onBiometricUnlocked = viewModel::unlockChatWithBiometric,
                     onVerify = viewModel::verifyChatPin,
                     onCancel = { viewModel.switchTab(AppTab.LOGIN) }
@@ -901,12 +902,7 @@ private fun ForceUpdateScreen(
     }
 
     val effectiveDownloadUrl = remember(gate.downloadUrl) {
-        val raw = gate.downloadUrl.trim()
-        if (raw.startsWith("https://", ignoreCase = true) || raw.startsWith("http://", ignoreCase = true)) {
-            raw
-        } else {
-            "https://github.com/99696ry-droid/Aksara/releases/latest"
-        }
+        AppUpdateChecker.sanitizeHttpsReleaseUrl(gate.downloadUrl)
     }
 
     val closeOldApp: () -> Unit = {

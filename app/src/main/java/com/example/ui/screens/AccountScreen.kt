@@ -217,9 +217,12 @@ fun AccountScreen(
     ) { uri ->
         if (uri != null) {
             scope.launch(Dispatchers.IO) {
-                val raw = runCatching {
-                    context.contentResolver.openInputStream(uri)?.bufferedReader()?.use { it.readText() }
-                }.getOrNull()
+                val readResult = readBoundedBackupText(context, uri)
+                if (readResult.isTooLarge) {
+                    onShowMessage("⚠️ Backup file exceeds 20 MB limit")
+                    return@launch
+                }
+                val raw = readResult.content
                 if (raw != null) {
                     val summary = previewBackupSummary(raw)
                     launch(Dispatchers.Main) {
@@ -260,9 +263,12 @@ fun AccountScreen(
     ) { uri ->
         if (uri != null) {
             scope.launch(Dispatchers.IO) {
-                val raw = runCatching {
-                    context.contentResolver.openInputStream(uri)?.bufferedReader()?.use { it.readText() }
-                }.getOrNull()
+                val readResult = readBoundedBackupText(context, uri)
+                if (readResult.isTooLarge) {
+                    onShowMessage("⚠️ Backup file exceeds 20 MB limit")
+                    return@launch
+                }
+                val raw = readResult.content
                 if (raw != null) {
                     val summary = previewAdminSystemBackupSummary(raw)
                     launch(Dispatchers.Main) {
@@ -1072,3 +1078,43 @@ fun AccountScreen(
         )
     }
 }
+
+private const val MAX_BACKUP_IMPORT_BYTES = 20L * 1024L * 1024L
+
+private data class BoundedBackupReadResult(
+    val content: String? = null,
+    val isTooLarge: Boolean = false
+)
+
+private fun readBoundedBackupText(
+    context: Context,
+    uri: Uri,
+    maxBytes: Long = MAX_BACKUP_IMPORT_BYTES
+): BoundedBackupReadResult {
+    val declaredSize = runCatching {
+        context.contentResolver.openAssetFileDescriptor(uri, "r")?.use { it.length } ?: -1L
+    }.getOrDefault(-1L)
+    if (declaredSize > maxBytes) {
+        return BoundedBackupReadResult(isTooLarge = true)
+    }
+    return runCatching {
+        val stream = context.contentResolver.openInputStream(uri)
+            ?: return@runCatching BoundedBackupReadResult()
+        stream.use { input ->
+            val out = java.io.ByteArrayOutputStream()
+            val buffer = ByteArray(16 * 1024)
+            var total = 0L
+            while (true) {
+                val read = input.read(buffer)
+                if (read <= 0) break
+                total += read
+                if (total > maxBytes) {
+                    return@runCatching BoundedBackupReadResult(isTooLarge = true)
+                }
+                out.write(buffer, 0, read)
+            }
+            BoundedBackupReadResult(content = out.toString(Charsets.UTF_8.name()))
+        }
+    }.getOrDefault(BoundedBackupReadResult())
+}
+

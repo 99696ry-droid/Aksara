@@ -1480,4 +1480,76 @@ class ExampleUnitTest {
         val notifId = com.example.notifications.RoutineReminderScheduler.notifIdFor("rr_morning")
         assertTrue(notifId >= com.example.notifications.PlannerNotifier.NOTIF_ID_REMINDER_BASE)
     }
+
+    @Test
+    fun securityHardening_urlSanitizerAndPinLimiterAndUiContractsHold() {
+        assertEquals(
+            "https://github.com/99696ry-droid/Aksara/releases/download/v1.0.1/AKSARA-v1.0.1.apk",
+            AppUpdateChecker.sanitizeHttpsReleaseUrl("https://github.com/99696ry-droid/Aksara/releases/download/v1.0.1/AKSARA-v1.0.1.apk")
+        )
+        assertEquals(
+            AppUpdateGateConfig.DEFAULT_RELEASE_URL,
+            AppUpdateChecker.sanitizeHttpsReleaseUrl("http://github.com/99696ry-droid/Aksara/releases/latest")
+        )
+        assertEquals(
+            AppUpdateGateConfig.DEFAULT_RELEASE_URL,
+            AppUpdateChecker.sanitizeHttpsReleaseUrl("https://evil.example.com/fake.apk")
+        )
+        assertEquals(
+            AppUpdateGateConfig.DEFAULT_RELEASE_URL,
+            AppUpdateChecker.sanitizeHttpsReleaseUrl("https://user@github.com/fake.apk")
+        )
+
+        val v101Gate = AppUpdateGateConfig(
+            minSupportedVersionCode = 2,
+            latestVersionCode = 2,
+            latestVersionName = "v1.0.1",
+            forceUpdate = true
+        )
+        assertTrue(AppUpdateChecker.isUpdateRequired(1, "1.0", v101Gate))
+        assertFalse(AppUpdateChecker.isUpdateRequired(2, "1.0.1", v101Gate))
+
+        val limiter = com.example.data.PinAttemptLimiter(maxAttempts = 5, cooldownMs = 30_000L)
+        for (attempt in 1..4) {
+            assertEquals(0, limiter.recordFailure("pin_test", nowMs = 1_000L + attempt))
+            assertEquals(0, limiter.remainingCooldownSec("pin_test", nowMs = 1_000L + attempt))
+        }
+        assertEquals(30, limiter.recordFailure("pin_test", nowMs = 2_000L))
+        assertTrue(limiter.remainingCooldownSec("pin_test", nowMs = 10_000L) >= 22)
+        assertEquals(0, limiter.remainingCooldownSec("pin_test", nowMs = 33_000L))
+
+        limiter.recordFailure("reset_test", nowMs = 1_000L)
+        limiter.reset("reset_test")
+        assertEquals(0, limiter.remainingCooldownSec("reset_test", nowMs = 1_001L))
+
+        val chartsSrc = listOf(
+            "src/main/java/com/example/ui/components/StudyChartsSection.kt",
+            "app/src/main/java/com/example/ui/components/StudyChartsSection.kt"
+        ).first { File(it).exists() }.let { File(it).readText() }
+        assertTrue(chartsSrc.contains("weeklyTargetLabel"))
+        assertTrue(chartsSrc.contains("monthlyTargetLabel"))
+        assertTrue(chartsSrc.contains("value = weekSummaryDisplay"))
+        assertTrue(chartsSrc.contains("value = monthSummaryDisplay"))
+        assertFalse(chartsSrc.contains("value = \"${'$'}activeDayAchieved / ${'$'}dailyTargetLabel\""))
+
+        val dashSrc = listOf(
+            "src/main/java/com/example/ui/screens/DashboardScreen.kt",
+            "app/src/main/java/com/example/ui/screens/DashboardScreen.kt"
+        ).first { File(it).exists() }.let { File(it).readText() }
+        assertTrue(dashSrc.contains("active_subject_calendar_grid_"))
+        assertFalse(dashSrc.contains("Live: ${'$'}singularUnit"))
+        assertFalse(dashSrc.contains("\"${'$'}unitLabel (1–${'$'}{sub.totalClasses})\""))
+
+        val manifestSrc = listOf(
+            "src/main/AndroidManifest.xml",
+            "app/src/main/AndroidManifest.xml"
+        ).first { File(it).exists() }.let { File(it).readText() }
+        assertTrue(manifestSrc.contains("android:allowBackup=\"false\""))
+
+        val mainActSrc = listOf(
+            "src/main/java/com/example/MainActivity.kt",
+            "app/src/main/java/com/example/MainActivity.kt"
+        ).first { File(it).exists() }.let { File(it).readText() }
+        assertTrue(mainActSrc.contains("FLAG_SECURE"))
+    }
 }

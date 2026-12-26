@@ -693,6 +693,30 @@ data class AppUpdateGateConfig(
 }
 
 object AppUpdateChecker {
+    private val ALLOWED_RELEASE_HOSTS = setOf(
+        "github.com",
+        "objects.githubusercontent.com",
+        "release-assets.githubusercontent.com"
+    )
+
+    fun sanitizeHttpsReleaseUrl(rawUrl: String): String {
+        val cleaned = rawUrl.trim()
+        if (!cleaned.startsWith("https://", ignoreCase = true)) {
+            return AppUpdateGateConfig.DEFAULT_RELEASE_URL
+        }
+        val afterScheme = cleaned.substringAfter("://")
+        val authority = afterScheme.substringBefore('/').substringBefore('?').substringBefore('#')
+        if (authority.contains('@') || authority.isBlank()) {
+            return AppUpdateGateConfig.DEFAULT_RELEASE_URL
+        }
+        val host = authority.substringBefore(':').lowercase()
+        return if (host in ALLOWED_RELEASE_HOSTS) {
+            cleaned
+        } else {
+            AppUpdateGateConfig.DEFAULT_RELEASE_URL
+        }
+    }
+
     fun parseVersionSegments(rawTag: String): List<Int> {
         val cleaned = rawTag.trim().removePrefix("v").removePrefix("V")
         if (cleaned.isBlank()) return emptyList()
@@ -729,6 +753,54 @@ object AppUpdateChecker {
             return true
         }
         return false
+    }
+}
+
+class PinAttemptLimiter(
+    private val maxAttempts: Int = 5,
+    private val cooldownMs: Long = 30_000L
+) {
+    private data class Bucket(
+        val failures: Int = 0,
+        val blockedUntilMs: Long = 0L
+    )
+
+    private val buckets = mutableMapOf<String, Bucket>()
+
+    @Synchronized
+    fun remainingCooldownSec(key: String, nowMs: Long = System.currentTimeMillis()): Int {
+        val b = buckets[key] ?: return 0
+        if (b.blockedUntilMs <= nowMs) {
+            if (b.blockedUntilMs > 0L) {
+                buckets.remove(key)
+            }
+            return 0
+        }
+        val remMs = b.blockedUntilMs - nowMs
+        return ((remMs + 999L) / 1000L).toInt().coerceAtLeast(1)
+    }
+
+    @Synchronized
+    fun recordFailure(key: String, nowMs: Long = System.currentTimeMillis()): Int {
+        val current = buckets[key]
+        val activeFailures = if (current == null || (current.blockedUntilMs in 1..nowMs)) {
+            0
+        } else {
+            current.failures
+        }
+        val nextFailures = activeFailures + 1
+        return if (nextFailures >= maxAttempts) {
+            buckets[key] = Bucket(failures = 0, blockedUntilMs = nowMs + cooldownMs)
+            ((cooldownMs + 999L) / 1000L).toInt().coerceAtLeast(1)
+        } else {
+            buckets[key] = Bucket(failures = nextFailures, blockedUntilMs = 0L)
+            0
+        }
+    }
+
+    @Synchronized
+    fun reset(key: String) {
+        buckets.remove(key)
     }
 }
 

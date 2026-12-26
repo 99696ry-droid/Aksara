@@ -3,6 +3,7 @@ package com.example
 import android.content.Intent
 import android.graphics.Color
 import android.os.Bundle
+import android.view.WindowManager
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
@@ -17,6 +18,7 @@ import androidx.core.view.WindowCompat
 import androidx.fragment.app.FragmentActivity
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.notifications.PlannerNotifier
+import com.example.ui.AppTab
 import com.example.ui.PlannerApp
 import com.example.ui.PlannerViewModel
 import com.example.ui.theme.TimeTrackerTheme
@@ -46,6 +48,18 @@ class MainActivity : FragmentActivity() {
                 WindowCompat.getInsetsController(window, view).apply {
                     isAppearanceLightStatusBars = !isDark
                     isAppearanceLightNavigationBars = !isDark
+                }
+                onDispose {}
+            }
+            val shouldSecureWindow = uiState.isPinLocked ||
+                uiState.requiredUpdateGate != null ||
+                (uiState.activeTab == AppTab.CHAT && uiState.plannerData.security.lockChat) ||
+                (uiState.activeTab == AppTab.NOTES && uiState.plannerData.security.lockNotes)
+            DisposableEffect(shouldSecureWindow) {
+                if (shouldSecureWindow) {
+                    window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
+                } else {
+                    window.clearFlags(WindowManager.LayoutParams.FLAG_SECURE)
                 }
                 onDispose {}
             }

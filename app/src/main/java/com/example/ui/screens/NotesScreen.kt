@@ -1229,7 +1229,7 @@ fun NotesScreen(
         SecurityLockDialog(
             title = if (action == PendingNoteAuthAction.EDIT) "🔒 Edit Lock" else "🔒 Delete Lock",
             subtitle = "",
-            allowBiometric = true,
+            allowBiometric = state.plannerData.security.biometricAppLock,
             onBiometricUnlocked = {
                 authTargetNote = null
                 when (action) {
