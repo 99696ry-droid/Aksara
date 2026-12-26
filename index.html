@@ -4130,61 +4130,141 @@
     }
 
     if (m.type === 'backup_restore') {
+      const isAdmin = state.currentUser === USER_RAHUL;
       root.innerHTML = `
         <div class="modal-backdrop">
           <div class="modal-card">
-            <strong style="font-size:16px;">☁️ Backup &amp; Restore</strong>
+            <div class="row-between">
+              <strong style="font-size:16px;color:var(--on-primary-container);">☁️ Backup &amp; Cloud Sync</strong>
+              <button id="m-close" class="btn btn-sm btn-outline">✕</button>
+            </div>
+            <div class="banner" style="background:rgba(22,163,74,0.1);border:1px solid rgba(22,163,74,0.3);border-radius:10px;padding:8px 10px;font-size:11px;color:#16A34A;">
+              <strong>🟢 Automatic Cloud Sync Active</strong>
+              <div class="muted" style="font-size:10px;margin-top:2px;">
+                ${isAdmin ? 'All user planners, chat, and settings back up automatically in background.' : 'Your study data, tasks, notes, and chats back up automatically in background.'}
+              </div>
+            </div>
             <div class="row gap-6">
-              <button id="br-cloud-backup" class="btn btn-wa btn-sm flex-1">☁️ Backup</button>
+              <button id="br-cloud-backup" class="btn btn-sm flex-1">☁️ Backup</button>
               <button id="br-cloud-restore" class="btn btn-outline btn-sm flex-1">⬇️ Restore</button>
             </div>
             <div class="row gap-6">
               <button id="br-export" class="btn btn-outline btn-sm flex-1">💾 Export</button>
-              <label class="btn btn-outline btn-sm flex-1" style="cursor:pointer;">📂 File<input id="br-import-input" type="file" accept=".json,application/json" class="sr-file" /></label>
+              <label class="btn btn-outline btn-sm flex-1" style="cursor:pointer;">📂 Import<input id="br-import-input" type="file" accept=".json,application/json" class="sr-file" /></label>
             </div>
             <div class="row gap-6">
-              <button id="br-firebase-push" class="btn btn-soft btn-sm flex-1">⬆️ Cloud Push</button>
-              <button id="br-firebase-pull" class="btn btn-soft btn-sm flex-1">⬇️ Cloud Pull</button>
+              <button id="br-firebase-push" class="btn btn-outline btn-sm flex-1">⬆️ Live Push</button>
+              <button id="br-firebase-pull" class="btn btn-outline btn-sm flex-1">⬇️ Live Pull</button>
             </div>
-            <button id="br-whatsapp" class="btn btn-outline btn-sm" style="width:100%;">📤 Share WhatsApp Report</button>
-            <div class="row" style="justify-content:flex-end;">
-              <button id="m-close" class="btn btn-outline btn-sm">Close</button>
-            </div>
+            <button id="br-rules" class="btn btn-outline btn-sm" style="width:100%;">⚙️ Database Rules</button>
           </div>
         </div>`;
       document.getElementById('m-close').onclick = closeModal;
+      const buildAdminBundleWeb = async () => {
+        const [remoteUser, backupUser, remoteChat, remoteAuthCfg] = await Promise.all([
+          rtdbFetch(`planners/${DEFAULT_SYNC_ID}/${slugOf(USER_AKSHANSHI)}`).catch(() => null),
+          rtdbFetch(`backups/${DEFAULT_SYNC_ID}/${slugOf(USER_AKSHANSHI)}/latest`).catch(() => null),
+          rtdbFetch('chats/shared_dual_chat').catch(() => null),
+          rtdbFetch('auth/credentials_config').catch(() => null)
+        ]);
+        const rawUser = remoteUser || (backupUser && backupUser.planner) || createDefaultPlanner(USER_AKSHANSHI);
+        const userPlanner = normalizePlanner({ ...rawUser, owner: USER_AKSHANSHI }, USER_AKSHANSHI);
+        const adminPlanner = normalizePlanner({ ...state.planner, owner: USER_RAHUL }, USER_RAHUL);
+        const fullChat = remoteChat ? mergeChatStates(state.chat, remoteChat) : state.chat;
+        const fullAuthCfg = remoteAuthCfg && (remoteAuthCfg.updatedAt || 0) > (state.authConfig.updatedAt || 0)
+          ? { ...defaultAuthConfig(), ...remoteAuthCfg }
+          : state.authConfig;
+        return {
+          backupVersion: 3,
+          bundleType: 'admin_system_all_users',
+          exportedAt: Date.now(),
+          cloudSyncId: DEFAULT_SYNC_ID,
+          planner: adminPlanner,
+          adminPlanner,
+          userPlanner,
+          chat: fullChat,
+          authConfig: fullAuthCfg,
+          appSettings: {
+            darkMode: Boolean(state.isDark),
+            selectedDate: state.selectedDate || todayIso()
+          }
+        };
+      };
       document.getElementById('br-cloud-backup').onclick = async () => {
-        const bundle = { backupVersion: 2, exportedAt: Date.now(), exportedBy: state.currentUser, cloudSyncId: DEFAULT_SYNC_ID, planner: state.planner, chat: state.chat };
-        try {
-          await rtdbFetch(`backups/${DEFAULT_SYNC_ID}/${slugOf(state.currentUser)}/latest`, 'PUT', bundle);
-          await rtdbFetch(`backups/${DEFAULT_SYNC_ID}/${slugOf(state.currentUser)}/history/${todayIso()}`, 'PUT', bundle);
-          showToast('☁️ Cloud backup saved');
-        } catch { showToast('⚠️ Backup failed'); }
+        if (isAdmin) {
+          try {
+            const b = await buildAdminBundleWeb();
+            const dIso = todayIso();
+            await Promise.all([
+              rtdbFetch(`backups/${DEFAULT_SYNC_ID}/admin_system/latest`, 'PUT', b),
+              rtdbFetch(`backups/${DEFAULT_SYNC_ID}/admin_system/history/${dIso}`, 'PUT', b),
+              rtdbFetch(`backups/${DEFAULT_SYNC_ID}/${slugOf(USER_RAHUL)}/latest`, 'PUT', { backupVersion: 2, exportedAt: b.exportedAt, exportedBy: USER_RAHUL, cloudSyncId: DEFAULT_SYNC_ID, planner: b.adminPlanner, chat: b.chat }),
+              rtdbFetch(`backups/${DEFAULT_SYNC_ID}/${slugOf(USER_AKSHANSHI)}/latest`, 'PUT', { backupVersion: 2, exportedAt: b.exportedAt, exportedBy: USER_AKSHANSHI, cloudSyncId: DEFAULT_SYNC_ID, planner: b.userPlanner, chat: b.chat }),
+              rtdbFetch(`planners/${DEFAULT_SYNC_ID}/${slugOf(USER_RAHUL)}`, 'PUT', b.adminPlanner),
+              rtdbFetch(`planners/${DEFAULT_SYNC_ID}/${slugOf(USER_AKSHANSHI)}`, 'PUT', b.userPlanner),
+              rtdbFetch('chats/shared_dual_chat', 'PUT', b.chat),
+              rtdbFetch('auth/credentials_config', 'PUT', b.authConfig)
+            ]);
+            showToast('🛡️ System cloud backup saved');
+          } catch { showToast('⚠️ Backup failed'); }
+        } else {
+          const bundle = { backupVersion: 2, exportedAt: Date.now(), exportedBy: state.currentUser, cloudSyncId: DEFAULT_SYNC_ID, planner: state.planner, chat: state.chat };
+          try {
+            await rtdbFetch(`backups/${DEFAULT_SYNC_ID}/${slugOf(state.currentUser)}/latest`, 'PUT', bundle);
+            await rtdbFetch(`backups/${DEFAULT_SYNC_ID}/${slugOf(state.currentUser)}/history/${todayIso()}`, 'PUT', bundle);
+            showToast('☁️ Cloud backup saved');
+          } catch { showToast('⚠️ Backup failed'); }
+        }
       };
       document.getElementById('br-cloud-restore').onclick = () => {
-        openConfirm('⬇️ Cloud Restore Now?', 'Restore your latest cloud backup?', async () => {
+        openConfirm('⬇️ Cloud Restore Now?', isAdmin ? 'Restore complete system backup?' : 'Restore your latest cloud backup?', async () => {
           try {
-            const bundle = await rtdbFetch(`backups/${DEFAULT_SYNC_ID}/${slugOf(state.currentUser)}/latest`);
-            if (bundle && bundle.planner) {
-              const nowTs = Date.now();
-              const todayNow = todayIso(nowTs);
-              const np = normalizePlanner({ ...bundle.planner, owner: state.currentUser, updatedAt: nowTs, plannerResetAt: nowTs }, state.currentUser);
-              const validSub = np.timerSession && np.timerSession.subId && (np.subjects || []).some(s => s.id === np.timerSession.subId) ? np.timerSession.subId : BLANK_STUDY_KEY;
-              np.timerSession = { running: false, startedAt: null, accumulatedSec: 0, subId: validSub, sessionDate: todayNow };
-              state.planner = ensureTasksForDate(np, state.selectedDate);
-              if (bundle.chat) { state.chat = mergeChatStates(state.chat, bundle.chat); saveJson(LS.chat, state.chat); }
-              await pushPlannerCloud();
-              showToast('✅ Backup restored');
-              render();
-            } else showToast('ℹ️ No cloud backup found');
+            if (isAdmin) {
+              const bundle = await rtdbFetch(`backups/${DEFAULT_SYNC_ID}/admin_system/latest`).catch(() => null)
+                || await rtdbFetch(`backups/${DEFAULT_SYNC_ID}/${slugOf(USER_RAHUL)}/latest`);
+              if (bundle) {
+                const nowTs = Date.now();
+                const todayNow = todayIso(nowTs);
+                const targetDate = (bundle.appSettings && bundle.appSettings.selectedDate) || state.selectedDate || todayNow;
+                const adminP = normalizePlanner({ ...(bundle.adminPlanner || bundle.planner), owner: USER_RAHUL, updatedAt: nowTs, plannerResetAt: nowTs }, USER_RAHUL);
+                state.planner = ensureTasksForDate(adminP, targetDate);
+                state.selectedDate = targetDate;
+                saveLocalPlanner();
+                if (bundle.chat) { state.chat = mergeChatStates(state.chat, bundle.chat); saveJson(LS.chat, state.chat); }
+                if (bundle.authConfig) { state.authConfig = { ...defaultAuthConfig(), ...bundle.authConfig, updatedAt: nowTs }; saveJson(LS.authCfg, state.authConfig); }
+                showToast('✅ System restored');
+                closeModal(); render();
+              } else showToast('ℹ️ No system backup found');
+            } else {
+              const bundle = await rtdbFetch(`backups/${DEFAULT_SYNC_ID}/${slugOf(state.currentUser)}/latest`);
+              if (bundle && bundle.planner) {
+                const nowTs = Date.now();
+                const todayNow = todayIso(nowTs);
+                const np = normalizePlanner({ ...bundle.planner, owner: state.currentUser, updatedAt: nowTs, plannerResetAt: nowTs }, state.currentUser);
+                const validSub = np.timerSession && np.timerSession.subId && (np.subjects || []).some(s => s.id === np.timerSession.subId) ? np.timerSession.subId : BLANK_STUDY_KEY;
+                np.timerSession = { running: false, startedAt: null, accumulatedSec: 0, subId: validSub, sessionDate: todayNow };
+                state.planner = ensureTasksForDate(np, state.selectedDate);
+                if (bundle.chat) { state.chat = mergeChatStates(state.chat, bundle.chat); saveJson(LS.chat, state.chat); }
+                await pushPlannerCloud();
+                showToast('✅ Backup restored');
+                closeModal(); render();
+              } else showToast('ℹ️ No cloud backup found');
+            }
           } catch { showToast('⚠️ Restore failed'); }
         });
       };
-      document.getElementById('br-export').onclick = () => {
-        const bundle = { backupVersion: 2, exportedAt: Date.now(), exportedBy: state.currentUser, cloudSyncId: DEFAULT_SYNC_ID, planner: state.planner, chat: state.chat };
-        const blob = new Blob([JSON.stringify(bundle, null, 2)], { type: 'application/json' });
-        const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = `AKSARA_Full_Backup_${todayIso()}.json`; a.click();
-        showToast('💾 Backup exported');
+      document.getElementById('br-export').onclick = async () => {
+        if (isAdmin) {
+          const bundle = await buildAdminBundleWeb();
+          const blob = new Blob([JSON.stringify(bundle, null, 2)], { type: 'application/json' });
+          const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = `AKSARA_System_Backup_${todayIso()}.json`; a.click();
+          showToast('🛡️ System backup exported');
+        } else {
+          const bundle = { backupVersion: 2, exportedAt: Date.now(), exportedBy: state.currentUser, cloudSyncId: DEFAULT_SYNC_ID, planner: state.planner, chat: state.chat };
+          const blob = new Blob([JSON.stringify(bundle, null, 2)], { type: 'application/json' });
+          const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = `AKSARA_Full_Backup_${todayIso()}.json`; a.click();
+          showToast('💾 Backup exported');
+        }
       };
       document.getElementById('br-import-input').onchange = (e) => {
         const file = e.target.files && e.target.files[0];
@@ -4204,7 +4284,7 @@
             if (parsed.adminPlanner && parsed.userPlanner) {
               if (state.currentUser === USER_RAHUL) {
                 openModal({ type: 'admin_system_backup' });
-                showToast('🛡️ Use Admin System Backup -> Import to restore');
+                showToast('🛡️ Restoring full system from file');
                 return;
               } else {
                 state.planner = sanitizeP(parsed.userPlanner, USER_AKSHANSHI);
@@ -4240,9 +4320,7 @@
         await pullPlannerCloud(true);
         closeModal();
       };
-      document.getElementById('br-whatsapp').onclick = () => {
-        shareReportText(`AKSARA Study Report (${state.selectedDate})`, buildDayReportTextWeb(state.planner, state.selectedDate));
-      };
+      document.getElementById('br-rules').onclick = () => openModal({ type: 'rules' });
       return;
     }
 
@@ -4294,17 +4372,6 @@
         </div>
       </div>
 
-      <button id="acc-open-backup" class="popup-row">
-        <span>☁️ Backup &amp; Restore</span>
-        <span class="popup-row-badge">Open ▾</span>
-      </button>
-
-      ${isAdmin ? `
-      <button id="acc-open-admin-backup" class="popup-row" style="border-color:rgba(0,128,105,0.35);background:rgba(0,128,105,0.08);">
-        <span>🛡️ Admin System Backup</span>
-        <span class="popup-row-badge" style="background:var(--wa-teal);color:#fff;">Open ▾</span>
-      </button>` : ''}
-
       <button id="acc-toggle-security" class="popup-row">
         <span>🔒 Security</span>
         <span id="acc-security-badge" class="popup-row-badge">Open ▾</span>
@@ -4323,6 +4390,14 @@
             🛡️ Master Passwords &amp; Admin Controls
           </button>` : ''}
       </div>
+
+      <button id="acc-open-backup" class="popup-row">
+        <span class="row gap-6">
+          <span>☁️ Backup &amp; Cloud Sync</span>
+          <span class="popup-row-badge" style="font-size:9.5px;background:rgba(22,163,74,0.15);color:#16A34A;border-color:rgba(22,163,74,0.35);">Auto ON</span>
+        </span>
+        <span class="popup-row-badge">Open ▾</span>
+      </button>
 
       <div class="row gap-6">
         <button id="acc-theme-toggle" class="btn btn-outline btn-sm flex-1">${state.isDark ? '☀️ Light Mode' : '🌙 Dark Mode'}</button>

@@ -90,7 +90,6 @@ import com.example.ui.components.CompactSecurityCard
 import com.example.ui.components.ConfirmActionDialog
 import com.example.ui.components.SimpleTextInputDialog
 import com.example.ui.components.UserAvatar
-import com.example.ui.components.WhatsAppReportPreviewDialog
 import com.example.ui.theme.LocalIsDarkTheme
 import com.example.ui.theme.StatusDanger
 import com.example.ui.theme.WaTealHeader
@@ -147,8 +146,6 @@ fun AccountScreen(
     var showEditProfileNameDialog by remember { mutableStateOf(false) }
     var showEditDashboardNameDialog by remember { mutableStateOf(false) }
     var showAdminPassDialog by remember { mutableStateOf(false) }
-    var showFirebaseDialog by remember { mutableStateOf(false) }
-    var showWhatsAppDialog by remember { mutableStateOf(false) }
     var showRulesDialog by remember { mutableStateOf(false) }
     var showLogoutConfirm by remember { mutableStateOf(false) }
     var pendingConfirm by remember { mutableStateOf<AccountConfirmRequest?>(null) }
@@ -477,358 +474,7 @@ fun AccountScreen(
             }
         }
 
-        // 2. Slim Backup & Restore Popup Trigger Row
-        item {
-            var showBackupPopup by remember { mutableStateOf(false) }
-            Surface(
-                shape = RoundedCornerShape(14.dp),
-                color = MaterialTheme.colorScheme.surface,
-                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clickable { showBackupPopup = true }
-                    .testTag("account_full_backup_card")
-            ) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 12.dp, vertical = 10.dp),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        Icon(
-                            imageVector = Icons.Filled.Backup,
-                            contentDescription = "Backup & Restore",
-                            tint = WaTealHeader,
-                            modifier = Modifier.size(18.dp)
-                        )
-                        Text(
-                            text = "Backup & Restore",
-                            fontWeight = FontWeight.ExtraBold,
-                            fontSize = 13.sp,
-                            color = MaterialTheme.colorScheme.onPrimaryContainer
-                        )
-                    }
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(6.dp)
-                    ) {
-                        if (state.isBackupBusy) {
-                            CircularProgressIndicator(strokeWidth = 2.dp, modifier = Modifier.size(15.dp))
-                        }
-                        Surface(
-                            shape = CircleShape,
-                            color = MaterialTheme.colorScheme.primaryContainer
-                        ) {
-                            Text(
-                                text = "Open ▾",
-                                fontSize = 10.5.sp,
-                                fontWeight = FontWeight.Bold,
-                                color = MaterialTheme.colorScheme.onPrimaryContainer,
-                                modifier = Modifier.padding(horizontal = 9.dp, vertical = 3.dp)
-                            )
-                        }
-                    }
-                }
-            }
-
-            if (showBackupPopup) {
-                AlertDialog(
-                    onDismissRequest = { showBackupPopup = false },
-                    title = { Text("☁️ Backup & Restore", fontWeight = FontWeight.ExtraBold, fontSize = 16.sp) },
-                    text = {
-                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.spacedBy(8.dp)
-                            ) {
-                                Button(
-                                    onClick = {
-                                        showBackupPopup = false
-                                        pendingConfirm = AccountConfirmRequest(
-                                            title = "☁️ Cloud Backup Now?",
-                                            message = "Back up all your current data to the cloud now?",
-                                            confirmLabel = "Yes, Backup"
-                                        ) { onCloudBackupNow() }
-                                    },
-                                    enabled = !state.isBackupBusy,
-                                    colors = ButtonDefaults.buttonColors(containerColor = WaTealHeader),
-                                    shape = RoundedCornerShape(10.dp),
-                                    contentPadding = PaddingValues(horizontal = 6.dp),
-                                    modifier = Modifier
-                                        .weight(1f)
-                                        .height(48.dp)
-                                        .testTag("account_cloud_backup_btn")
-                                ) {
-                                    Text("☁️ Backup", fontSize = 11.5.sp, fontWeight = FontWeight.Bold, color = Color.White, maxLines = 1)
-                                }
-                                OutlinedButton(
-                                    onClick = {
-                                        showBackupPopup = false
-                                        pendingConfirm = AccountConfirmRequest(
-                                            title = "⬇️ Cloud Restore Now?",
-                                            message = "Restore all data from the latest cloud backup?",
-                                            confirmLabel = "Yes, Restore"
-                                        ) { onCloudRestoreNow() }
-                                    },
-                                    enabled = !state.isBackupBusy,
-                                    shape = RoundedCornerShape(10.dp),
-                                    contentPadding = PaddingValues(horizontal = 6.dp),
-                                    modifier = Modifier
-                                        .weight(1f)
-                                        .height(48.dp)
-                                        .testTag("account_cloud_restore_btn")
-                                ) {
-                                    Text("⬇️ Restore", fontSize = 11.5.sp, fontWeight = FontWeight.Bold, maxLines = 1)
-                                }
-                            }
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.spacedBy(8.dp)
-                            ) {
-                                OutlinedButton(
-                                    onClick = {
-                                        showBackupPopup = false
-                                        exportFullBackupLauncher.launch("AKSARA_Full_Backup_${PlannerFormatting.todayIso()}.json")
-                                    },
-                                    enabled = !state.isBackupBusy,
-                                    shape = RoundedCornerShape(10.dp),
-                                    contentPadding = PaddingValues(horizontal = 6.dp),
-                                    modifier = Modifier
-                                        .weight(1f)
-                                        .height(48.dp)
-                                        .testTag("account_export_full_btn")
-                                ) {
-                                    Text("💾 Export", fontSize = 11.5.sp, fontWeight = FontWeight.Bold, maxLines = 1)
-                                }
-                                OutlinedButton(
-                                    onClick = {
-                                        showBackupPopup = false
-                                        importFullBackupLauncher.launch(arrayOf("application/json", "*/*"))
-                                    },
-                                    enabled = !state.isBackupBusy,
-                                    shape = RoundedCornerShape(10.dp),
-                                    contentPadding = PaddingValues(horizontal = 6.dp),
-                                    modifier = Modifier
-                                        .weight(1f)
-                                        .height(48.dp)
-                                        .testTag("account_import_full_btn")
-                                ) {
-                                    Text("📂 File", fontSize = 11.5.sp, fontWeight = FontWeight.Bold, maxLines = 1)
-                                }
-                            }
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.spacedBy(8.dp)
-                            ) {
-                                OutlinedButton(
-                                    onClick = {
-                                        showBackupPopup = false
-                                        showFirebaseDialog = true
-                                    },
-                                    contentPadding = PaddingValues(horizontal = 6.dp, vertical = 0.dp),
-                                    shape = RoundedCornerShape(10.dp),
-                                    modifier = Modifier
-                                        .weight(1f)
-                                        .height(48.dp)
-                                        .testTag("compact_firebase_btn")
-                                ) {
-                                    Text("☁️ Firebase", fontSize = 11.5.sp, fontWeight = FontWeight.Bold, maxLines = 1)
-                                }
-                                OutlinedButton(
-                                    onClick = {
-                                        showBackupPopup = false
-                                        showWhatsAppDialog = true
-                                    },
-                                    contentPadding = PaddingValues(horizontal = 6.dp, vertical = 0.dp),
-                                    shape = RoundedCornerShape(10.dp),
-                                    modifier = Modifier
-                                        .weight(1f)
-                                        .height(48.dp)
-                                        .testTag("compact_whatsapp_btn")
-                                ) {
-                                    Text("📤 WhatsApp", fontSize = 11.5.sp, fontWeight = FontWeight.Bold, maxLines = 1)
-                                }
-                            }
-                        }
-                    },
-                    confirmButton = {
-                        TextButton(onClick = { showBackupPopup = false }) { Text("Close") }
-                    }
-                )
-            }
-        }
-
-        if (isAdminRahul) {
-            item {
-                var showAdminBackupPopup by remember { mutableStateOf(false) }
-                Surface(
-                    shape = RoundedCornerShape(14.dp),
-                    color = WaTealHeader.copy(alpha = 0.08f),
-                    border = BorderStroke(1.dp, WaTealHeader.copy(alpha = 0.35f)),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clickable { showAdminBackupPopup = true }
-                        .testTag("account_admin_system_backup_card")
-                ) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 12.dp, vertical = 10.dp),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            modifier = Modifier.weight(1f)
-                        ) {
-                            Icon(
-                                imageVector = Icons.Filled.Backup,
-                                contentDescription = "Admin System Backup",
-                                tint = WaTealHeader,
-                                modifier = Modifier.size(18.dp)
-                            )
-                            Column {
-                                Text(
-                                    text = "🛡️ Admin System Backup",
-                                    fontWeight = FontWeight.ExtraBold,
-                                    fontSize = 12.5.sp,
-                                    color = MaterialTheme.colorScheme.onPrimaryContainer
-                                )
-                                Text(
-                                    text = "Full system backup & restore",
-                                    fontSize = 10.sp,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-                            }
-                        }
-                        Surface(
-                            shape = CircleShape,
-                            color = WaTealHeader
-                        ) {
-                            Text(
-                                text = "Open ▾",
-                                fontSize = 10.5.sp,
-                                fontWeight = FontWeight.Bold,
-                                color = Color.White,
-                                modifier = Modifier.padding(horizontal = 9.dp, vertical = 3.dp)
-                            )
-                        }
-                    }
-                }
-
-                if (showAdminBackupPopup) {
-                    AlertDialog(
-                        onDismissRequest = { showAdminBackupPopup = false },
-                        title = {
-                            Text(
-                                text = "🛡️ Admin System Backup",
-                                fontWeight = FontWeight.ExtraBold,
-                                fontSize = 15.sp
-                            )
-                        },
-                        text = {
-                            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                                Text(
-                                    text = "Create, restore, export, or import a complete system backup.",
-                                    fontSize = 11.5.sp,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                                ) {
-                                    Button(
-                                        onClick = {
-                                            showAdminBackupPopup = false
-                                            pendingConfirm = AccountConfirmRequest(
-                                                title = "🛡️ Save System Backup?",
-                                                message = "Save complete system backup to cloud now?",
-                                                confirmLabel = "Backup"
-                                            ) { onAdminSystemBackupNow() }
-                                        },
-                                        enabled = !state.isBackupBusy,
-                                        colors = ButtonDefaults.buttonColors(containerColor = WaTealHeader),
-                                        shape = RoundedCornerShape(10.dp),
-                                        contentPadding = PaddingValues(horizontal = 6.dp),
-                                        modifier = Modifier
-                                            .weight(1f)
-                                            .height(48.dp)
-                                            .testTag("admin_system_backup_btn")
-                                    ) {
-                                        Text("☁️ Backup", fontSize = 11.sp, fontWeight = FontWeight.Bold, color = Color.White, maxLines = 1)
-                                    }
-                                    OutlinedButton(
-                                        onClick = {
-                                            showAdminBackupPopup = false
-                                            pendingConfirm = AccountConfirmRequest(
-                                                title = "⬇️ Restore System Backup?",
-                                                message = "Restore full system data from the latest cloud backup?",
-                                                confirmLabel = "Restore"
-                                            ) { onAdminSystemRestoreNow() }
-                                        },
-                                        enabled = !state.isBackupBusy,
-                                        shape = RoundedCornerShape(10.dp),
-                                        contentPadding = PaddingValues(horizontal = 6.dp),
-                                        modifier = Modifier
-                                            .weight(1f)
-                                            .height(48.dp)
-                                            .testTag("admin_system_restore_btn")
-                                    ) {
-                                        Text("⬇️ Restore", fontSize = 11.sp, fontWeight = FontWeight.Bold, maxLines = 1)
-                                    }
-                                }
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                                ) {
-                                    OutlinedButton(
-                                        onClick = {
-                                            showAdminBackupPopup = false
-                                            exportAdminSystemBackupLauncher.launch("AKSARA_System_Backup_${PlannerFormatting.todayIso()}.json")
-                                        },
-                                        enabled = !state.isBackupBusy,
-                                        shape = RoundedCornerShape(10.dp),
-                                        contentPadding = PaddingValues(horizontal = 6.dp),
-                                        modifier = Modifier
-                                            .weight(1f)
-                                            .height(48.dp)
-                                            .testTag("admin_system_export_btn")
-                                    ) {
-                                        Text("💾 Export", fontSize = 11.sp, fontWeight = FontWeight.Bold, maxLines = 1)
-                                    }
-                                    OutlinedButton(
-                                        onClick = {
-                                            showAdminBackupPopup = false
-                                            importAdminSystemBackupLauncher.launch(arrayOf("application/json", "*/*"))
-                                        },
-                                        enabled = !state.isBackupBusy,
-                                        shape = RoundedCornerShape(10.dp),
-                                        contentPadding = PaddingValues(horizontal = 6.dp),
-                                        modifier = Modifier
-                                            .weight(1f)
-                                            .height(48.dp)
-                                            .testTag("admin_system_import_btn")
-                                    ) {
-                                        Text("📂 Import", fontSize = 11.sp, fontWeight = FontWeight.Bold, maxLines = 1)
-                                    }
-                                }
-                            }
-                        },
-                        confirmButton = {
-                            TextButton(onClick = { showAdminBackupPopup = false }) { Text("Close") }
-                        }
-                    )
-                }
-            }
-        }
-
-        // 3. Compact Security Card (4-button Admin grid / 2-button User row)
+        // 2. Security Card (Category 1: Security)
         item {
             CompactSecurityCard(
                 security = data.security,
@@ -859,6 +505,268 @@ fun AccountScreen(
                     ) { onLockNow() }
                 }
             )
+        }
+
+        // 3. Unified Backup & Cloud Sync Card (Category 2: Backup & Sync)
+        item {
+            var showBackupPopup by remember { mutableStateOf(false) }
+            Surface(
+                shape = RoundedCornerShape(14.dp),
+                color = MaterialTheme.colorScheme.surface,
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                onClick = { showBackupPopup = true },
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .minimumInteractiveComponentSize()
+                    .heightIn(min = 52.dp)
+                    .testTag("account_full_backup_card")
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 12.dp, vertical = 10.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Row(
+                        modifier = Modifier.weight(1f),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Filled.Backup,
+                            contentDescription = "Backup & Cloud Sync",
+                            tint = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Text(
+                            text = "Backup & Cloud Sync",
+                            fontWeight = FontWeight.ExtraBold,
+                            fontSize = 13.sp,
+                            color = MaterialTheme.colorScheme.onPrimaryContainer
+                        )
+                        Surface(
+                            shape = CircleShape,
+                            color = MaterialTheme.colorScheme.primaryContainer
+                        ) {
+                            Text(
+                                text = "Auto ON",
+                                fontSize = 10.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = MaterialTheme.colorScheme.onPrimaryContainer,
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
+                            )
+                        }
+                    }
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        if (state.isBackupBusy) {
+                            CircularProgressIndicator(strokeWidth = 2.dp, modifier = Modifier.size(15.dp))
+                        }
+                        Surface(
+                            shape = CircleShape,
+                            color = MaterialTheme.colorScheme.primaryContainer
+                        ) {
+                            Text(
+                                text = "Open ▾",
+                                fontSize = 10.5.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = MaterialTheme.colorScheme.onPrimaryContainer,
+                                modifier = Modifier.padding(horizontal = 9.dp, vertical = 3.dp)
+                            )
+                        }
+                    }
+                }
+            }
+
+            if (showBackupPopup) {
+                AlertDialog(
+                    onDismissRequest = { showBackupPopup = false },
+                    title = {
+                        Text(
+                            text = "☁️ Backup & Cloud Sync",
+                            fontWeight = FontWeight.ExtraBold,
+                            fontSize = 16.sp,
+                            color = MaterialTheme.colorScheme.onPrimaryContainer
+                        )
+                    },
+                    text = {
+                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Surface(
+                                shape = RoundedCornerShape(10.dp),
+                                color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.35f),
+                                border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.25f)),
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Column(modifier = Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                    Text(
+                                        text = "🟢 Automatic Cloud Sync Active",
+                                        fontWeight = FontWeight.Bold,
+                                        fontSize = 11.5.sp,
+                                        color = MaterialTheme.colorScheme.primary
+                                    )
+                                    Text(
+                                        text = if (isAdminRahul) "All user planners, chat, and settings back up automatically in background."
+                                               else "Your study data, tasks, notes, and chats back up automatically in background.",
+                                        fontSize = 10.sp,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
+                            }
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                Button(
+                                    onClick = {
+                                        showBackupPopup = false
+                                        pendingConfirm = AccountConfirmRequest(
+                                            title = if (isAdminRahul) "🛡️ Save System Backup?" else "☁️ Save Cloud Backup?",
+                                            message = if (isAdminRahul) "Save full system backup (all users & settings) to cloud now?"
+                                                      else "Save all your study data to the cloud now?",
+                                            confirmLabel = "Backup"
+                                        ) {
+                                            if (isAdminRahul) onAdminSystemBackupNow() else onCloudBackupNow()
+                                        }
+                                    },
+                                    enabled = !state.isBackupBusy,
+                                    shape = RoundedCornerShape(10.dp),
+                                    contentPadding = PaddingValues(horizontal = 6.dp),
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .height(48.dp)
+                                        .testTag("account_cloud_backup_btn")
+                                ) {
+                                    Text("☁️ Backup", fontSize = 11.5.sp, fontWeight = FontWeight.Bold, maxLines = 1)
+                                }
+                                OutlinedButton(
+                                    onClick = {
+                                        showBackupPopup = false
+                                        pendingConfirm = AccountConfirmRequest(
+                                            title = if (isAdminRahul) "⬇️ Restore System Backup?" else "⬇️ Restore Cloud Backup?",
+                                            message = if (isAdminRahul) "Restore complete system data from the latest cloud backup?"
+                                                      else "Restore all your data from the latest cloud backup?",
+                                            confirmLabel = "Restore"
+                                        ) {
+                                            if (isAdminRahul) onAdminSystemRestoreNow() else onCloudRestoreNow()
+                                        }
+                                    },
+                                    enabled = !state.isBackupBusy,
+                                    shape = RoundedCornerShape(10.dp),
+                                    contentPadding = PaddingValues(horizontal = 6.dp),
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .height(48.dp)
+                                        .testTag("account_cloud_restore_btn")
+                                ) {
+                                    Text("⬇️ Restore", fontSize = 11.5.sp, fontWeight = FontWeight.Bold, maxLines = 1)
+                                }
+                            }
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                OutlinedButton(
+                                    onClick = {
+                                        showBackupPopup = false
+                                        if (isAdminRahul) {
+                                            exportAdminSystemBackupLauncher.launch("AKSARA_System_Backup_${PlannerFormatting.todayIso()}.json")
+                                        } else {
+                                            exportFullBackupLauncher.launch("AKSARA_Full_Backup_${PlannerFormatting.todayIso()}.json")
+                                        }
+                                    },
+                                    enabled = !state.isBackupBusy,
+                                    shape = RoundedCornerShape(10.dp),
+                                    contentPadding = PaddingValues(horizontal = 6.dp),
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .height(48.dp)
+                                        .testTag("account_export_full_btn")
+                                ) {
+                                    Text("💾 Export", fontSize = 11.5.sp, fontWeight = FontWeight.Bold, maxLines = 1)
+                                }
+                                OutlinedButton(
+                                    onClick = {
+                                        showBackupPopup = false
+                                        if (isAdminRahul) {
+                                            importAdminSystemBackupLauncher.launch(arrayOf("application/json", "*/*"))
+                                        } else {
+                                            importFullBackupLauncher.launch(arrayOf("application/json", "*/*"))
+                                        }
+                                    },
+                                    enabled = !state.isBackupBusy,
+                                    shape = RoundedCornerShape(10.dp),
+                                    contentPadding = PaddingValues(horizontal = 6.dp),
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .height(48.dp)
+                                        .testTag("account_import_full_btn")
+                                ) {
+                                    Text("📂 Import", fontSize = 11.5.sp, fontWeight = FontWeight.Bold, maxLines = 1)
+                                }
+                            }
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                OutlinedButton(
+                                    onClick = {
+                                        showBackupPopup = false
+                                        pendingConfirm = AccountConfirmRequest(
+                                            title = "⬆️ Upload Live Sync?",
+                                            message = "Save your latest local study data to the cloud?"
+                                        ) { onManualCloudPush() }
+                                    },
+                                    contentPadding = PaddingValues(horizontal = 6.dp, vertical = 0.dp),
+                                    shape = RoundedCornerShape(10.dp),
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .height(48.dp)
+                                        .testTag("compact_firebase_push_btn")
+                                ) {
+                                    Text("⬆️ Live Push", fontSize = 11.sp, fontWeight = FontWeight.Bold, maxLines = 1)
+                                }
+                                OutlinedButton(
+                                    onClick = {
+                                        showBackupPopup = false
+                                        pendingConfirm = AccountConfirmRequest(
+                                            title = "⬇️ Load Live Sync?",
+                                            message = "Load the latest study data from the cloud?"
+                                        ) { onManualCloudPull() }
+                                    },
+                                    contentPadding = PaddingValues(horizontal = 6.dp, vertical = 0.dp),
+                                    shape = RoundedCornerShape(10.dp),
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .height(48.dp)
+                                        .testTag("compact_firebase_pull_btn")
+                                ) {
+                                    Text("⬇️ Live Pull", fontSize = 11.sp, fontWeight = FontWeight.Bold, maxLines = 1)
+                                }
+                            }
+                            OutlinedButton(
+                                onClick = {
+                                    showBackupPopup = false
+                                    showRulesDialog = true
+                                },
+                                shape = RoundedCornerShape(10.dp),
+                                contentPadding = PaddingValues(horizontal = 6.dp, vertical = 0.dp),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(48.dp)
+                                    .testTag("compact_firebase_rules_btn")
+                            ) {
+                                Text("⚙️ Database Rules", fontSize = 11.sp, fontWeight = FontWeight.Bold, maxLines = 1)
+                            }
+                        }
+                    },
+                    confirmButton = {
+                        TextButton(onClick = { showBackupPopup = false }) { Text("Close") }
+                    }
+                )
+            }
         }
 
         // 4. Ultra-Compact Single-Row Quick Controls: Theme + Alerts + Battery + Version
@@ -1177,98 +1085,6 @@ fun AccountScreen(
         }
     }
 
-    if (showFirebaseDialog) {
-        AlertDialog(
-            onDismissRequest = { showFirebaseDialog = false },
-            title = { Text("☁️ Firebase Cloud Sync", fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onPrimaryContainer) },
-            text = {
-                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Surface(
-                        color = MaterialTheme.colorScheme.background,
-                        shape = RoundedCornerShape(10.dp),
-                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Row(
-                            modifier = Modifier.padding(10.dp),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text("Unified Cloud Sync", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                                Text(
-                                    text = "Live multi-device cloud synchronization",
-                                    fontWeight = FontWeight.ExtraBold,
-                                    fontSize = 12.sp,
-                                    color = MaterialTheme.colorScheme.onPrimaryContainer
-                                )
-                            }
-                            Surface(
-                                shape = CircleShape,
-                                color = MaterialTheme.colorScheme.primaryContainer
-                            ) {
-                                Text(
-                                    text = "Active",
-                                    fontSize = 10.sp,
-                                    fontWeight = FontWeight.Bold,
-                                    color = MaterialTheme.colorScheme.onPrimaryContainer,
-                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
-                                )
-                            }
-                        }
-                    }
-                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Button(
-                            onClick = {
-                                pendingConfirm = AccountConfirmRequest(
-                                    title = "⬆️ Upload to Cloud?",
-                                    message = "Save your latest local study data to the cloud?"
-                                ) { onManualCloudPush() }
-                            },
-                            modifier = Modifier.weight(1f).height(48.dp)
-                        ) {
-                            Text("⬆️ Save", fontSize = 12.sp)
-                        }
-                        OutlinedButton(
-                            onClick = {
-                                pendingConfirm = AccountConfirmRequest(
-                                    title = "⬇️ Download from Cloud?",
-                                    message = "Load the latest study data from the cloud?"
-                                ) { onManualCloudPull() }
-                            },
-                            modifier = Modifier.weight(1f).height(48.dp)
-                        ) {
-                            Text("⬇️ Load", fontSize = 12.sp)
-                        }
-                    }
-                    OutlinedButton(onClick = { showRulesDialog = true }, modifier = Modifier.fillMaxWidth().height(48.dp)) {
-                        Text("⚙️ View Database Rules", fontSize = 12.sp)
-                    }
-                }
-            },
-            confirmButton = {
-                Button(onClick = { showFirebaseDialog = false }) { Text("Close") }
-            }
-        )
-    }
-
-    if (showWhatsAppDialog) {
-        WhatsAppReportPreviewDialog(
-            initialReport = buildWhatsAppReportText(),
-            onShare = { finalMsg ->
-                showWhatsAppDialog = false
-                val intent = Intent(Intent.ACTION_VIEW, Uri.parse("https://wa.me/?text=${Uri.encode(finalMsg)}"))
-                runCatching { context.startActivity(intent) }.onFailure {
-                    val shareIntent = Intent(Intent.ACTION_SEND).apply {
-                        type = "text/plain"
-                        putExtra(Intent.EXTRA_TEXT, finalMsg)
-                    }
-                    context.startActivity(Intent.createChooser(shareIntent, "Share Study Report"))
-                }
-            },
-            onDismiss = { showWhatsAppDialog = false }
-        )
-    }
 
     if (showRulesDialog) {
         AlertDialog(
