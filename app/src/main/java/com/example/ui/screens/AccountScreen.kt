@@ -123,7 +123,9 @@ fun AccountScreen(
     onLockNow: () -> Unit,
     onToggleAdminMasterEnabled: (Boolean) -> Unit,
     onUpdateAdminMasterPassword: (targetUser: String, newPassword: String) -> Unit,
+    onResetAdminMasterPassword: (targetUser: String) -> Unit = {},
     onUpdateMasterLockPassword: (newPassword: String) -> Unit,
+    onResetMasterLockPassword: () -> Unit = {},
     onCloudBackupNow: () -> Unit,
     onCloudRestoreNow: () -> Unit,
     buildWhatsAppReportText: () -> String,
@@ -331,7 +333,7 @@ fun AccountScreen(
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
+                        verticalAlignment = Alignment.Top
                     ) {
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
@@ -381,8 +383,9 @@ fun AccountScreen(
                                 ) {
                                     Text(
                                         text = data.profile.name.ifBlank { state.currentUser.orEmpty() },
-                                        fontWeight = FontWeight.ExtraBold,
-                                        fontSize = 16.sp,
+                                        fontWeight = FontWeight.Black,
+                                        fontSize = 18.sp,
+                                        letterSpacing = 0.2.sp,
                                         color = MaterialTheme.colorScheme.onPrimaryContainer,
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis,
@@ -392,7 +395,7 @@ fun AccountScreen(
                                         imageVector = Icons.Filled.Edit,
                                         contentDescription = "Edit Profile Name",
                                         tint = MaterialTheme.colorScheme.primary,
-                                        modifier = Modifier.size(14.dp)
+                                        modifier = Modifier.size(15.dp)
                                     )
                                 }
 
@@ -427,22 +430,22 @@ fun AccountScreen(
                                 }
 
                                 Surface(
-                                    color = MaterialTheme.colorScheme.surface.copy(alpha = 0.85f),
-                                    shape = RoundedCornerShape(8.dp),
-                                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                                    color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.65f),
+                                    shape = RoundedCornerShape(10.dp),
+                                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.35f)),
                                     modifier = Modifier
                                         .clickable { showEditDashboardNameDialog = true }
                                         .testTag("account_dashboard_name_btn")
                                 ) {
                                     Row(
                                         verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.spacedBy(4.dp),
-                                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                                        horizontalArrangement = Arrangement.spacedBy(5.dp),
+                                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
                                     ) {
                                         Text(
-                                            text = "Dashboard: ${data.examTitle}",
-                                            fontSize = 11.sp,
-                                            fontWeight = FontWeight.Bold,
+                                            text = "🎯 Target: ${data.examTitle}",
+                                            fontSize = 12.5.sp,
+                                            fontWeight = FontWeight.ExtraBold,
                                             color = MaterialTheme.colorScheme.onPrimaryContainer,
                                             maxLines = 1,
                                             overflow = TextOverflow.Ellipsis,
@@ -450,9 +453,9 @@ fun AccountScreen(
                                         )
                                         Icon(
                                             imageVector = Icons.Filled.Edit,
-                                            contentDescription = "Edit Dashboard Name",
+                                            contentDescription = "Edit Target Name",
                                             tint = MaterialTheme.colorScheme.primary,
-                                            modifier = Modifier.size(12.dp)
+                                            modifier = Modifier.size(13.dp)
                                         )
                                     }
                                 }
@@ -461,7 +464,7 @@ fun AccountScreen(
                                     Text(
                                         text = "${state.currentUser.orEmpty()} • $email",
                                         fontSize = 10.5.sp,
-                                        fontWeight = FontWeight.SemiBold,
+                                        fontWeight = FontWeight.Bold,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis
@@ -475,15 +478,18 @@ fun AccountScreen(
                             colors = ButtonDefaults.buttonColors(containerColor = StatusDanger),
                             shape = RoundedCornerShape(12.dp),
                             modifier = Modifier
-                                .height(48.dp)
+                                .height(40.dp)
+                                .minimumInteractiveComponentSize()
                                 .testTag("account_logout_button")
                         ) {
-                            Text("Logout", fontWeight = FontWeight.Bold, fontSize = 12.sp, color = Color.White)
+                            Text("Logout", fontWeight = FontWeight.ExtraBold, fontSize = 12.sp, color = Color.White)
                         }
                     }
                 }
             }
         }
+
+
 
         // 2. Security Card (Category 1: Security)
         item {
@@ -558,18 +564,6 @@ fun AccountScreen(
                             fontSize = 13.sp,
                             color = MaterialTheme.colorScheme.onPrimaryContainer
                         )
-                        Surface(
-                            shape = CircleShape,
-                            color = MaterialTheme.colorScheme.primaryContainer
-                        ) {
-                            Text(
-                                text = "Auto ON",
-                                fontSize = 10.sp,
-                                fontWeight = FontWeight.Bold,
-                                color = MaterialTheme.colorScheme.onPrimaryContainer,
-                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
-                            )
-                        }
                     }
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
@@ -772,13 +766,7 @@ fun AccountScreen(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     OutlinedButton(
-                        onClick = {
-                            val nextDark = !state.isDarkMode
-                            pendingConfirm = AccountConfirmRequest(
-                                title = if (nextDark) "🌙 Turn On Dark Mode?" else "☀️ Turn On Light Mode?",
-                                message = "Switch the app theme to ${if (nextDark) "Dark Mode" else "Light Mode"}?"
-                            ) { onToggleDarkMode(nextDark) }
-                        },
+                        onClick = { onToggleDarkMode(!state.isDarkMode) },
                         shape = RoundedCornerShape(10.dp),
                         contentPadding = PaddingValues(horizontal = 6.dp, vertical = 0.dp),
                         modifier = Modifier
@@ -789,7 +777,7 @@ fun AccountScreen(
                     ) {
                         Text(
                             text = if (state.isDarkMode) "🌙 Dark" else "☀️ Light",
-                            fontSize = 11.sp,
+                            fontSize = 11.5.sp,
                             fontWeight = FontWeight.Bold,
                             maxLines = 1
                         )
@@ -819,8 +807,8 @@ fun AccountScreen(
                             .testTag("account_notif_settings_btn")
                     ) {
                         Text(
-                            text = if (notifsEnabled) "🔔 ON" else "⚠️ Alert",
-                            fontSize = 11.sp,
+                            text = if (notifsEnabled) "🔔 Alerts" else "🔔 Allow",
+                            fontSize = 11.5.sp,
                             fontWeight = FontWeight.Bold,
                             maxLines = 1
                         )
@@ -843,8 +831,8 @@ fun AccountScreen(
                             .testTag("account_battery_settings_btn")
                     ) {
                         Text(
-                            text = if (batteryUnrestricted) "🔋 Free" else "⚡ Fix",
-                            fontSize = 11.sp,
+                            text = "🔋 Battery",
+                            fontSize = 11.5.sp,
                             fontWeight = FontWeight.Bold,
                             maxLines = 1
                         )
@@ -922,6 +910,7 @@ fun AccountScreen(
     if (showAdminPassDialog) {
         var passTarget by remember { mutableStateOf("admin_login") }
         var newPassInput by remember { mutableStateOf("") }
+        val masterLoginOn = state.authConfig.adminMasterLoginEnabled
         Dialog(onDismissRequest = { showAdminPassDialog = false }) {
             Surface(
                 shape = RoundedCornerShape(16.dp),
@@ -930,28 +919,57 @@ fun AccountScreen(
                 tonalElevation = 6.dp,
                 modifier = Modifier
                     .fillMaxWidth()
-                    .widthIn(max = 330.dp)
+                    .widthIn(max = 350.dp)
                     .testTag("admin_master_pass_dialog")
             ) {
                 Column(
                     modifier = Modifier.padding(14.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
                     Text(
-                        text = "🔑 Master Passwords",
+                        text = "🔑 Master Password & Login",
                         fontWeight = FontWeight.ExtraBold,
-                        fontSize = 14.sp,
+                        fontSize = 15.sp,
                         color = MaterialTheme.colorScheme.onPrimaryContainer
                     )
-                    Text(
-                        text = when (passTarget) {
-                            "admin_login" -> "Update Security Key for Admin access"
-                            "user_login" -> "Update Security Key for User access"
-                            else -> "Update the universal Master Password for App Lock, Chat Lock, and Note Lock"
-                        },
-                        fontSize = 11.sp,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
+
+                    Surface(
+                        shape = RoundedCornerShape(12.dp),
+                        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 12.dp, vertical = 6.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Text(
+                                text = "Password Login Access",
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = MaterialTheme.colorScheme.onPrimaryContainer
+                            )
+                            Switch(
+                                checked = masterLoginOn,
+                                onCheckedChange = { nextEnabled ->
+                                    pendingConfirm = AccountConfirmRequest(
+                                        title = if (nextEnabled) "Enable Password Login?" else "Remove Password Login?",
+                                        message = if (nextEnabled) {
+                                            "Allow signing in with password?"
+                                        } else {
+                                            "Turn off password login? Only Google Sign-In will work."
+                                        },
+                                        confirmLabel = if (nextEnabled) "Turn ON" else "Turn OFF",
+                                        isDestructive = !nextEnabled
+                                    ) { onToggleAdminMasterEnabled(nextEnabled) }
+                                },
+                                modifier = Modifier.testTag("admin_master_enable_switch")
+                            )
+                        }
+                    }
+
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.spacedBy(6.dp)
@@ -959,7 +977,7 @@ fun AccountScreen(
                         val options = listOf(
                             "admin_login" to "Admin Login",
                             "user_login" to "User Login",
-                            "master_lock" to "Lock/Chat/Note"
+                            "master_lock" to "Master Lock"
                         )
                         options.forEach { (key, label) ->
                             val selected = passTarget == key
@@ -993,12 +1011,17 @@ fun AccountScreen(
                             }
                         }
                     }
+
                     OutlinedTextField(
                         value = newPassInput,
                         onValueChange = { newPassInput = it },
                         label = {
                             Text(
-                                text = if (passTarget == "master_lock") "New Lock Master Password" else "New Security Key",
+                                text = when (passTarget) {
+                                    "admin_login" -> "New Admin Login Password"
+                                    "user_login" -> "New User Login Password"
+                                    else -> "New Master Lock Password"
+                                },
                                 fontSize = 12.sp
                             )
                         },
@@ -1008,6 +1031,37 @@ fun AccountScreen(
                             .fillMaxWidth()
                             .testTag("admin_master_pass_input")
                     )
+
+                    OutlinedButton(
+                        onClick = {
+                            showAdminPassDialog = false
+                            if (passTarget == "master_lock") {
+                                pendingConfirm = AccountConfirmRequest(
+                                    title = "Reset Master Lock Password?",
+                                    message = "Reset universal lock password back to default?"
+                                ) { onResetMasterLockPassword() }
+                            } else {
+                                val targetAcc = if (passTarget == "admin_login") AuthCredentials.USER_RAHUL else AuthCredentials.USER_AKSHANSHI
+                                val roleLabel = if (passTarget == "admin_login") "Admin" else "User"
+                                pendingConfirm = AccountConfirmRequest(
+                                    title = "Reset $roleLabel Login Password?",
+                                    message = "Reset $roleLabel login password back to default?"
+                                ) { onResetAdminMasterPassword(targetAcc) }
+                            }
+                        },
+                        shape = RoundedCornerShape(10.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = 48.dp)
+                            .testTag("admin_master_pass_reset")
+                    ) {
+                        Text(
+                            text = if (passTarget == "master_lock") "Reset Lock Password" else "Reset Login Password",
+                            fontSize = 11.5.sp,
+                            fontWeight = FontWeight.Bold
+                        )
+                    }
+
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End)
@@ -1026,15 +1080,15 @@ fun AccountScreen(
                                     onShowMessage("⚠️ Enter a valid password")
                                 } else if (passTarget == "master_lock") {
                                     pendingConfirm = AccountConfirmRequest(
-                                        title = "🔐 Change Lock Master Password?",
-                                        message = "Save the new Master Password for App Lock, Chat Lock, and Note Lock?"
+                                        title = "🔐 Change Master Lock Password?",
+                                        message = "Save the new Master Lock Password for App Lock, Notes Lock, Chat Lock, and Account Access?"
                                     ) { onUpdateMasterLockPassword(clean) }
                                 } else {
                                     val targetAcc = if (passTarget == "admin_login") AuthCredentials.USER_RAHUL else AuthCredentials.USER_AKSHANSHI
                                     val roleLabel = if (passTarget == "admin_login") "Admin" else "User"
                                     pendingConfirm = AccountConfirmRequest(
-                                        title = "🔑 Update Security Key?",
-                                        message = "Save the new Security Key for $roleLabel access?"
+                                        title = "🔑 Update Login Password?",
+                                        message = "Save the new login password for $roleLabel?"
                                     ) { onUpdateAdminMasterPassword(targetAcc, clean) }
                                 }
                             },

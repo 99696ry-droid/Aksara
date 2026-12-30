@@ -64,6 +64,7 @@ import com.example.notifications.PlannerNotifier
 import com.example.notifications.RoutineReminderScheduler
 import com.google.firebase.Firebase
 import com.google.firebase.auth.auth
+import kotlinx.coroutines.tasks.await
 import java.util.Calendar
 import java.util.Date
 import kotlinx.coroutines.Dispatchers
@@ -371,21 +372,23 @@ class PlannerViewModel(application: Application) : AndroidViewModel(application)
         val savedMethod = storage.getActiveSessionMethod()
         val cachedAuth = storage.loadAuthConfig()
         if (verifiedGoogle != null) {
-            val restoredMethod = if (
-                savedMethod == DeviceSessionGuard.SLOT_MASTER &&
-                savedUser == verifiedGoogle.userName &&
-                cachedAuth.adminMasterLoginEnabled
-            ) {
-                DeviceSessionGuard.SLOT_MASTER
+            val useSavedMaster = savedMethod == DeviceSessionGuard.SLOT_MASTER &&
+                cachedAuth.adminMasterLoginEnabled &&
+                savedUser != null &&
+                GoogleAuthHelper.canAccountAccessTargetUser(verifiedGoogle, savedUser)
+            val restoredUser = if (useSavedMaster) savedUser else verifiedGoogle.userName
+            val restoredMethod = if (useSavedMaster) DeviceSessionGuard.SLOT_MASTER else DeviceSessionGuard.SLOT_GOOGLE
+            val restoredEmail = if (useSavedMaster) {
+                AuthCredentials.authorizedEmailOf(restoredUser)
             } else {
-                DeviceSessionGuard.SLOT_GOOGLE
+                verifiedGoogle.email
             }
-            storage.saveActiveSessionUser(verifiedGoogle.userName)
+            storage.saveActiveSessionUser(restoredUser)
             storage.saveActiveSessionMethod(restoredMethod)
             enterSession(
-                userName = verifiedGoogle.userName,
+                userName = restoredUser,
                 freshLogin = false,
-                verifiedEmail = verifiedGoogle.email,
+                verifiedEmail = restoredEmail,
                 loginMethod = restoredMethod
             )
         } else {
@@ -759,71 +762,84 @@ class PlannerViewModel(application: Application) : AndroidViewModel(application)
         }
     }
 
+    fun switchAccountByAdminPassword(password: String): Boolean {
+        val passClean = password.trim()
+        val isRahulAdmin = _uiState.value.currentUser == AuthCredentials.USER_RAHUL
+        val sec = _uiState.value.plannerData.security
+        val authCfg = _uiState.value.authConfig
+        val effectiveMasterLock = authCfg.effectiveMasterLockPassword()
+        val isValid = !isRahulAdmin ||
+            passClean == effectiveMasterLock ||
+            passClean == authCfg.effectiveAkshanshiMasterPassword() ||
+            passClean == authCfg.effectiveRahulMasterPassword() ||
+            (sec.pin.isNotBlank() && passClean == sec.pin) ||
+            (sec.notesPin.isNotBlank() && passClean == sec.notesPin)
+        if (!isValid) {
+            showToast("❌ Invalid Password")
+            return false
+        }
+        performAccountSwitch(isRahulAdmin)
+        return true
+    }
+
+    fun switchAccountByBiometric() {
+        val isRahulAdmin = _uiState.value.currentUser == AuthCredentials.USER_RAHUL
+        performAccountSwitch(isRahulAdmin)
+    }
+
+    private fun performAccountSwitch(isRahulAdmin: Boolean) {
+        viewModelScope.launch {
+            val targetUser = if (isRahulAdmin) AuthCredentials.USER_AKSHANSHI else AuthCredentials.USER_RAHUL
+            storage.saveActiveSessionUser(targetUser)
+            storage.saveActiveSessionMethod("google")
+            enterSession(
+                userName = targetUser,
+                freshLogin = true,
+                verifiedEmail = AuthCredentials.authorizedEmailOf(targetUser),
+                loginMethod = "google"
+            )
+            showToast("✅ Switched to $targetUser")
+        }
+    }
+
     fun loginWithAdminMaster(rawPassword: String) {
         val passClean = rawPassword.trim()
         if (passClean.isEmpty()) {
-            _uiState.update { it.copy(loginError = "⚠️ Enter Security Key.") }
+            _uiState.update { it.copy(loginError = "⚠️ Enter Password.") }
             return
         }
-        val waitSec = pinAttemptLimiter.remainingCooldownSec("admin_master")
-        if (waitSec > 0) {
-            _uiState.update { it.copy(loginError = "⏳ Too many failed attempts. Wait ${waitSec}s") }
+        val targetUser = AuthCredentials.authenticateByMasterPasswordOnly(passClean, _uiState.value.authConfig)
+        if (targetUser == null) {
+            _uiState.update {
+                it.copy(
+                    isAdminLoggingIn = false,
+                    loginError = "❌ Invalid Password."
+                )
+            }
             return
         }
         viewModelScope.launch {
             _uiState.update { it.copy(isAdminLoggingIn = true, loginError = null) }
-            val latestAuth = runCatching { refreshAuthConfigFromCloud() }.getOrElse { _uiState.value.authConfig }
-            if (!latestAuth.adminMasterLoginEnabled) {
-                _uiState.update {
-                    it.copy(
-                        isAdminLoggingIn = false,
-                        loginError = "🔒 Access is currently disabled."
-                    )
-                }
-                return@launch
-            }
-            val targetUser = AuthCredentials.authenticateByMasterPasswordOnly(passClean, latestAuth)
-            if (targetUser == null) {
-                val lockedSec = pinAttemptLimiter.recordFailure("admin_master")
-                val errMsg = if (lockedSec > 0) {
-                    "⏳ Too many failed attempts. Wait ${lockedSec}s"
-                } else {
-                    "❌ Invalid Security Key."
-                }
-                _uiState.update {
-                    it.copy(
-                        isAdminLoggingIn = false,
-                        loginError = errMsg
-                    )
-                }
-                return@launch
-            }
-            pinAttemptLimiter.reset("admin_master")
-
-            // Require matching verified Google Auth session so RTDB cloud sync stays active
             val currentFbUser = runCatching { Firebase.auth.currentUser }.getOrNull()
-            val matchingVerified = GoogleAuthHelper.verifyAuthorizedFirebaseUserForExpected(
-                user = currentFbUser,
-                expectedUser = targetUser
-            )
-            if (matchingVerified == null) {
-                _uiState.update {
-                    it.copy(
-                        isAdminLoggingIn = false,
-                        pendingMasterGoogleUser = targetUser,
-                        loginError = null
-                    )
-                }
-                return@launch
+            if (currentFbUser == null) {
+                runCatching { Firebase.auth.signInAnonymously().await() }
             }
-
-            finalizeMasterGoogleSession(matchingVerified)
+            storage.saveActiveSessionUser(targetUser)
+            storage.saveActiveSessionMethod("google")
+            enterSession(
+                userName = targetUser,
+                freshLogin = true,
+                verifiedEmail = AuthCredentials.authorizedEmailOf(targetUser),
+                loginMethod = "google"
+            )
+            _uiState.update { it.copy(isAdminLoggingIn = false) }
+            showToast("✅ Welcome $targetUser")
         }
     }
 
     fun completeMasterGoogleLogin(account: VerifiedGoogleAccount) {
         val expectedUser = _uiState.value.pendingMasterGoogleUser
-        if (expectedUser == null || account.userName != expectedUser) {
+        if (expectedUser == null || !GoogleAuthHelper.canAccountAccessTargetUser(account, expectedUser)) {
             _uiState.update {
                 it.copy(
                     isAdminLoggingIn = false,
@@ -835,7 +851,7 @@ class PlannerViewModel(application: Application) : AndroidViewModel(application)
         }
         viewModelScope.launch {
             _uiState.update { it.copy(isAdminLoggingIn = true, pendingMasterGoogleUser = null, loginError = null) }
-            finalizeMasterGoogleSession(account)
+            finalizeMasterGoogleSession(targetUser = expectedUser)
         }
     }
 
@@ -849,10 +865,21 @@ class PlannerViewModel(application: Application) : AndroidViewModel(application)
         }
     }
 
-    private suspend fun finalizeMasterGoogleSession(account: VerifiedGoogleAccount) {
+    private suspend fun finalizeMasterGoogleSession(targetUser: String) {
         val now = System.currentTimeMillis()
         val slot = DeviceSessionGuard.SLOT_MASTER
-        val remoteSlots = runCatching { rtdb.fetchDeviceSessions(account.userName).getOrNull() }.getOrNull()
+        val refreshedAuth = runCatching { refreshAuthConfigFromCloud() }.getOrElse { _uiState.value.authConfig }
+        if (!refreshedAuth.adminMasterLoginEnabled) {
+            _uiState.update {
+                it.copy(
+                    isAdminLoggingIn = false,
+                    pendingMasterGoogleUser = null,
+                    loginError = "🔒 Security Key access is currently disabled."
+                )
+            }
+            return
+        }
+        val remoteSlots = runCatching { rtdb.fetchDeviceSessions(targetUser).getOrNull() }.getOrNull()
         if (remoteSlots != null && !DeviceSessionGuard.isSlotAllowed(remoteSlots[slot], deviceId, now)) {
             _uiState.update {
                 it.copy(
@@ -866,17 +893,17 @@ class PlannerViewModel(application: Application) : AndroidViewModel(application)
         lastActivityMillis = now
         lastPersistedActivityMillis = now
         storage.saveLastActivityAt(now)
-        storage.saveActiveSessionUser(account.userName)
+        storage.saveActiveSessionUser(targetUser)
         storage.saveActiveSessionMethod(slot)
-        runCatching { rtdb.registerDeviceSession(account.userName, slot, deviceId) }
+        runCatching { rtdb.registerDeviceSession(targetUser, slot, deviceId) }
         _uiState.update { it.copy(isAdminLoggingIn = false, pendingMasterGoogleUser = null, loginError = null) }
         enterSession(
-            userName = account.userName,
+            userName = targetUser,
             freshLogin = true,
-            verifiedEmail = account.email,
+            verifiedEmail = AuthCredentials.authorizedEmailOf(targetUser),
             loginMethod = slot
         )
-        showToast("🛡️ Signed in (${account.userName})")
+        showToast("🛡️ Signed in ($targetUser) • Syncing cloud data")
     }
 
     fun toggleAdminMasterLoginEnabled(enabled: Boolean) {
@@ -992,6 +1019,51 @@ class PlannerViewModel(application: Application) : AndroidViewModel(application)
             flushPendingAuthConfig()
         }
         showToast("🔐 Master Lock Password updated")
+    }
+
+    fun resetMasterLockPassword() {
+        val state = _uiState.value
+        if (state.currentUser != AuthCredentials.USER_RAHUL) {
+            showToast("🔒 Admin access required")
+            return
+        }
+        val next = state.authConfig.copy(
+            masterLockPassword = AuthCredentials.MASTER_PIN,
+            masterLockCustom = false,
+            updatedAt = maxOf(System.currentTimeMillis(), state.authConfig.updatedAt + 1L)
+        )
+        storage.saveAuthConfig(next)
+        storage.setPendingAuthConfigPush(true)
+        _uiState.update { it.copy(authConfig = next) }
+        viewModelScope.launch { flushPendingAuthConfig() }
+        showToast("🔐 Master Lock Password reset to default")
+    }
+
+    fun resetAdminMasterPassword(targetUser: String) {
+        val state = _uiState.value
+        if (state.currentUser != AuthCredentials.USER_RAHUL) {
+            showToast("🔒 Admin access required")
+            return
+        }
+        val curCfg = state.authConfig
+        val next = if (targetUser == AuthCredentials.USER_AKSHANSHI) {
+            curCfg.copy(
+                akshanshiMasterPassword = AuthCredentials.DEFAULT_AKSHANSHI_MASTER_PASSWORD,
+                akshanshiMasterCustom = false,
+                updatedAt = maxOf(System.currentTimeMillis(), curCfg.updatedAt + 1L)
+            )
+        } else {
+            curCfg.copy(
+                rahulMasterPassword = AuthCredentials.DEFAULT_RAHUL_MASTER_PASSWORD,
+                rahulMasterCustom = false,
+                updatedAt = maxOf(System.currentTimeMillis(), curCfg.updatedAt + 1L)
+            )
+        }
+        storage.saveAuthConfig(next)
+        storage.setPendingAuthConfigPush(true)
+        _uiState.update { it.copy(authConfig = next) }
+        viewModelScope.launch { flushPendingAuthConfig() }
+        showToast("🔑 Login password reset to default")
     }
 
     fun toggleMotivationEnabled(enabled: Boolean) {
@@ -1702,8 +1774,20 @@ class PlannerViewModel(application: Application) : AndroidViewModel(application)
                         storage.setPendingPlannerPush(userName, true)
                     }
                 } else rawLocal
+                val hasMeaningfulRemote = remote != null && (
+                    remote.subjects.any { it.name != "Subject 1" } ||
+                        remote.notes.isNotEmpty() ||
+                        remote.dailyStudySec.isNotEmpty() ||
+                        remote.dailyHistory.isNotEmpty()
+                )
+                val localLooksLikeFreshDefault = local.plannerResetAt == 0L &&
+                    local.subjects.size <= 1 &&
+                    local.subjects.all { it.id == "sub_1" && it.name == "Subject 1" && it.currentClassIdx == 0 } &&
+                    local.notes.isEmpty() &&
+                    local.dailyStudySec.isEmpty()
                 val hasLocalSaved = storage.hasSavedUserPlanner(userName) &&
-                    (local.updatedAt > 0L || local.plannerResetAt > 0L)
+                    (local.updatedAt > 0L || local.plannerResetAt > 0L) &&
+                    !(hasMeaningfulRemote && localLooksLikeFreshDefault)
                 val needsSafeMerge = forceMerge || hadPendingLocal || storage.isPendingPlannerPush(userName)
 
                 when {

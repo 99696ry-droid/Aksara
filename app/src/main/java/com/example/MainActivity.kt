@@ -51,10 +51,7 @@ class MainActivity : FragmentActivity() {
                 }
                 onDispose {}
             }
-            val shouldSecureWindow = uiState.isPinLocked ||
-                uiState.requiredUpdateGate != null ||
-                (uiState.activeTab == AppTab.CHAT && uiState.plannerData.security.lockChat) ||
-                (uiState.activeTab == AppTab.NOTES && uiState.plannerData.security.lockNotes)
+            val shouldSecureWindow = uiState.isPinLocked || uiState.requiredUpdateGate != null
             DisposableEffect(shouldSecureWindow) {
                 if (shouldSecureWindow) {
                     window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)

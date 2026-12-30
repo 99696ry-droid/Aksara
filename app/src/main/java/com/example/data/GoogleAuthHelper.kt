@@ -52,12 +52,23 @@ object GoogleAuthHelper {
         return VerifiedGoogleAccount(userName = resolvedUser, email = email)
     }
 
+    fun canAccountAccessTargetUser(account: VerifiedGoogleAccount?, targetUser: String): Boolean {
+        if (account == null) return false
+        return when (targetUser) {
+            AuthCredentials.USER_RAHUL -> account.userName == AuthCredentials.USER_RAHUL
+            AuthCredentials.USER_AKSHANSHI ->
+                account.userName == AuthCredentials.USER_AKSHANSHI ||
+                    account.userName == AuthCredentials.USER_RAHUL
+            else -> false
+        }
+    }
+
     fun verifyAuthorizedFirebaseUserForExpected(
         user: FirebaseUser?,
         expectedUser: String?
     ): VerifiedGoogleAccount? {
         val verified = verifyAuthorizedFirebaseUser(user) ?: return null
-        if (expectedUser != null && verified.userName != expectedUser) return null
+        if (expectedUser != null && !canAccountAccessTargetUser(verified, expectedUser)) return null
         return verified
     }
 
@@ -208,10 +219,10 @@ object GoogleAuthHelper {
                         }
                         signOutInternal(credentialManager)
                         onAuthError(reason)
-                    } else if (expectedUser != null && verified.userName != expectedUser) {
+                    } else if (expectedUser != null && !canAccountAccessTargetUser(verified, expectedUser)) {
                         val expectedEmail = AuthCredentials.authorizedEmailOf(expectedUser)
                         signOutInternal(credentialManager)
-                        onAuthError("❌ Please sign in with $expectedEmail for this Security Key.")
+                        onAuthError("❌ Please sign in with $expectedEmail to sync this account.")
                     } else {
                         onAuthorized(verified)
                     }

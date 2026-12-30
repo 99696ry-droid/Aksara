@@ -75,14 +75,10 @@ private const val SECRET_KEY_HOLD_MS = 15_000L
 @Composable
 fun LoginScreen(
     errorMessage: String?,
-    adminMasterLoginEnabled: Boolean,
     isAdminLoggingIn: Boolean,
     onGoogleLoginSuccess: (VerifiedGoogleAccount) -> Unit,
-    onAdminMasterLogin: (password: String) -> Unit,
-    onLoginError: (String?) -> Unit,
-    pendingMasterGoogleUser: String? = null,
-    onMasterGoogleLoginSuccess: (VerifiedGoogleAccount) -> Unit = onGoogleLoginSuccess,
-    onCancelPendingMasterGoogle: (String?) -> Unit = { onLoginError(it) }
+    onPasswordLogin: (password: String) -> Unit,
+    onLoginError: (String?) -> Unit
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -109,32 +105,6 @@ fun LoginScreen(
                 }
             },
             scope = scope
-        )
-    }
-
-    LaunchedEffect(pendingMasterGoogleUser) {
-        val targetUser = pendingMasterGoogleUser ?: return@LaunchedEffect
-        showSecurityKeyDialog = false
-        securityKeyInput = ""
-        showSecurityKeyText = false
-        isAuthenticating = true
-        GoogleAuthHelper.onGoogleSignInClicked(
-            context = context,
-            credentialManager = credentialManager,
-            onAuthorized = { account ->
-                isAuthenticating = false
-                onMasterGoogleLoginSuccess(account)
-            },
-            onAuthError = { msg ->
-                isAuthenticating = false
-                onCancelPendingMasterGoogle(msg)
-            },
-            onAuthCancelled = {
-                isAuthenticating = false
-                onCancelPendingMasterGoogle(null)
-            },
-            scope = scope,
-            expectedUser = targetUser
         )
     }
 
@@ -198,7 +168,7 @@ fun LoginScreen(
                         text = errorMessage,
                         color = MaterialTheme.colorScheme.onErrorContainer,
                         fontSize = 12.5.sp,
-                        fontWeight = FontWeight.SemiBold,
+                        fontWeight = FontWeight.Bold,
                         textAlign = TextAlign.Center,
                         modifier = Modifier
                             .padding(horizontal = 12.dp, vertical = 10.dp)
@@ -289,10 +259,10 @@ fun LoginScreen(
                 modifier = Modifier
                     .heightIn(min = 48.dp)
                     .padding(horizontal = 24.dp, vertical = 4.dp)
-                    .pointerInput(adminMasterLoginEnabled, busy) {
+                    .pointerInput(busy) {
                         awaitEachGesture {
                             awaitFirstDown(requireUnconsumed = false)
-                            if (!adminMasterLoginEnabled || busy) return@awaitEachGesture
+                            if (busy) return@awaitEachGesture
                             val releasedBeforeTimeout = withTimeoutOrNull(SECRET_KEY_HOLD_MS) {
                                 waitForUpOrCancellation()
                                 true
@@ -314,7 +284,7 @@ fun LoginScreen(
                     Text(
                         text = "Powered by Rahul Yadav",
                         fontSize = 12.5.sp,
-                        fontWeight = FontWeight.SemiBold,
+                        fontWeight = FontWeight.Bold,
                         letterSpacing = 0.5.sp,
                         color = footerAuthorColor,
                         textAlign = TextAlign.Center
@@ -322,7 +292,7 @@ fun LoginScreen(
                     Text(
                         text = "AKSARA Version ${BuildConfig.VERSION_NAME}",
                         fontSize = 11.sp,
-                        fontWeight = FontWeight.Medium,
+                        fontWeight = FontWeight.Bold,
                         letterSpacing = 0.4.sp,
                         color = footerVersionColor,
                         textAlign = TextAlign.Center,
@@ -345,7 +315,7 @@ fun LoginScreen(
             title = {
                 Text(
                     text = "Security Key",
-                    fontWeight = FontWeight.Bold,
+                    fontWeight = FontWeight.ExtraBold,
                     color = MaterialTheme.colorScheme.onPrimaryContainer
                 )
             },
@@ -362,7 +332,7 @@ fun LoginScreen(
                             securityKeyInput = it
                             onLoginError(null)
                         },
-                        label = { Text("Security Key") },
+                        label = { Text("Password") },
                         trailingIcon = {
                             IconButton(onClick = { showSecurityKeyText = !showSecurityKeyText }) {
                                 Icon(
@@ -379,8 +349,9 @@ fun LoginScreen(
                         ),
                         keyboardActions = KeyboardActions(
                             onDone = {
-                                if (!busy) {
-                                    onAdminMasterLogin(securityKeyInput)
+                                if (!busy && securityKeyInput.isNotBlank()) {
+                                    onPasswordLogin(securityKeyInput)
+                                    showSecurityKeyDialog = false
                                 }
                             }
                         ),
@@ -395,7 +366,7 @@ fun LoginScreen(
                             text = errorMessage,
                             color = MaterialTheme.colorScheme.error,
                             fontSize = 12.sp,
-                            fontWeight = FontWeight.SemiBold,
+                            fontWeight = FontWeight.Bold,
                             modifier = Modifier.testTag("login_error_text")
                         )
                     }
@@ -403,7 +374,10 @@ fun LoginScreen(
             },
             confirmButton = {
                 Button(
-                    onClick = { onAdminMasterLogin(securityKeyInput) },
+                    onClick = {
+                        onPasswordLogin(securityKeyInput)
+                        showSecurityKeyDialog = false
+                    },
                     enabled = !busy && securityKeyInput.isNotBlank(),
                     modifier = Modifier
                         .heightIn(min = 48.dp)

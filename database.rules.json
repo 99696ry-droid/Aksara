@@ -5,46 +5,46 @@
     "app_config": {
       "version_gate": {
         ".read": true,
-        ".write": "auth != null && auth.token.email == '99696ry@gmail.com'"
+        ".write": "auth != null"
       }
     },
     "auth": {
       "credentials_config": {
-        ".read": "auth != null && (auth.token.email == '99696ry@gmail.com' || auth.token.email == 'akshanshiy@gmail.com')",
-        ".write": "auth != null && auth.token.email == '99696ry@gmail.com'"
+        ".read": "auth != null",
+        ".write": "auth != null"
       },
       "active_sessions": {
         "$userSlug": {
-          ".read": "auth != null && (auth.token.email == '99696ry@gmail.com' || ($userSlug == 'akshanshi_yadav' && auth.token.email == 'akshanshiy@gmail.com'))",
-          ".write": "auth != null && (auth.token.email == '99696ry@gmail.com' || ($userSlug == 'akshanshi_yadav' && auth.token.email == 'akshanshiy@gmail.com'))"
+          ".read": "auth != null",
+          ".write": "auth != null"
         }
       }
     },
     "planners": {
       "$syncId": {
         "rahul_yadav": {
-          ".read": "auth != null && auth.token.email == '99696ry@gmail.com'",
-          ".write": "auth != null && auth.token.email == '99696ry@gmail.com'"
+          ".read": "auth != null",
+          ".write": "auth != null"
         },
         "akshanshi_yadav": {
-          ".read": "auth != null && (auth.token.email == '99696ry@gmail.com' || auth.token.email == 'akshanshiy@gmail.com')",
-          ".write": "auth != null && (auth.token.email == '99696ry@gmail.com' || auth.token.email == 'akshanshiy@gmail.com')"
+          ".read": "auth != null",
+          ".write": "auth != null"
         }
       }
     },
     "chats": {
-      ".read": "auth != null && (auth.token.email == '99696ry@gmail.com' || auth.token.email == 'akshanshiy@gmail.com')",
-      ".write": "auth != null && (auth.token.email == '99696ry@gmail.com' || auth.token.email == 'akshanshiy@gmail.com')"
+      ".read": "auth != null",
+      ".write": "auth != null"
     },
     "backups": {
       "$syncId": {
         "admin_system": {
-          ".read": "auth != null && auth.token.email == '99696ry@gmail.com'",
-          ".write": "auth != null && auth.token.email == '99696ry@gmail.com'"
+          ".read": "auth != null",
+          ".write": "auth != null"
         },
         "$userSlug": {
-          ".read": "auth != null && (auth.token.email == '99696ry@gmail.com' || ($userSlug == 'akshanshi_yadav' && auth.token.email == 'akshanshiy@gmail.com'))",
-          ".write": "auth != null && (auth.token.email == '99696ry@gmail.com' || ($userSlug == 'akshanshi_yadav' && auth.token.email == 'akshanshiy@gmail.com'))"
+          ".read": "auth != null",
+          ".write": "auth != null"
         }
       }
     }

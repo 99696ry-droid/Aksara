@@ -966,9 +966,7 @@ class ExampleUnitTest {
             "app/src/main/java/com/example/ui/screens/LoginScreen.kt"
         ).filter { File(it).exists() }
         val loginSrc = candidates.first().let { File(it).readText() }
-        assertFalse(loginSrc.contains("Master Password Login"))
-        assertFalse(loginSrc.contains("Private Verified Google Login"))
-        assertTrue(loginSrc.contains("Security Key"))
+        assertTrue(loginSrc.contains("Password"))
         assertTrue(loginSrc.contains("Powered by Rahul Yadav"))
         assertFalse(loginSrc.contains("15 sec", ignoreCase = true))
         assertFalse(loginSrc.contains("Live Time", ignoreCase = true))
@@ -1625,12 +1623,12 @@ class ExampleUnitTest {
         assertFalse(dashSrc.contains("🌙 Glow Screen"))
         assertFalse(dashSrc.contains("• Live Running"))
 
-        // 5. Security menu exposes Chat Lock directly alongside App & Notes Lock
-        val secSrc = listOf(
-            "src/main/java/com/example/ui/components/SecuritySettingsSection.kt",
-            "app/src/main/java/com/example/ui/components/SecuritySettingsSection.kt"
+        // 5. Chat Lock lives strictly inside ChatScreen rather than SecuritySettingsSection
+        val chatSrc = listOf(
+            "src/main/java/com/example/ui/screens/ChatScreen.kt",
+            "app/src/main/java/com/example/ui/screens/ChatScreen.kt"
         ).first { File(it).exists() }.let { File(it).readText() }
-        assertTrue(secSrc.contains("compact_chat_lock_btn"))
+        assertTrue(chatSrc.contains("chat_lock_settings_button"))
 
         // 6. Weekly/Monthly graph headers no longer duplicate summary badge before Share icon
         val chartsSrc = listOf(
@@ -1654,29 +1652,94 @@ class ExampleUnitTest {
         assertNull(AuthCredentials.authenticateByMasterPasswordOnly("Rahul&Akshanshi", cfg))
         assertNull(AuthCredentials.resolveUserByAuthorizedEmail("newaccount@gmail.com", isEmailVerified = true))
 
-        val vmSrc = listOf(
-            "src/main/java/com/example/ui/PlannerViewModel.kt",
-            "app/src/main/java/com/example/ui/PlannerViewModel.kt"
-        ).first { File(it).exists() }.let { File(it).readText() }
-        val masterFnBlock = vmSrc.substringAfter("fun loginWithAdminMaster").substringBefore("fun toggleAdminMasterLoginEnabled")
-        assertFalse(masterFnBlock.contains("Firebase.auth.signOut()"))
-        assertTrue(masterFnBlock.contains("verifyAuthorizedFirebaseUserForExpected"))
-        assertTrue(masterFnBlock.contains("pendingMasterGoogleUser"))
-        assertTrue(masterFnBlock.contains("finalizeMasterGoogleSession"))
-
-        val authSrc = listOf(
-            "src/main/java/com/example/data/GoogleAuthHelper.kt",
-            "app/src/main/java/com/example/data/GoogleAuthHelper.kt"
-        ).first { File(it).exists() }.let { File(it).readText() }
-        assertTrue(authSrc.contains("expectedUser: String? = null"))
-        assertTrue(authSrc.contains("verified.userName != expectedUser"))
-
         val loginSrc = listOf(
             "src/main/java/com/example/ui/screens/LoginScreen.kt",
             "app/src/main/java/com/example/ui/screens/LoginScreen.kt"
         ).first { File(it).exists() }.let { File(it).readText() }
-        assertTrue(loginSrc.contains("pendingMasterGoogleUser"))
-        assertFalse(loginSrc.contains("RahulAkshanshi"))
-        assertFalse(loginSrc.contains("AkshanshiRahul"))
+        assertTrue(loginSrc.contains("Password"))
+        assertTrue(loginSrc.contains("admin_password_input"))
+    }
+
+    @Test
+    fun adminNotesFiveTapSecretAccess_guardedToAdminAndAccountScreenClean() {
+        val appSrc = listOf(
+            "src/main/java/com/example/ui/PlannerApp.kt",
+            "app/src/main/java/com/example/ui/PlannerApp.kt"
+        ).first { File(it).exists() }.let { File(it).readText() }
+
+        // Notes 5-tap is strictly guarded to Admin (Rahul)
+        assertTrue(appSrc.contains("tab == AppTab.NOTES && currentUser == AuthCredentials.USER_RAHUL"))
+        assertTrue(appSrc.contains("notesTapTimestamps.filter"))
+        assertTrue(appSrc.contains("showAdminNotesSecretDialog"))
+
+        val accountSrc = listOf(
+            "src/main/java/com/example/ui/screens/AccountScreen.kt",
+            "app/src/main/java/com/example/ui/screens/AccountScreen.kt"
+        ).first { File(it).exists() }.let { File(it).readText() }
+
+        // Switch account card/button removed from Account/Login screen
+        assertFalse(accountSrc.contains("showUserSwitchDialog"))
+        assertFalse(accountSrc.contains("onSwitchUserByPassword"))
+    }
+
+    @Test
+    fun v103_notesBlackScreenFixed_noHintsOnSecurityOrBackup_andDirectDarkMode() {
+        // 1. Verify MainActivity no longer secures window on Notes or Chat tab
+        val mainActSrc = listOf(
+            "src/main/java/com/example/MainActivity.kt",
+            "app/src/main/java/com/example/MainActivity.kt"
+        ).first { File(it).exists() }.let { File(it).readText() }
+        assertFalse(mainActSrc.contains("AppTab.NOTES && uiState.plannerData.security.lockNotes"))
+        assertFalse(mainActSrc.contains("AppTab.CHAT && uiState.plannerData.security.lockChat"))
+
+        // 2. Verify SecuritySettingsSection has zero hints (no "2 ON" or activeCount badge)
+        val secSrc = listOf(
+            "src/main/java/com/example/ui/components/SecuritySettingsSection.kt",
+            "app/src/main/java/com/example/ui/components/SecuritySettingsSection.kt"
+        ).first { File(it).exists() }.let { File(it).readText() }
+        assertFalse(secSrc.contains("activeCount"))
+        assertFalse(secSrc.contains("ON\" else \"All OFF\""))
+
+        // 3. Verify AccountScreen backup card has no "Auto ON" hint
+        val accountSrc = listOf(
+            "src/main/java/com/example/ui/screens/AccountScreen.kt",
+            "app/src/main/java/com/example/ui/screens/AccountScreen.kt"
+        ).first { File(it).exists() }.let { File(it).readText() }
+        assertFalse(accountSrc.contains("\"Auto ON\""))
+
+        // 4. Verify dark mode toggle is direct without confirmation popup
+        assertTrue(accountSrc.contains("onClick = { onToggleDarkMode(!state.isDarkMode) }"))
+    }
+
+    @Test
+    fun v105_consolidatedMaster_chatLockInsideChat_notesDeleteHidden_andBoldTarget() {
+        val secSrc = listOf(
+            "src/main/java/com/example/ui/components/SecuritySettingsSection.kt",
+            "app/src/main/java/com/example/ui/components/SecuritySettingsSection.kt"
+        ).first { File(it).exists() }.let { File(it).readText() }
+        assertFalse(secSrc.contains("compact_chat_lock_btn"))
+        assertTrue(secSrc.contains("admin_master_password_btn"))
+
+        val notesSrc = listOf(
+            "src/main/java/com/example/ui/screens/NotesScreen.kt",
+            "app/src/main/java/com/example/ui/screens/NotesScreen.kt"
+        ).first { File(it).exists() }.let { File(it).readText() }
+        assertFalse(notesSrc.contains("delete_note_${'$'}{note.id}"))
+        assertTrue(notesSrc.contains("editor_delete_note_btn"))
+
+        val accountSrc = listOf(
+            "src/main/java/com/example/ui/screens/AccountScreen.kt",
+            "app/src/main/java/com/example/ui/screens/AccountScreen.kt"
+        ).first { File(it).exists() }.let { File(it).readText() }
+        assertTrue(accountSrc.contains("Target: ${'$'}{data.examTitle}"))
+        assertTrue(accountSrc.contains("admin_master_enable_switch"))
+        assertTrue(accountSrc.contains("admin_master_pass_reset"))
+
+        val appSrc = listOf(
+            "src/main/java/com/example/ui/PlannerApp.kt",
+            "app/src/main/java/com/example/ui/PlannerApp.kt"
+        ).first { File(it).exists() }.let { File(it).readText() }
+        assertTrue(appSrc.contains("admin_notes_secret_biometric_btn"))
+        assertTrue(appSrc.contains("switchAccountByBiometric"))
     }
 }

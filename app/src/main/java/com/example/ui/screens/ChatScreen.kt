@@ -486,158 +486,113 @@ fun ChatScreen(
         onDispose { onTypingChanged(false) }
     }
 
-    val wallpaperBrush = remember(isDark) {
-        if (isDark) {
-            Brush.verticalGradient(listOf(Color(0xFF0E1511), DarkWaWallpaper, Color(0xFF141E18)))
-        } else {
-            Brush.verticalGradient(listOf(Color(0xFFF6F2EA), WaWallpaper, Color(0xFFECE5D8)))
-        }
-    }
+    val wallpaperBg = if (isDark) DarkWaWallpaper else WaWallpaper
 
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .background(wallpaperBrush)
+            .background(wallpaperBg)
     ) {
-        // Neat & Clean Gradient Chat Header
+        // Clean, Lightweight Chat Header
         Surface(
-            color = Color.Transparent,
-            shadowElevation = 4.dp,
+            color = WaTealHeader,
+            shadowElevation = 1.dp,
             modifier = Modifier
                 .fillMaxWidth()
                 .testTag("whatsapp_chat_header")
         ) {
-            Box(
+            Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .background(Brush.horizontalGradient(listOf(WaTealDark, WaTealHeader)))
+                    .padding(horizontal = 12.dp, vertical = 8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
             ) {
                 Row(
                     modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 12.dp, vertical = 9.dp),
+                        .weight(1f)
+                        .padding(vertical = 2.dp, horizontal = 2.dp),
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
-                    Row(
+                    Box(
+                        modifier = Modifier
+                            .clip(CircleShape)
+                            .clickable {
+                                if (state.partnerPhoto.isNotBlank()) {
+                                    previewPhotoUrl = state.partnerPhoto
+                                } else {
+                                    showPartnerProfileDialog = true
+                                }
+                            }
+                            .testTag("chat_partner_dp")
+                    ) {
+                        UserAvatar(
+                            photoDataUrl = state.partnerPhoto,
+                            size = 40.dp,
+                            fallbackText = partnerName.take(1).uppercase(),
+                            backgroundColor = Color.White.copy(alpha = 0.22f),
+                            textColor = Color.White,
+                            borderColor = if (state.isPartnerOnline || state.isPartnerTyping) Color(0xFF4ADE80) else Color.White.copy(alpha = 0.65f)
+                        )
+                    }
+                    Column(
+                        verticalArrangement = Arrangement.spacedBy(1.dp),
                         modifier = Modifier
                             .weight(1f)
-                            .padding(vertical = 2.dp, horizontal = 2.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(9.dp)
+                            .clip(RoundedCornerShape(10.dp))
+                            .clickable { showPartnerProfileDialog = true }
+                            .testTag("chat_partner_profile_trigger")
                     ) {
-                        Box(
-                            modifier = Modifier
-                                .clip(CircleShape)
-                                .clickable {
-                                    if (state.partnerPhoto.isNotBlank()) {
-                                        previewPhotoUrl = state.partnerPhoto
-                                    } else {
-                                        showPartnerProfileDialog = true
-                                    }
-                                }
-                                .testTag("chat_partner_dp")
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(5.dp)
                         ) {
-                            UserAvatar(
-                                photoDataUrl = state.partnerPhoto,
-                                size = 42.dp,
-                                fallbackText = partnerName.take(1).uppercase(),
-                                backgroundColor = Color.White.copy(alpha = 0.22f),
-                                textColor = Color.White,
-                                borderColor = if (state.isPartnerOnline || state.isPartnerTyping) Color(0xFF4ADE80) else Color.White.copy(alpha = 0.72f)
+                            Text(
+                                text = partnerName,
+                                color = Color.White,
+                                fontWeight = FontWeight.Bold,
+                                fontSize = 15.5.sp,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.testTag("chat_partner_name")
                             )
+                            if (state.plannerData.security.lockChat) {
+                                Text(
+                                    text = "🔒",
+                                    fontSize = 10.5.sp
+                                )
+                            }
                         }
-                        Column(
-                            verticalArrangement = Arrangement.spacedBy(1.dp),
-                            modifier = Modifier
-                                .weight(1f)
-                                .clip(RoundedCornerShape(10.dp))
-                                .clickable { showPartnerProfileDialog = true }
-                                .testTag("chat_partner_profile_trigger")
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(5.dp)
                         ) {
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(5.dp)
-                            ) {
-                                Text(
-                                    text = partnerName,
-                                    color = Color.White,
-                                    fontWeight = FontWeight.ExtraBold,
-                                    fontSize = 15.5.sp,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                    modifier = Modifier.testTag("chat_partner_name")
-                                )
-                                if (state.plannerData.security.lockChat) {
-                                    Text(
-                                        text = "🔒",
-                                        fontSize = 11.sp
+                            Box(
+                                modifier = Modifier
+                                    .size(6.dp)
+                                    .clip(CircleShape)
+                                    .background(
+                                        if (state.isPartnerTyping || state.isPartnerOnline) Color(0xFF4ADE80)
+                                        else Color.White.copy(alpha = 0.45f)
                                     )
-                                }
-                            }
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(5.dp)
-                            ) {
-                                Box(
-                                    modifier = Modifier
-                                        .size(7.dp)
-                                        .clip(CircleShape)
-                                        .background(
-                                            if (state.isPartnerTyping || state.isPartnerOnline) Color(0xFF4ADE80)
-                                            else Color.White.copy(alpha = 0.45f)
-                                        )
-                                )
-                                Text(
-                                    text = when {
-                                        state.isPartnerTyping -> "typing..."
-                                        state.isPartnerOnline -> "online"
-                                        else -> "offline"
-                                    },
-                                    color = if (state.isPartnerTyping) Color(0xFF86EFAC) else Color.White.copy(alpha = 0.9f),
-                                    fontWeight = if (state.isPartnerTyping) FontWeight.Bold else FontWeight.Normal,
-                                    fontSize = 11.5.sp,
-                                    modifier = Modifier.testTag("chat_partner_status")
-                                )
-                                if (isAdminRahul && state.authConfig.userChatNotificationsDisabled) {
-                                    Surface(
-                                        color = Color.Black.copy(alpha = 0.25f),
-                                        shape = CircleShape
-                                    ) {
-                                        Text(
-                                            text = "🔕",
-                                            color = Color(0xFFFDE68A),
-                                            fontSize = 9.5.sp,
-                                            fontWeight = FontWeight.Bold,
-                                            modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.dp)
-                                        )
-                                    }
-                                }
-                            }
+                            )
+                            Text(
+                                text = when {
+                                    state.isPartnerTyping -> "typing..."
+                                    state.isPartnerOnline -> "online"
+                                    else -> "offline"
+                                },
+                                color = if (state.isPartnerTyping) Color(0xFF86EFAC) else Color.White.copy(alpha = 0.85f),
+                                fontWeight = if (state.isPartnerTyping) FontWeight.SemiBold else FontWeight.Normal,
+                                fontSize = 11.sp,
+                                modifier = Modifier.testTag("chat_partner_status")
+                            )
                         }
                     }
+                }
 
-                    Row(horizontalArrangement = Arrangement.spacedBy(0.dp), verticalAlignment = Alignment.CenterVertically) {
-                        IconButton(
-                            onClick = {
-                                if (showSearchBar) {
-                                    showSearchBar = false
-                                    searchQuery = ""
-                                } else {
-                                    showSearchBar = true
-                                }
-                            },
-                            modifier = Modifier
-                                .size(48.dp)
-                                .testTag("chat_header_search_btn")
-                        ) {
-                            Icon(
-                                imageVector = Icons.Filled.Search,
-                                contentDescription = "Search messages",
-                                tint = Color.White,
-                                modifier = Modifier.size(20.dp)
-                            )
-                        }
+                Row(horizontalArrangement = Arrangement.spacedBy(0.dp), verticalAlignment = Alignment.CenterVertically) {
                         IconButton(
                             onClick = { requestAndStartCall(CallMode.VIDEO) },
                             modifier = Modifier
@@ -678,7 +633,6 @@ fun ChatScreen(
                         }
                     }
                 }
-            }
         }
 
         // Collapsible Search & Starred Filter Strip
@@ -1110,7 +1064,7 @@ fun ChatScreen(
                 reverseLayout = true,
                 modifier = Modifier.fillMaxSize(),
                 contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp)
+                verticalArrangement = Arrangement.spacedBy(6.dp)
             ) {
                 if (reversedMessages.isEmpty()) {
                     item {
@@ -1768,19 +1722,6 @@ fun ChatScreen(
                             )
                         }
                     }
-                    if (state.partnerPhoto.isNotBlank()) {
-                        OutlinedButton(
-                            onClick = {
-                                showPartnerProfileDialog = false
-                                previewPhotoUrl = state.partnerPhoto
-                            },
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .heightIn(min = 48.dp)
-                        ) {
-                            Text("🖼️ View Full DP", fontWeight = FontWeight.Bold)
-                        }
-                    }
 
                     Row(
                         modifier = Modifier.fillMaxWidth(),
@@ -1855,24 +1796,17 @@ fun ChatScreen(
                             Row(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .padding(horizontal = 10.dp, vertical = 8.dp),
+                                    .padding(horizontal = 10.dp, vertical = 6.dp),
                                 verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                horizontalArrangement = Arrangement.SpaceBetween
                             ) {
-                                Column(modifier = Modifier.weight(1f)) {
-                                    Text(
-                                        text = "🔕 User Notification Disable",
-                                        fontWeight = FontWeight.Bold,
-                                        fontSize = 12.sp,
-                                        color = MaterialTheme.colorScheme.onPrimaryContainer
-                                    )
-                                    Text(
-                                        text = "When ON, User won't receive chat notifications, but can still send messages",
-                                        fontSize = 10.sp,
-                                        lineHeight = 13.sp,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                                    )
-                                }
+                                Text(
+                                    text = "🔕 Mute User Notifications",
+                                    fontWeight = FontWeight.Bold,
+                                    fontSize = 12.sp,
+                                    color = MaterialTheme.colorScheme.onPrimaryContainer,
+                                    modifier = Modifier.weight(1f)
+                                )
                                 Switch(
                                     checked = state.authConfig.userChatNotificationsDisabled,
                                     onCheckedChange = onToggleUserChatNotifsDisabled,
@@ -2142,8 +2076,8 @@ private fun RoundedChatBubble(
         Surface(
             color = bgColor,
             shape = bubbleShape,
-            border = if (msg.marked) BorderStroke(1.2.dp, WaMarkedBorder) else null,
-            shadowElevation = 1.5.dp,
+            border = if (msg.marked) BorderStroke(1.dp, WaMarkedBorder) else null,
+            shadowElevation = 0.5.dp,
             modifier = Modifier
                 .widthIn(min = 110.dp, max = 304.dp)
                 .combinedClickable(

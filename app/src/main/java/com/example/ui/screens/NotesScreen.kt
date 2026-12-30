@@ -765,62 +765,34 @@ fun NotesScreen(
                                             modifier = Modifier.weight(1f)
                                         )
                                     }
-                                    Row(verticalAlignment = Alignment.CenterVertically) {
-                                        IconButton(
-                                            onClick = {
-                                                pendingConfirm = NotesConfirmRequest(
-                                                    title = "✏️ Edit Note?",
-                                                    message = if (state.plannerData.security.lockNotes) {
-                                                        "Verify Notes Lock to edit \"${note.title}\"."
-                                                    } else {
-                                                        "Open \"${note.title}\" for editing?"
-                                                    },
-                                                    confirmLabel = "Yes, Edit"
-                                                ) {
-                                                    if (state.plannerData.security.lockNotes) {
-                                                        authTargetNote = note to PendingNoteAuthAction.EDIT
-                                                    } else {
-                                                        editingNote = note
-                                                    }
+                                    IconButton(
+                                        onClick = {
+                                            pendingConfirm = NotesConfirmRequest(
+                                                title = "✏️ Edit Note?",
+                                                message = if (state.plannerData.security.lockNotes) {
+                                                    "Verify Notes Lock to edit \"${note.title}\"."
+                                                } else {
+                                                    "Open \"${note.title}\" for editing?"
+                                                },
+                                                confirmLabel = "Yes, Edit"
+                                            ) {
+                                                if (state.plannerData.security.lockNotes) {
+                                                    authTargetNote = note to PendingNoteAuthAction.EDIT
+                                                } else {
+                                                    editingNote = note
                                                 }
-                                            },
-                                            modifier = Modifier
-                                                .minimumInteractiveComponentSize()
-                                                .testTag("edit_note_${note.id}")
-                                        ) {
-                                            Icon(
-                                                imageVector = Icons.Filled.Edit,
-                                                contentDescription = "Edit Note",
-                                                tint = MaterialTheme.colorScheme.primary,
-                                                modifier = Modifier.size(16.dp)
-                                            )
-                                        }
-                                        IconButton(
-                                            onClick = {
-                                                pendingConfirm = NotesConfirmRequest(
-                                                    title = "🗑️ Delete Note?",
-                                                    message = "Are you sure you want to delete \"${note.title}\"?",
-                                                    confirmLabel = "Yes, Delete",
-                                                    isDestructive = true
-                                                ) {
-                                                    if (state.plannerData.security.lockNotes) {
-                                                        authTargetNote = note to PendingNoteAuthAction.DELETE
-                                                    } else {
-                                                        onDeleteNote(note.id)
-                                                    }
-                                                }
-                                            },
-                                            modifier = Modifier
-                                                .minimumInteractiveComponentSize()
-                                                .testTag("delete_note_${note.id}")
-                                        ) {
-                                            Icon(
-                                                imageVector = Icons.Filled.Delete,
-                                                contentDescription = "Delete Note",
-                                                tint = StatusDanger,
-                                                modifier = Modifier.size(16.dp)
-                                            )
-                                        }
+                                            }
+                                        },
+                                        modifier = Modifier
+                                            .minimumInteractiveComponentSize()
+                                            .testTag("edit_note_${note.id}")
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Filled.Edit,
+                                            contentDescription = "Edit Note",
+                                            tint = MaterialTheme.colorScheme.primary,
+                                            modifier = Modifier.size(16.dp)
+                                        )
                                     }
                                 }
 
@@ -1265,6 +1237,21 @@ fun NotesScreen(
                     confirmLabel = "Save"
                 ) {
                     onUpdateNote(note.id, t, c, colorKey, NoteItem.CATEGORY_NOTE)
+                }
+            },
+            onDelete = {
+                editingNote = null
+                pendingConfirm = NotesConfirmRequest(
+                    title = "🗑️ Delete Note?",
+                    message = "Are you sure you want to delete \"${note.title}\"?",
+                    confirmLabel = "Yes, Delete",
+                    isDestructive = true
+                ) {
+                    if (state.plannerData.security.lockNotes) {
+                        authTargetNote = note to PendingNoteAuthAction.DELETE
+                    } else {
+                        onDeleteNote(note.id)
+                    }
                 }
             },
             onDismiss = { editingNote = null }
@@ -1778,6 +1765,7 @@ private fun NotesTabEditorDialog(
     initialContent: String,
     initialColorKey: String,
     onConfirm: (title: String, content: String, colorKey: String) -> Unit,
+    onDelete: (() -> Unit)? = null,
     onDismiss: () -> Unit
 ) {
     val isDark = LocalIsDarkTheme.current
@@ -1815,15 +1803,31 @@ private fun NotesTabEditorDialog(
                         fontSize = 17.sp,
                         color = MaterialTheme.colorScheme.onPrimaryContainer
                     )
-                    IconButton(
-                        onClick = onDismiss,
-                        modifier = Modifier.minimumInteractiveComponentSize()
-                    ) {
-                        Icon(
-                            imageVector = Icons.Filled.Close,
-                            contentDescription = "Close Note Editor",
-                            tint = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        if (onDelete != null) {
+                            IconButton(
+                                onClick = onDelete,
+                                modifier = Modifier
+                                    .minimumInteractiveComponentSize()
+                                    .testTag("editor_delete_note_btn")
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Filled.Delete,
+                                    contentDescription = "Delete Note",
+                                    tint = StatusDanger
+                                )
+                            }
+                        }
+                        IconButton(
+                            onClick = onDismiss,
+                            modifier = Modifier.minimumInteractiveComponentSize()
+                        ) {
+                            Icon(
+                                imageVector = Icons.Filled.Close,
+                                contentDescription = "Close Note Editor",
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
                     }
                 }
                 NotesScreenComposer(

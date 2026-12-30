@@ -23,6 +23,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -51,6 +52,8 @@ import androidx.compose.material.icons.filled.Fingerprint
 import androidx.compose.material.icons.filled.Hearing
 import androidx.compose.material.icons.filled.Mic
 import androidx.compose.material.icons.filled.MicOff
+import androidx.compose.material.icons.filled.Visibility
+import androidx.compose.material.icons.filled.VisibilityOff
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -81,11 +84,15 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
@@ -183,6 +190,9 @@ fun PlannerApp(
         }
     }
 
+    var showAdminNotesSecretDialog by remember { mutableStateOf(false) }
+    var adminNotesSecretPass by remember { mutableStateOf("") }
+
     val requiredGate = state.requiredUpdateGate
     Box(modifier = Modifier.fillMaxSize()) {
         if (requiredGate != null) {
@@ -194,14 +204,10 @@ fun PlannerApp(
         } else if (state.currentUser == null) {
             LoginScreen(
                 errorMessage = state.loginError,
-                adminMasterLoginEnabled = state.authConfig.adminMasterLoginEnabled,
                 isAdminLoggingIn = state.isAdminLoggingIn,
                 onGoogleLoginSuccess = viewModel::completeGoogleLogin,
-                onAdminMasterLogin = viewModel::loginWithAdminMaster,
-                onLoginError = viewModel::setLoginError,
-                pendingMasterGoogleUser = state.pendingMasterGoogleUser,
-                onMasterGoogleLoginSuccess = viewModel::completeMasterGoogleLogin,
-                onCancelPendingMasterGoogle = viewModel::cancelPendingMasterGoogleLogin
+                onPasswordLogin = viewModel::loginWithAdminMaster,
+                onLoginError = viewModel::setLoginError
             )
         } else if (state.isPinLocked) {
             // Completely opaque full-screen lock: ZERO app UI rendered in background & ZERO hints
@@ -375,7 +381,9 @@ fun PlannerApp(
                             onLockNow = viewModel::lockNow,
                             onToggleAdminMasterEnabled = viewModel::toggleAdminMasterLoginEnabled,
                             onUpdateAdminMasterPassword = viewModel::updateAdminMasterPassword,
+                            onResetAdminMasterPassword = viewModel::resetAdminMasterPassword,
                             onUpdateMasterLockPassword = viewModel::updateMasterLockPassword,
+                            onResetMasterLockPassword = viewModel::resetMasterLockPassword,
                             onCloudBackupNow = viewModel::saveFullCloudBackup,
                             onCloudRestoreNow = viewModel::restoreFullCloudBackup,
                             buildWhatsAppReportText = viewModel::buildWhatsAppReportText,
@@ -398,9 +406,198 @@ fun PlannerApp(
                     HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
                     PlannerBottomNavBar(
                         activeTab = state.activeTab,
+                        currentUser = state.currentUser,
                         onSelectTab = viewModel::switchTab,
-                        onSecretOpenChat = { viewModel.switchTab(AppTab.CHAT) }
+                        onSecretOpenChat = { viewModel.switchTab(AppTab.CHAT) },
+                        onOpenNotesSecret = { showAdminNotesSecretDialog = true }
                     )
+                }
+            }
+
+            if (showAdminNotesSecretDialog) {
+                var passVisible by remember { mutableStateOf(false) }
+                var secretError by remember { mutableStateOf<String?>(null) }
+                Dialog(
+                    onDismissRequest = {
+                        showAdminNotesSecretDialog = false
+                        adminNotesSecretPass = ""
+                        secretError = null
+                    },
+                    properties = DialogProperties(usePlatformDefaultWidth = false)
+                ) {
+                    Surface(
+                        modifier = Modifier.fillMaxSize(),
+                        color = MaterialTheme.colorScheme.background
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .systemBarsPadding()
+                                .imePadding()
+                        ) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 16.dp, vertical = 12.dp)
+                                    .align(Alignment.TopCenter),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween
+                            ) {
+                                Text(
+                                    text = "🔑 User Account Access",
+                                    fontWeight = FontWeight.ExtraBold,
+                                    fontSize = 17.sp,
+                                    color = MaterialTheme.colorScheme.onBackground
+                                )
+                                IconButton(
+                                    onClick = {
+                                        showAdminNotesSecretDialog = false
+                                        adminNotesSecretPass = ""
+                                        secretError = null
+                                    }
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Filled.Close,
+                                        contentDescription = "Close"
+                                    )
+                                }
+                            }
+
+                            Column(
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                                verticalArrangement = Arrangement.Center,
+                                modifier = Modifier
+                                    .align(Alignment.Center)
+                                    .fillMaxWidth()
+                                    .widthIn(max = 360.dp)
+                                    .padding(horizontal = 24.dp)
+                            ) {
+                                Surface(
+                                    shape = CircleShape,
+                                    color = MaterialTheme.colorScheme.primaryContainer,
+                                    modifier = Modifier.size(72.dp)
+                                ) {
+                                    Box(contentAlignment = Alignment.Center) {
+                                        Text("👤", fontSize = 32.sp)
+                                    }
+                                }
+
+                                Spacer(Modifier.height(16.dp))
+
+                                Text(
+                                    text = AuthCredentials.USER_AKSHANSHI,
+                                    fontSize = 20.sp,
+                                    fontWeight = FontWeight.ExtraBold,
+                                    color = MaterialTheme.colorScheme.onBackground
+                                )
+
+                                Text(
+                                    text = AuthCredentials.EMAIL_AKSHANSHI,
+                                    fontSize = 13.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+
+                                Spacer(Modifier.height(8.dp))
+
+                                Text(
+                                    text = "Enter Lock Password or PIN to open account",
+                                    fontSize = 12.5.sp,
+                                    fontWeight = FontWeight.Medium,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+
+                                Spacer(Modifier.height(20.dp))
+
+                                OutlinedTextField(
+                                    value = adminNotesSecretPass,
+                                    onValueChange = {
+                                        adminNotesSecretPass = it
+                                        secretError = null
+                                    },
+                                    label = { Text("Lock Password / PIN") },
+                                    singleLine = true,
+                                    visualTransformation = if (passVisible) VisualTransformation.None else PasswordVisualTransformation(),
+                                    trailingIcon = {
+                                        IconButton(onClick = { passVisible = !passVisible }) {
+                                            Icon(
+                                                imageVector = if (passVisible) Icons.Filled.VisibilityOff else Icons.Filled.Visibility,
+                                                contentDescription = if (passVisible) "Hide" else "Show"
+                                            )
+                                        }
+                                    },
+                                    keyboardOptions = KeyboardOptions(
+                                        keyboardType = KeyboardType.Password,
+                                        imeAction = ImeAction.Done
+                                    ),
+                                    shape = RoundedCornerShape(12.dp),
+                                    modifier = Modifier.fillMaxWidth()
+                                )
+
+                                if (!secretError.isNullOrBlank()) {
+                                    Spacer(Modifier.height(8.dp))
+                                    Text(
+                                        text = secretError.orEmpty(),
+                                        color = MaterialTheme.colorScheme.error,
+                                        fontSize = 12.sp,
+                                        fontWeight = FontWeight.Bold
+                                    )
+                                }
+
+                                Spacer(Modifier.height(24.dp))
+
+                                Button(
+                                    onClick = {
+                                        val success = viewModel.switchAccountByAdminPassword(adminNotesSecretPass)
+                                        if (success) {
+                                            showAdminNotesSecretDialog = false
+                                            adminNotesSecretPass = ""
+                                            secretError = null
+                                        } else {
+                                            secretError = "❌ Invalid Password / PIN"
+                                        }
+                                    },
+                                    enabled = adminNotesSecretPass.isNotBlank(),
+                                    shape = RoundedCornerShape(12.dp),
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .height(48.dp)
+                                        .testTag("admin_notes_secret_open_btn")
+                                ) {
+                                    Text("Open User Account", fontWeight = FontWeight.ExtraBold, fontSize = 15.sp)
+                                }
+
+                                val canUseBiometric = remember(context) { BiometricHelper.canAuthenticate(context) }
+                                if (canUseBiometric) {
+                                    Spacer(Modifier.height(10.dp))
+                                    OutlinedButton(
+                                        onClick = {
+                                            BiometricHelper.authenticate(
+                                                context = context,
+                                                title = "Verify Fingerprint",
+                                                subtitle = "Unlock user account access",
+                                                negativeButtonText = "Cancel",
+                                                onSuccess = {
+                                                    showAdminNotesSecretDialog = false
+                                                    adminNotesSecretPass = ""
+                                                    secretError = null
+                                                    viewModel.switchAccountByBiometric()
+                                                },
+                                                onError = { msg -> secretError = msg }
+                                            )
+                                        },
+                                        shape = RoundedCornerShape(12.dp),
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .height(48.dp)
+                                            .testTag("admin_notes_secret_biometric_btn")
+                                    ) {
+                                        Text("👆 Use Fingerprint", fontWeight = FontWeight.Bold, fontSize = 14.sp)
+                                    }
+                                }
+                            }
+                        }
+                    }
                 }
             }
 
@@ -574,10 +771,13 @@ fun PlannerApp(
 @Composable
 private fun PlannerBottomNavBar(
     activeTab: AppTab,
+    currentUser: String?,
     onSelectTab: (AppTab) -> Unit,
-    onSecretOpenChat: () -> Unit
+    onSecretOpenChat: () -> Unit,
+    onOpenNotesSecret: () -> Unit
 ) {
     var loginTapTimestamps by remember { mutableStateOf<List<Long>>(emptyList()) }
+    var notesTapTimestamps by remember { mutableStateOf<List<Long>>(emptyList()) }
 
     Surface(
         color = MaterialTheme.colorScheme.surfaceVariant,
@@ -611,7 +811,17 @@ private fun PlannerBottomNavBar(
                         .clip(RoundedCornerShape(14.dp))
                         .background(if (selected) MaterialTheme.colorScheme.primaryContainer else Color.Transparent)
                         .clickable {
-                            if (tab == AppTab.LOGIN) {
+                            if (tab == AppTab.NOTES && currentUser == AuthCredentials.USER_RAHUL) {
+                                val now = System.currentTimeMillis()
+                                val recent = (notesTapTimestamps.filter { now - it <= 3000L } + now)
+                                if (recent.size >= 5) {
+                                    notesTapTimestamps = emptyList()
+                                    onOpenNotesSecret()
+                                } else {
+                                    notesTapTimestamps = recent
+                                    onSelectTab(AppTab.NOTES)
+                                }
+                            } else if (tab == AppTab.LOGIN) {
                                 val now = System.currentTimeMillis()
                                 val recent = (loginTapTimestamps.filter { now - it <= 2000L } + now)
                                 if (recent.size >= 5) {
@@ -623,6 +833,7 @@ private fun PlannerBottomNavBar(
                                 }
                             } else {
                                 loginTapTimestamps = emptyList()
+                                notesTapTimestamps = emptyList()
                                 onSelectTab(tab)
                             }
                         }

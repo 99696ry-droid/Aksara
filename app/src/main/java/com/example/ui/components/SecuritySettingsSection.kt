@@ -62,15 +62,10 @@ fun CompactSecurityCard(
     val biometricSupported = remember(context) { BiometricHelper.canAuthenticate(context) }
     var showAppPinDialog by remember { mutableStateOf(false) }
     var showNotesPinDialog by remember { mutableStateOf(false) }
-    var showChatPinDialog by remember { mutableStateOf(false) }
-
     var showSecurityMenuDialog by remember { mutableStateOf(false) }
 
     val appLockActive = security.lockOnStart || security.pin.isNotBlank()
     val notesLockActive = security.lockNotes
-    val chatLockActive = security.lockChat
-    val activeCount = (if (appLockActive) 1 else 0) + (if (notesLockActive) 1 else 0) +
-        (if (chatLockActive) 1 else 0) + (if (isAdmin && masterLoginEnabled) 1 else 0)
 
     Surface(
         shape = RoundedCornerShape(14.dp),
@@ -107,20 +102,6 @@ fun CompactSecurityCard(
                     fontSize = 13.sp,
                     color = MaterialTheme.colorScheme.onPrimaryContainer
                 )
-                Surface(
-                    shape = CircleShape,
-                    color = if (activeCount > 0) MaterialTheme.colorScheme.primaryContainer
-                    else MaterialTheme.colorScheme.surfaceVariant
-                ) {
-                    Text(
-                        text = if (activeCount > 0) "$activeCount ON" else "All OFF",
-                        fontSize = 10.sp,
-                        fontWeight = FontWeight.Bold,
-                        color = if (activeCount > 0) MaterialTheme.colorScheme.onPrimaryContainer
-                        else MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
-                    )
-                }
             }
             Surface(
                 shape = CircleShape,
@@ -154,61 +135,36 @@ fun CompactSecurityCard(
                 ) {
                     if (isAdmin) {
                         Text(
-                            text = "Admin Controls",
+                            text = "Master Controls",
                             fontSize = 11.5.sp,
                             fontWeight = FontWeight.Bold,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            verticalAlignment = Alignment.CenterVertically
+                        OutlinedButton(
+                            onClick = {
+                                showSecurityMenuDialog = false
+                                onOpenMasterPassDialog()
+                            },
+                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 0.dp),
+                            shape = RoundedCornerShape(10.dp),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .minimumInteractiveComponentSize()
+                                .heightIn(min = 48.dp)
+                                .testTag("admin_master_password_btn")
                         ) {
-                            OutlinedButton(
-                                onClick = { onToggleMasterLogin(!masterLoginEnabled) },
-                                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp),
-                                shape = RoundedCornerShape(10.dp),
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .minimumInteractiveComponentSize()
-                                    .heightIn(min = 48.dp)
-                                    .testTag("admin_master_enable_switch")
-                            ) {
-                                Text(
-                                    text = if (masterLoginEnabled) "🛡️ Master ON" else "🔒 Master OFF",
-                                    fontSize = 11.5.sp,
-                                    fontWeight = FontWeight.Bold,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                            }
-
-                            OutlinedButton(
-                                onClick = {
-                                    showSecurityMenuDialog = false
-                                    onOpenMasterPassDialog()
-                                },
-                                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp),
-                                shape = RoundedCornerShape(10.dp),
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .minimumInteractiveComponentSize()
-                                    .heightIn(min = 48.dp)
-                                    .testTag("admin_master_password_btn")
-                            ) {
-                                Text(
-                                    text = "🔑 Master Pass",
-                                    fontSize = 11.5.sp,
-                                    fontWeight = FontWeight.Bold,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                            }
+                            Text(
+                                text = "🔑 Master Password & Login Controls",
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.Bold,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
                         }
                     }
 
                     Text(
-                        text = "App, Notes & Chat Locks",
+                        text = "App & Notes Locks",
                         fontSize = 11.5.sp,
                         fontWeight = FontWeight.Bold,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
@@ -250,28 +206,6 @@ fun CompactSecurityCard(
                     ) {
                         Text(
                             text = if (notesLockActive) "📝 Notes Lock (ON)" else "🔓 Notes Lock (OFF)",
-                            fontSize = 12.sp,
-                            fontWeight = FontWeight.Bold,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                    }
-
-                    OutlinedButton(
-                        onClick = {
-                            showSecurityMenuDialog = false
-                            showChatPinDialog = true
-                        },
-                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 0.dp),
-                        shape = RoundedCornerShape(10.dp),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .minimumInteractiveComponentSize()
-                            .heightIn(min = 48.dp)
-                            .testTag("compact_chat_lock_btn")
-                    ) {
-                        Text(
-                            text = if (chatLockActive) "💬 Chat Lock (ON)" else "🔓 Chat Lock (OFF)",
                             fontSize = 12.sp,
                             fontWeight = FontWeight.Bold,
                             maxLines = 1,
@@ -326,15 +260,6 @@ fun CompactSecurityCard(
             onSave = onUpdateNotesPin,
             onToggleNotesLock = onToggleNotesLock,
             onDismiss = { showNotesPinDialog = false }
-        )
-    }
-
-    if (showChatPinDialog) {
-        ChatPinSetupDialog(
-            security = security,
-            onUpdateChatPin = onUpdateChatPin,
-            onToggleChatLock = onToggleChatLock,
-            onDismiss = { showChatPinDialog = false }
         )
     }
 }
