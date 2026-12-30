@@ -39,32 +39,51 @@ jobs:
           echo "tag_name=v${VERSION_NAME}" >> "$GITHUB_OUTPUT"
           echo "apk_name=AKSARA-v${VERSION_NAME}.apk" >> "$GITHUB_OUTPUT"
 
+      - name: Ensure debug keystore exists for CI checks
+        run: |
+          if [ ! -f debug.keystore ] && [ -f debug.keystore.base64 ]; then
+            base64 -d debug.keystore.base64 > debug.keystore
+          fi
+
       - name: Run unit tests
         run: ./gradlew :app:testDebugUnitTest --no-daemon
 
       - name: Prepare release signing keystore
         env:
           KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
-          STORE_PASSWORD: ${{ secrets.STORE_PASSWORD }}
-          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+          SECRET_STORE_PASSWORD: ${{ secrets.STORE_PASSWORD }}
+          SECRET_KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
         run: |
-          if [ -n "$KEYSTORE_BASE64" ]; then
-            echo "$KEYSTORE_BASE64" | base64 --decode > "${{ github.workspace }}/my-upload-key.jks"
-          fi
-          if [ ! -f "${{ github.workspace }}/my-upload-key.jks" ]; then
-            echo "::error::Release keystore my-upload-key.jks not found."
-            exit 1
-          fi
-          if [ -z "$STORE_PASSWORD" ] || [ -z "$KEY_PASSWORD" ]; then
-            echo "::error::Add STORE_PASSWORD and KEY_PASSWORD in GitHub Repo Settings -> Secrets and variables -> Actions."
+          if [ -n "$SECRET_STORE_PASSWORD" ] && [ -n "$SECRET_KEY_PASSWORD" ]; then
+            if [ -n "$KEYSTORE_BASE64" ]; then
+              echo "$KEYSTORE_BASE64" | base64 -d > "${{ runner.temp }}/release-upload.jks"
+              RESOLVED_KEYSTORE="${{ runner.temp }}/release-upload.jks"
+            elif [ -f "${{ github.workspace }}/my-upload-key.jks" ]; then
+              RESOLVED_KEYSTORE="${{ github.workspace }}/my-upload-key.jks"
+            else
+              echo "::error::Custom secrets are set, but neither KEYSTORE_BASE64 nor my-upload-key.jks was found."
+              exit 1
+            fi
+            echo "KEYSTORE_PATH=${RESOLVED_KEYSTORE}" >> "$GITHUB_ENV"
+            echo "STORE_PASSWORD=${SECRET_STORE_PASSWORD}" >> "$GITHUB_ENV"
+            echo "KEY_PASSWORD=${SECRET_KEY_PASSWORD}" >> "$GITHUB_ENV"
+          elif [ -f debug.keystore ]; then
+            cp debug.keystore "${{ runner.temp }}/ci-release.jks"
+            keytool -changealias \
+              -alias androiddebugkey \
+              -destalias upload \
+              -keystore "${{ runner.temp }}/ci-release.jks" \
+              -storepass android \
+              -keypass android
+            echo "KEYSTORE_PATH=${{ runner.temp }}/ci-release.jks" >> "$GITHUB_ENV"
+            echo "STORE_PASSWORD=android" >> "$GITHUB_ENV"
+            echo "KEY_PASSWORD=android" >> "$GITHUB_ENV"
+          else
+            echo "::error::No signing keystore available (add STORE_PASSWORD & KEY_PASSWORD secrets or keep debug.keystore.base64)."
             exit 1
           fi
 
       - name: Build signed Release APK
-        env:
-          KEYSTORE_PATH: ${{ github.workspace }}/my-upload-key.jks
-          STORE_PASSWORD: ${{ secrets.STORE_PASSWORD }}
-          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
         run: ./gradlew :app:assembleRelease --no-daemon
 
       - name: Package named Release APK
