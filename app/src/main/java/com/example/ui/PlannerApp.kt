@@ -183,10 +183,13 @@ fun PlannerApp(
         }
     }
 
-    if (state.currentUser != null && state.activeTab != AppTab.DASHBOARD && !state.isPinLocked) {
+    if (state.currentUser != null && !state.isPinLocked && (state.activeTab != AppTab.DASHBOARD || state.isViewingUserFromAdmin)) {
         BackHandler {
-            val backTarget = if (state.activeTab == AppTab.CHAT) AppTab.LOGIN else AppTab.DASHBOARD
-            viewModel.switchTab(backTarget)
+            when {
+                state.activeTab == AppTab.CHAT -> viewModel.switchTab(AppTab.LOGIN)
+                state.activeTab == AppTab.DASHBOARD && state.isViewingUserFromAdmin -> viewModel.returnToAdminFromSecretSwitch()
+                else -> viewModel.switchTab(AppTab.DASHBOARD)
+            }
         }
     }
 
@@ -425,6 +428,11 @@ fun PlannerApp(
                     },
                     properties = DialogProperties(usePlatformDefaultWidth = false)
                 ) {
+                    BackHandler {
+                        showAdminNotesSecretDialog = false
+                        adminNotesSecretPass = ""
+                        secretError = null
+                    }
                     Surface(
                         modifier = Modifier.fillMaxSize(),
                         color = MaterialTheme.colorScheme.background

@@ -27,8 +27,8 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Bedtime
 import androidx.compose.material.icons.filled.CalendarMonth
 import androidx.compose.material.icons.filled.CloudDone
 import androidx.compose.material.icons.filled.CloudOff
@@ -62,6 +62,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
@@ -189,15 +190,27 @@ fun DashboardScreen(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
-                        UserAvatar(photoDataUrl = data.profile.photo, size = 32.dp)
-                        Text(
-                            text = data.examTitle,
-                            fontWeight = FontWeight.ExtraBold,
-                            fontSize = 14.sp,
-                            color = MaterialTheme.colorScheme.onPrimaryContainer,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
+                        UserAvatar(photoDataUrl = data.profile.photo, size = 34.dp)
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = data.profile.name.ifBlank { state.currentUser.orEmpty() },
+                                fontWeight = FontWeight.Black,
+                                fontSize = 14.5.sp,
+                                lineHeight = 16.sp,
+                                color = MaterialTheme.colorScheme.onPrimaryContainer,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            Text(
+                                text = data.examTitle,
+                                fontWeight = FontWeight.ExtraBold,
+                                fontSize = 11.5.sp,
+                                lineHeight = 13.sp,
+                                color = MaterialTheme.colorScheme.primary,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
                     }
                     Row(
                         horizontalArrangement = Arrangement.spacedBy(0.dp),
@@ -250,43 +263,6 @@ fun DashboardScreen(
                                         imageVector = syncIcon,
                                         contentDescription = syncDesc,
                                         tint = syncTint,
-                                        modifier = Modifier.size(18.dp)
-                                    )
-                                }
-                            }
-                        }
-
-                        // Glow Screen symbol right beside Lock
-                        val glowBg = if (isTimerRunning) {
-                            Color(0xFF0E1712)
-                        } else {
-                            MaterialTheme.colorScheme.tertiaryContainer
-                        }
-                        val glowTint = if (isTimerRunning) {
-                            Color(0xFF4ADE80)
-                        } else {
-                            StatusWarning
-                        }
-                        val glowBorder = if (isTimerRunning) {
-                            Color(0xFF4ADE80).copy(alpha = 0.7f)
-                        } else {
-                            StatusWarningBorder.copy(alpha = 0.75f)
-                        }
-                        IconButton(
-                            onClick = { onOpenBlackTimer() },
-                            modifier = Modifier.testTag("open_black_timer_btn")
-                        ) {
-                            Surface(
-                                color = glowBg,
-                                shape = CircleShape,
-                                border = BorderStroke(1.dp, glowBorder),
-                                modifier = Modifier.size(32.dp)
-                            ) {
-                                Box(contentAlignment = Alignment.Center) {
-                                    Icon(
-                                        imageVector = Icons.Filled.Bedtime,
-                                        contentDescription = "Glow Screen Timer",
-                                        tint = glowTint,
                                         modifier = Modifier.size(18.dp)
                                     )
                                 }
@@ -435,6 +411,9 @@ fun DashboardScreen(
                                     .weight(1f)
                                     .fillMaxHeight()
                                     .heightIn(min = 82.dp)
+                                    .pointerInput(Unit) {
+                                        detectTapGestures(onDoubleTap = { onOpenBlackTimer() })
+                                    }
                                     .testTag("stopwatch_card_box")
                             ) {
                                 Column(

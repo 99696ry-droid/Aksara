@@ -1617,7 +1617,8 @@ class ExampleUnitTest {
             "app/src/main/java/com/example/ui/screens/DashboardScreen.kt"
         ).first { File(it).exists() }.let { File(it).readText() }
         assertTrue(dashSrc.contains("dashboard_sync_button"))
-        assertTrue(dashSrc.contains("open_black_timer_btn"))
+        assertFalse(dashSrc.contains("open_black_timer_btn"))
+        assertTrue(dashSrc.contains("detectTapGestures(onDoubleTap = { onOpenBlackTimer() })"))
         assertTrue(dashSrc.contains("dashboard_lock_button"))
         assertTrue(dashSrc.contains("dashboard_calendar_button"))
         assertFalse(dashSrc.contains("🌙 Glow Screen"))
@@ -1741,5 +1742,34 @@ class ExampleUnitTest {
         ).first { File(it).exists() }.let { File(it).readText() }
         assertTrue(appSrc.contains("admin_notes_secret_biometric_btn"))
         assertTrue(appSrc.contains("switchAccountByBiometric"))
+    }
+
+    @Test
+    fun v106_glowDoubleTap_batteryFriendly_boldHeader_plannerFab_andBackReturn() {
+        val mainActSrc = listOf(
+            "src/main/java/com/example/MainActivity.kt",
+            "app/src/main/java/com/example/MainActivity.kt"
+        ).first { File(it).exists() }.let { File(it).readText() }
+        assertTrue(mainActSrc.contains("val showOverLockForTimer = keepAwakeForGlow"))
+
+        val glowSrc = listOf(
+            "src/main/java/com/example/ui/components/BlackScreenTimerOverlay.kt",
+            "app/src/main/java/com/example/ui/components/BlackScreenTimerOverlay.kt"
+        ).first { File(it).exists() }.let { File(it).readText() }
+        assertFalse(glowSrc.contains("rememberInfiniteTransition"))
+        assertTrue(glowSrc.contains("detectTapGestures(onDoubleTap = { onExit() })"))
+
+        val plannerSrc = listOf(
+            "src/main/java/com/example/ui/screens/PlannerScreen.kt",
+            "app/src/main/java/com/example/ui/screens/PlannerScreen.kt"
+        ).first { File(it).exists() }.let { File(it).readText() }
+        assertTrue(plannerSrc.contains("SmallFloatingActionButton"))
+        assertFalse(plannerSrc.contains("Add items and activate on Dashboard anytime"))
+
+        val appSrc = listOf(
+            "src/main/java/com/example/ui/PlannerApp.kt",
+            "app/src/main/java/com/example/ui/PlannerApp.kt"
+        ).first { File(it).exists() }.let { File(it).readText() }
+        assertTrue(appSrc.contains("returnToAdminFromSecretSwitch"))
     }
 }

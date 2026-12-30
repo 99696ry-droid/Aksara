@@ -61,7 +61,7 @@ class MainActivity : FragmentActivity() {
                 onDispose {}
             }
             val keepAwakeForGlow = uiState.isBlackTimerVisible && uiState.currentUser != null && !uiState.isPinLocked
-            val showOverLockForTimer = uiState.isBlackTimerVisible || uiState.plannerData.timerSession.running
+            val showOverLockForTimer = keepAwakeForGlow
             DisposableEffect(keepAwakeForGlow, showOverLockForTimer) {
                 if (keepAwakeForGlow) {
                     window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)

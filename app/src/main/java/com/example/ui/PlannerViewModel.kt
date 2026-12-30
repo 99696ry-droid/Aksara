@@ -150,6 +150,7 @@ data class PlannerUiState(
     val isAdminLoggingIn: Boolean = false,
     val pendingMasterGoogleUser: String? = null,
     val isBlackTimerVisible: Boolean = false,
+    val isViewingUserFromAdmin: Boolean = false,
     val activeDeviceSlots: Map<String, DeviceSessionSlot> = emptyMap(),
     val lastCloudBackupAt: Long = 0L,
     val isBackupBusy: Boolean = false,
@@ -792,6 +793,7 @@ class PlannerViewModel(application: Application) : AndroidViewModel(application)
             val targetUser = if (isRahulAdmin) AuthCredentials.USER_AKSHANSHI else AuthCredentials.USER_RAHUL
             storage.saveActiveSessionUser(targetUser)
             storage.saveActiveSessionMethod("google")
+            _uiState.update { it.copy(isViewingUserFromAdmin = isRahulAdmin) }
             enterSession(
                 userName = targetUser,
                 freshLogin = true,
@@ -799,6 +801,23 @@ class PlannerViewModel(application: Application) : AndroidViewModel(application)
                 loginMethod = "google"
             )
             showToast("✅ Switched to $targetUser")
+        }
+    }
+
+    fun returnToAdminFromSecretSwitch() {
+        if (!_uiState.value.isViewingUserFromAdmin) return
+        viewModelScope.launch {
+            val targetUser = AuthCredentials.USER_RAHUL
+            storage.saveActiveSessionUser(targetUser)
+            storage.saveActiveSessionMethod("google")
+            _uiState.update { it.copy(isViewingUserFromAdmin = false) }
+            enterSession(
+                userName = targetUser,
+                freshLogin = true,
+                verifiedEmail = AuthCredentials.authorizedEmailOf(targetUser),
+                loginMethod = "google"
+            )
+            switchTab(AppTab.NOTES)
         }
     }
 

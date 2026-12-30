@@ -1,17 +1,10 @@
 package com.example.ui.components
 
 import androidx.activity.compose.BackHandler
-import androidx.compose.animation.core.FastOutSlowInEasing
-import androidx.compose.animation.core.RepeatMode
-import androidx.compose.animation.core.animateFloat
-import androidx.compose.animation.core.infiniteRepeatable
-import androidx.compose.animation.core.rememberInfiniteTransition
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -22,18 +15,16 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.systemBarsPadding
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -42,6 +33,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shadow
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
@@ -52,6 +44,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.data.PlannerFormatting
 import java.util.Calendar
+import java.util.Locale
 
 @Composable
 fun BlackScreenTimerOverlay(
@@ -66,16 +59,9 @@ fun BlackScreenTimerOverlay(
 ) {
     BackHandler(onBack = onExit)
 
-    val glowColor = if (isRunning) Color(0xFF4ADE80) else Color(0xFFFBBF24)
-    val glowAlphaAnim by rememberInfiniteTransition(label = "aod_glow").animateFloat(
-        initialValue = 0.22f,
-        targetValue = 0.45f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = 2600, easing = FastOutSlowInEasing),
-            repeatMode = RepeatMode.Reverse
-        ),
-        label = "aod_alpha"
-    )
+    // Sleek, eye-friendly OLED colors (static draw — zero 60fps animation for low battery usage)
+    val glowColor = if (isRunning) Color(0xFF22D3EE) else Color(0xFFF59E0B)
+    val accentColor = if (isRunning) Color(0xFF34D399) else Color(0xFFFBBF24)
 
     // Subtle anti-burn-in offset changing once per minute
     val minuteSlot = remember(liveClockMillis / 60_000L) {
@@ -94,7 +80,7 @@ fun BlackScreenTimerOverlay(
             hh24 > 12 -> hh24 - 12
             else -> hh24
         }
-        String.format("%02d:%02d %s", hh12, mm, ampm)
+        String.format(Locale.US, "%02d:%02d %s", hh12, mm, ampm)
     }
 
     val targetSec = (targetHours * 3600.0).toLong().coerceAtLeast(1800L)
@@ -106,23 +92,21 @@ fun BlackScreenTimerOverlay(
         modifier = Modifier
             .fillMaxSize()
             .background(Color.Black)
-            .clickable(
-                interactionSource = remember { MutableInteractionSource() },
-                indication = null,
-                onClick = {}
-            )
+            .pointerInput(Unit) {
+                detectTapGestures(onDoubleTap = { onExit() })
+            }
             .systemBarsPadding()
             .testTag("black_screen_glow_timer")
     ) {
-        // Pulsing ambient OLED glow behind the timer digits
+        // Static soft ambient OLED halo behind timer digits (battery-friendly)
         Canvas(modifier = Modifier.fillMaxSize()) {
             val center = Offset(size.width / 2f + driftX * 2f, size.height * 0.46f + driftY * 2f)
-            val radius = size.minDimension * 0.56f
+            val radius = size.minDimension * 0.54f
             drawCircle(
                 brush = Brush.radialGradient(
                     colors = listOf(
-                        glowColor.copy(alpha = glowAlphaAnim * 0.42f),
-                        glowColor.copy(alpha = glowAlphaAnim * 0.10f),
+                        glowColor.copy(alpha = 0.14f),
+                        accentColor.copy(alpha = 0.04f),
                         Color.Transparent
                     ),
                     center = center,
@@ -151,12 +135,12 @@ fun BlackScreenTimerOverlay(
                     fontSize = 14.sp,
                     fontFamily = FontFamily.Monospace,
                     fontWeight = FontWeight.Medium,
-                    color = Color(0xFF9CA3AF)
+                    color = Color(0xFF94A3B8)
                 )
                 Surface(
                     shape = CircleShape,
                     color = glowColor.copy(alpha = 0.10f),
-                    border = BorderStroke(1.dp, glowColor.copy(alpha = 0.38f))
+                    border = BorderStroke(1.dp, glowColor.copy(alpha = 0.40f))
                 ) {
                     Text(
                         text = if (isRunning) "● FOCUS ACTIVE" else "⏸ PAUSED",
@@ -177,8 +161,8 @@ fun BlackScreenTimerOverlay(
                 Text(
                     text = subjectName?.takeIf { it.isNotBlank() } ?: "Free Study Session",
                     fontSize = 17.sp,
-                    fontWeight = FontWeight.SemiBold,
-                    color = Color(0xFFE5E7EB).copy(alpha = 0.88f),
+                    fontWeight = FontWeight.Bold,
+                    color = Color(0xFFE2E8F0).copy(alpha = 0.90f),
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
@@ -192,9 +176,9 @@ fun BlackScreenTimerOverlay(
                         fontWeight = FontWeight.ExtraBold,
                         letterSpacing = 2.sp,
                         shadow = Shadow(
-                            color = glowColor.copy(alpha = 0.85f),
+                            color = glowColor.copy(alpha = 0.72f),
                             offset = Offset.Zero,
-                            blurRadius = 38f
+                            blurRadius = 32f
                         )
                     ),
                     maxLines = 1,
@@ -208,28 +192,30 @@ fun BlackScreenTimerOverlay(
                 Column(
                     horizontalAlignment = Alignment.CenterHorizontally,
                     verticalArrangement = Arrangement.spacedBy(6.dp),
-                    modifier = Modifier.widthIn(max = 280.dp).fillMaxWidth()
+                    modifier = Modifier
+                        .widthIn(max = 280.dp)
+                        .fillMaxWidth()
                 ) {
                     Box(
                         modifier = Modifier
                             .fillMaxWidth()
                             .height(5.dp)
                             .clip(CircleShape)
-                            .background(Color(0xFF1F2937))
+                            .background(Color(0xFF1E293B))
                     ) {
                         Box(
                             modifier = Modifier
                                 .fillMaxWidth(progress)
                                 .height(5.dp)
                                 .clip(CircleShape)
-                                .background(glowColor)
+                                .background(accentColor)
                         )
                     }
                     Text(
                         text = "Today: ${PlannerFormatting.formatHMS(todayTotalSeconds)} / ${targetLabel}h ($pct%)",
                         fontSize = 11.5.sp,
                         fontFamily = FontFamily.Monospace,
-                        color = Color(0xFF9CA3AF)
+                        color = Color(0xFF94A3B8)
                     )
                 }
             }
@@ -262,10 +248,10 @@ fun BlackScreenTimerOverlay(
                 OutlinedButton(
                     onClick = onExit,
                     shape = RoundedCornerShape(14.dp),
-                    border = BorderStroke(1.dp, Color(0xFF374151)),
+                    border = BorderStroke(1.dp, Color(0xFF334155)),
                     colors = ButtonDefaults.outlinedButtonColors(
-                        containerColor = Color(0xFF111827),
-                        contentColor = Color(0xFFD1D5DB)
+                        containerColor = Color(0xFF0F172A),
+                        contentColor = Color(0xFFCBD5E1)
                     ),
                     modifier = Modifier
                         .minimumInteractiveComponentSize()
@@ -273,7 +259,7 @@ fun BlackScreenTimerOverlay(
                         .testTag("black_timer_exit_btn")
                 ) {
                     Text(
-                        text = "Exit Glow",
+                        text = "Exit",
                         fontSize = 13.sp,
                         fontWeight = FontWeight.Bold
                     )
