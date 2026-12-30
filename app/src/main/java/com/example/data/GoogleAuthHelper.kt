@@ -52,6 +52,15 @@ object GoogleAuthHelper {
         return VerifiedGoogleAccount(userName = resolvedUser, email = email)
     }
 
+    fun verifyAuthorizedFirebaseUserForExpected(
+        user: FirebaseUser?,
+        expectedUser: String?
+    ): VerifiedGoogleAccount? {
+        val verified = verifyAuthorizedFirebaseUser(user) ?: return null
+        if (expectedUser != null && verified.userName != expectedUser) return null
+        return verified
+    }
+
     fun attemptAutoSignIn(
         context: Context,
         credentialManager: CredentialManager,
@@ -133,7 +142,8 @@ object GoogleAuthHelper {
         onAuthorized: (VerifiedGoogleAccount) -> Unit,
         onAuthError: (String) -> Unit,
         scope: CoroutineScope,
-        onAuthCancelled: () -> Unit = {}
+        onAuthCancelled: () -> Unit = {},
+        expectedUser: String? = null
     ) {
         val activity = context.findActivity() ?: run {
             onAuthError("⚠️ Unable to open sign-in. Please reopen the app.")
@@ -145,13 +155,43 @@ object GoogleAuthHelper {
             onAuthError("⚠️ Google Sign-In is temporarily unavailable.")
             return
         }
-        val signInOption = GetSignInWithGoogleOption.Builder(serverClientId = clientId).build()
-        val request = GetCredentialRequest.Builder()
-            .addCredentialOption(signInOption)
-            .build()
 
         scope.launch {
             try {
+                // For Security Key pairing, first attempt fast auto-select with already-authorized accounts
+                if (expectedUser != null && clientId.isNotBlank()) {
+                    val autoOption = GetGoogleIdOption.Builder()
+                        .setFilterByAuthorizedAccounts(true)
+                        .setServerClientId(clientId)
+                        .setAutoSelectEnabled(true)
+                        .build()
+                    val autoRequest = GetCredentialRequest.Builder()
+                        .addCredentialOption(autoOption)
+                        .build()
+                    val autoMatched = try {
+                        val autoCred = credentialManager.getCredential(activity, autoRequest).credential
+                        if (autoCred is CustomCredential && autoCred.type == TYPE_GOOGLE_ID_TOKEN_CREDENTIAL) {
+                            val token = GoogleIdTokenCredential.createFrom(autoCred.data).idToken
+                            val authResult = Firebase.auth
+                                .signInWithCredential(GoogleAuthProvider.getCredential(token, null))
+                                .await()
+                            verifyAuthorizedFirebaseUserForExpected(authResult.user, expectedUser)
+                        } else null
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (_: Exception) {
+                        null
+                    }
+                    if (autoMatched != null) {
+                        onAuthorized(autoMatched)
+                        return@launch
+                    }
+                }
+
+                val signInOption = GetSignInWithGoogleOption.Builder(serverClientId = clientId).build()
+                val request = GetCredentialRequest.Builder()
+                    .addCredentialOption(signInOption)
+                    .build()
                 val cred = credentialManager.getCredential(activity, request).credential
                 if (cred is CustomCredential && cred.type == TYPE_GOOGLE_ID_TOKEN_CREDENTIAL) {
                     val token = GoogleIdTokenCredential.createFrom(cred.data).idToken
@@ -160,9 +200,7 @@ object GoogleAuthHelper {
                         .await()
                     val fbUser = authResult.user
                     val verified = verifyAuthorizedFirebaseUser(fbUser)
-                    if (verified != null) {
-                        onAuthorized(verified)
-                    } else {
+                    if (verified == null) {
                         val reason = if (fbUser != null && !fbUser.isEmailVerified) {
                             "❌ Email is not verified. Please sign in with a verified Gmail account."
                         } else {
@@ -170,6 +208,12 @@ object GoogleAuthHelper {
                         }
                         signOutInternal(credentialManager)
                         onAuthError(reason)
+                    } else if (expectedUser != null && verified.userName != expectedUser) {
+                        val expectedEmail = AuthCredentials.authorizedEmailOf(expectedUser)
+                        signOutInternal(credentialManager)
+                        onAuthError("❌ Please sign in with $expectedEmail for this Security Key.")
+                    } else {
+                        onAuthorized(verified)
                     }
                 } else {
                     onAuthError("⚠️ Google credential is invalid. Please try again.")

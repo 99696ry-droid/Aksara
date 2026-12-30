@@ -236,4 +236,48 @@ class PlannerStorage(context: Context) {
             .remove("aksara_notified_call_ids_v1")
             .commit()
     }
+
+    fun loadLastTargetNotifiedDate(userName: String): String {
+        return sessionPrefs.getString("aksara_target_notified_${AuthCredentials.slugOf(userName)}", "") ?: ""
+    }
+
+    fun saveLastTargetNotifiedDate(userName: String, dateIso: String) {
+        sessionPrefs.edit()
+            .putString("aksara_target_notified_${AuthCredentials.slugOf(userName)}", dateIso)
+            .apply()
+    }
+
+    fun loadLastMotivationNotifiedAt(): Long {
+        return sessionPrefs.getLong("aksara_last_motivation_ms_v1", 0L)
+    }
+
+    fun saveLastMotivationNotifiedAt(millis: Long) {
+        sessionPrefs.edit().putLong("aksara_last_motivation_ms_v1", millis).apply()
+    }
+
+    fun loadLastMotivationQuoteIndex(): Int {
+        return sessionPrefs.getInt("aksara_last_motivation_idx_v1", 0)
+    }
+
+    fun saveLastMotivationQuoteIndex(index: Int) {
+        sessionPrefs.edit().putInt("aksara_last_motivation_idx_v1", index).apply()
+    }
+
+    fun cleanupLegacyUnusedPrefs() {
+        if (sessionPrefs.getBoolean("aksara_storage_cleanup_v102", false)) return
+        val editor = prefs.edit()
+        val obsoletePrefixes = listOf(
+            "civilJePlannerV1_", "civilJePlannerV2_", "civilJePlannerV3_",
+            "civilJePlannerV4_", "civilJePlannerV5_", "dual_user_planner_chat_v1",
+            "dual_user_planner_chat_v2", "dual_user_planner_chat_v3", "dual_user_planner_chat_v4",
+            "legacy_web_", "temp_upload_", "pdf_cache_", "screenshot_cache_"
+        )
+        prefs.all.keys.forEach { key ->
+            if (obsoletePrefixes.any { prefix -> key.startsWith(prefix) }) {
+                editor.remove(key)
+            }
+        }
+        editor.apply()
+        sessionPrefs.edit().putBoolean("aksara_storage_cleanup_v102", true).apply()
+    }
 }

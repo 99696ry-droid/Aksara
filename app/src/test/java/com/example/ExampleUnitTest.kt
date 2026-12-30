@@ -1552,4 +1552,131 @@ class ExampleUnitTest {
         ).first { File(it).exists() }.let { File(it).readText() }
         assertTrue(mainActSrc.contains("FLAG_SECURE"))
     }
+
+    @Test
+    fun v102_motivationConfig_deviceSlots_adminBackup_andGraphHeaders() {
+        // 1. AuthConfig motivation quote defaults & codec contract
+        val cfg = AuthConfig(
+            motivationEnabled = false,
+            motivationIntervalMinutes = 120,
+            motivationQuotes = listOf("Focus beats fatigue.", "Finish today's target!"),
+            updatedAt = 99_000L
+        )
+        assertFalse(cfg.motivationEnabled)
+        assertEquals(120, cfg.motivationIntervalMinutes)
+        assertEquals(listOf("Focus beats fatigue.", "Finish today's target!"), cfg.motivationQuotes)
+        val modelsSrc = listOf(
+            "src/main/java/com/example/data/PlannerModels.kt",
+            "app/src/main/java/com/example/data/PlannerModels.kt"
+        ).first { File(it).exists() }.let { File(it).readText() }
+        assertTrue(modelsSrc.contains("put(\"motivationEnabled\""))
+        assertTrue(modelsSrc.contains("put(\"motivationIntervalMinutes\""))
+        assertTrue(modelsSrc.contains("put(\"motivationQuotes\""))
+
+        // 2. DeviceSessionGuard allows max 2 slots (1 google + 1 admin_master) and blocks duplicate active device in same slot
+        val now = 1_000_000L
+        val slotGoogle = com.example.data.DeviceSessionSlot(
+            method = com.example.data.DeviceSessionGuard.SLOT_GOOGLE,
+            deviceId = "dev_phone_1",
+            updatedAt = now - 60_000L
+        )
+        val slotMaster = com.example.data.DeviceSessionSlot(
+            method = com.example.data.DeviceSessionGuard.SLOT_MASTER,
+            deviceId = "dev_tablet_2",
+            updatedAt = now - 60_000L
+        )
+        assertTrue(com.example.data.DeviceSessionGuard.isSlotAllowed(slotGoogle, "dev_phone_1", now))
+        assertFalse(com.example.data.DeviceSessionGuard.isSlotAllowed(slotGoogle, "dev_other_3", now))
+        assertTrue(com.example.data.DeviceSessionGuard.isSlotAllowed(slotGoogle, "dev_other_3", now + 20L * 60_000L))
+        assertEquals(
+            2,
+            com.example.data.DeviceSessionGuard.countActiveSlots(
+                mapOf(slotGoogle.method to slotGoogle, slotMaster.method to slotMaster),
+                now
+            )
+        )
+
+        // 3. Version gate blocks v1.0.1 (code 2) when v1.0.2 (code 3) is active
+        val v102Gate = AppUpdateGateConfig(
+            minSupportedVersionCode = 3,
+            latestVersionCode = 3,
+            latestVersionName = "v1.0.2",
+            forceUpdate = true
+        )
+        assertTrue(AppUpdateChecker.isUpdateRequired(2, "1.0.1", v102Gate))
+        assertFalse(AppUpdateChecker.isUpdateRequired(3, "1.0.2", v102Gate))
+
+        // 4. Backup card is strictly gated to Admin in AccountScreen
+        val accountSrc = listOf(
+            "src/main/java/com/example/ui/screens/AccountScreen.kt",
+            "app/src/main/java/com/example/ui/screens/AccountScreen.kt"
+        ).first { File(it).exists() }.let { File(it).readText() }
+        assertTrue(accountSrc.contains("if (isAdminRahul) item {"))
+        assertFalse(accountSrc.contains("account_motivation_card"))
+
+        val dashSrc = listOf(
+            "src/main/java/com/example/ui/screens/DashboardScreen.kt",
+            "app/src/main/java/com/example/ui/screens/DashboardScreen.kt"
+        ).first { File(it).exists() }.let { File(it).readText() }
+        assertTrue(dashSrc.contains("dashboard_sync_button"))
+        assertTrue(dashSrc.contains("open_black_timer_btn"))
+        assertTrue(dashSrc.contains("dashboard_lock_button"))
+        assertTrue(dashSrc.contains("dashboard_calendar_button"))
+        assertFalse(dashSrc.contains("🌙 Glow Screen"))
+        assertFalse(dashSrc.contains("• Live Running"))
+
+        // 5. Security menu exposes Chat Lock directly alongside App & Notes Lock
+        val secSrc = listOf(
+            "src/main/java/com/example/ui/components/SecuritySettingsSection.kt",
+            "app/src/main/java/com/example/ui/components/SecuritySettingsSection.kt"
+        ).first { File(it).exists() }.let { File(it).readText() }
+        assertTrue(secSrc.contains("compact_chat_lock_btn"))
+
+        // 6. Weekly/Monthly graph headers no longer duplicate summary badge before Share icon
+        val chartsSrc = listOf(
+            "src/main/java/com/example/ui/components/StudyChartsSection.kt",
+            "app/src/main/java/com/example/ui/components/StudyChartsSection.kt"
+        ).first { File(it).exists() }.let { File(it).readText() }
+        assertFalse(chartsSrc.contains("text = weekSummaryDisplay"))
+        assertFalse(chartsSrc.contains("text = monthSummaryDisplay"))
+    }
+
+    @Test
+    fun masterPassword_pairsStrictlyWithMatchingGoogleEmailAndKeepsFirebaseSession() {
+        val cfg = AuthConfig()
+        val adminUser = AuthCredentials.authenticateByMasterPasswordOnly("RahulAkshanshi", cfg)
+        val regularUser = AuthCredentials.authenticateByMasterPasswordOnly("AkshanshiRahul", cfg)
+        assertEquals(AuthCredentials.USER_RAHUL, adminUser)
+        assertEquals("99696ry@gmail.com", AuthCredentials.authorizedEmailOf(adminUser!!))
+        assertEquals(AuthCredentials.USER_AKSHANSHI, regularUser)
+        assertEquals("akshanshiy@gmail.com", AuthCredentials.authorizedEmailOf(regularUser!!))
+        assertNull(AuthCredentials.authenticateByMasterPasswordOnly("UnknownPass", cfg))
+        assertNull(AuthCredentials.authenticateByMasterPasswordOnly("Rahul&Akshanshi", cfg))
+        assertNull(AuthCredentials.resolveUserByAuthorizedEmail("newaccount@gmail.com", isEmailVerified = true))
+
+        val vmSrc = listOf(
+            "src/main/java/com/example/ui/PlannerViewModel.kt",
+            "app/src/main/java/com/example/ui/PlannerViewModel.kt"
+        ).first { File(it).exists() }.let { File(it).readText() }
+        val masterFnBlock = vmSrc.substringAfter("fun loginWithAdminMaster").substringBefore("fun toggleAdminMasterLoginEnabled")
+        assertFalse(masterFnBlock.contains("Firebase.auth.signOut()"))
+        assertTrue(masterFnBlock.contains("verifyAuthorizedFirebaseUserForExpected"))
+        assertTrue(masterFnBlock.contains("pendingMasterGoogleUser"))
+        assertTrue(masterFnBlock.contains("finalizeMasterGoogleSession"))
+
+        val authSrc = listOf(
+            "src/main/java/com/example/data/GoogleAuthHelper.kt",
+            "app/src/main/java/com/example/data/GoogleAuthHelper.kt"
+        ).first { File(it).exists() }.let { File(it).readText() }
+        assertTrue(authSrc.contains("expectedUser: String? = null"))
+        assertTrue(authSrc.contains("verified.userName != expectedUser"))
+
+        val loginSrc = listOf(
+            "src/main/java/com/example/ui/screens/LoginScreen.kt",
+            "app/src/main/java/com/example/ui/screens/LoginScreen.kt"
+        ).first { File(it).exists() }.let { File(it).readText() }
+        assertTrue(loginSrc.contains("pendingMasterGoogleUser"))
+        assertFalse(loginSrc.contains("RahulAkshanshi"))
+        assertFalse(loginSrc.contains("AkshanshiRahul"))
+    }
 }

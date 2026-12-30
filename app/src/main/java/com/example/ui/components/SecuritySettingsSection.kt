@@ -54,19 +54,23 @@ fun CompactSecurityCard(
     onToggleAppBiometric: (Boolean) -> Unit,
     onUpdateNotesPin: (oldOrMasterPin: String, newPin: String, biometricVerified: Boolean) -> Boolean,
     onToggleNotesLock: (enabled: Boolean, oldOrMasterPin: String, biometricVerified: Boolean) -> Boolean,
+    onUpdateChatPin: (oldOrMasterPin: String, newPin: String, biometricVerified: Boolean) -> Boolean = { _, _, _ -> false },
+    onToggleChatLock: (enabled: Boolean, oldOrMasterPin: String, biometricVerified: Boolean) -> Boolean = { _, _, _ -> false },
     onLockAppNow: () -> Unit
 ) {
     val context = LocalContext.current
     val biometricSupported = remember(context) { BiometricHelper.canAuthenticate(context) }
     var showAppPinDialog by remember { mutableStateOf(false) }
     var showNotesPinDialog by remember { mutableStateOf(false) }
+    var showChatPinDialog by remember { mutableStateOf(false) }
 
     var showSecurityMenuDialog by remember { mutableStateOf(false) }
 
     val appLockActive = security.lockOnStart || security.pin.isNotBlank()
     val notesLockActive = security.lockNotes
+    val chatLockActive = security.lockChat
     val activeCount = (if (appLockActive) 1 else 0) + (if (notesLockActive) 1 else 0) +
-        (if (isAdmin && masterLoginEnabled) 1 else 0)
+        (if (chatLockActive) 1 else 0) + (if (isAdmin && masterLoginEnabled) 1 else 0)
 
     Surface(
         shape = RoundedCornerShape(14.dp),
@@ -204,7 +208,7 @@ fun CompactSecurityCard(
                     }
 
                     Text(
-                        text = "App & Notes Locks",
+                        text = "App, Notes & Chat Locks",
                         fontSize = 11.5.sp,
                         fontWeight = FontWeight.Bold,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
@@ -246,6 +250,28 @@ fun CompactSecurityCard(
                     ) {
                         Text(
                             text = if (notesLockActive) "📝 Notes Lock (ON)" else "🔓 Notes Lock (OFF)",
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.Bold,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+
+                    OutlinedButton(
+                        onClick = {
+                            showSecurityMenuDialog = false
+                            showChatPinDialog = true
+                        },
+                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 0.dp),
+                        shape = RoundedCornerShape(10.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .minimumInteractiveComponentSize()
+                            .heightIn(min = 48.dp)
+                            .testTag("compact_chat_lock_btn")
+                    ) {
+                        Text(
+                            text = if (chatLockActive) "💬 Chat Lock (ON)" else "🔓 Chat Lock (OFF)",
                             fontSize = 12.sp,
                             fontWeight = FontWeight.Bold,
                             maxLines = 1,
@@ -300,6 +326,15 @@ fun CompactSecurityCard(
             onSave = onUpdateNotesPin,
             onToggleNotesLock = onToggleNotesLock,
             onDismiss = { showNotesPinDialog = false }
+        )
+    }
+
+    if (showChatPinDialog) {
+        ChatPinSetupDialog(
+            security = security,
+            onUpdateChatPin = onUpdateChatPin,
+            onToggleChatLock = onToggleChatLock,
+            onDismiss = { showChatPinDialog = false }
         )
     }
 }

@@ -1087,7 +1087,19 @@ fun ChatScreen(
         val showScrollToBottom by remember {
             derivedStateOf { listState.firstVisibleItemIndex > 2 }
         }
-        val todayIso = PlannerFormatting.todayIso(state.liveClockMillis)
+        val todayIso = remember(state.selectedDate) { state.selectedDate }
+        val dateHeadersByIndex = remember(reversedMessages, todayIso) {
+            val isoById = HashMap<String, String>(reversedMessages.size)
+            reversedMessages.forEach { m ->
+                isoById[m.id] = PlannerFormatting.todayIso(m.sentAt)
+            }
+            reversedMessages.mapIndexed { idx, msg ->
+                val msgDateIso = isoById[msg.id].orEmpty()
+                val olderMsg = reversedMessages.getOrNull(idx + 1)
+                val showHeader = olderMsg == null || isoById[olderMsg.id] != msgDateIso
+                if (showHeader) PlannerFormatting.formatChatDateSeparator(msg.sentAt, todayIso) else null
+            }
+        }
         Box(
             modifier = Modifier
                 .weight(1f)
@@ -1128,13 +1140,10 @@ fun ChatScreen(
                     }
                 } else {
                     itemsIndexed(reversedMessages, key = { _, msg -> msg.id }) { idx, msg ->
-                        val msgDateIso = PlannerFormatting.todayIso(msg.sentAt)
-                        val olderMsg = reversedMessages.getOrNull(idx + 1)
-                        val showDateHeader = olderMsg == null ||
-                            PlannerFormatting.todayIso(olderMsg.sentAt) != msgDateIso
+                        val headerLabel = dateHeadersByIndex.getOrNull(idx)
 
                         Column(modifier = Modifier.fillMaxWidth()) {
-                            if (showDateHeader) {
+                            if (headerLabel != null) {
                                 Box(
                                     modifier = Modifier
                                         .fillMaxWidth()
@@ -1148,7 +1157,7 @@ fun ChatScreen(
                                         modifier = Modifier.testTag("chat_date_pill_$idx")
                                     ) {
                                         Text(
-                                            text = PlannerFormatting.formatChatDateSeparator(msg.sentAt, todayIso),
+                                            text = headerLabel,
                                             fontSize = 11.sp,
                                             fontWeight = FontWeight.SemiBold,
                                             color = if (isDark) Color(0xFFDCE5DD) else Color(0xFF445047),

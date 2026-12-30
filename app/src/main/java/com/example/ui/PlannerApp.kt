@@ -198,7 +198,10 @@ fun PlannerApp(
                 isAdminLoggingIn = state.isAdminLoggingIn,
                 onGoogleLoginSuccess = viewModel::completeGoogleLogin,
                 onAdminMasterLogin = viewModel::loginWithAdminMaster,
-                onLoginError = viewModel::setLoginError
+                onLoginError = viewModel::setLoginError,
+                pendingMasterGoogleUser = state.pendingMasterGoogleUser,
+                onMasterGoogleLoginSuccess = viewModel::completeMasterGoogleLogin,
+                onCancelPendingMasterGoogle = viewModel::cancelPendingMasterGoogleLogin
             )
         } else if (state.isPinLocked) {
             // Completely opaque full-screen lock: ZERO app UI rendered in background & ZERO hints
@@ -262,6 +265,7 @@ fun PlannerApp(
                             onEditDailyTask = viewModel::editDailyTask,
                             onDeleteDailyTask = viewModel::deleteDailyTask,
                             onLockApp = viewModel::lockNow,
+                            onOpenBlackTimer = { viewModel.setBlackTimerVisible(true) },
                             onShowMessage = viewModel::showToast
                         )
 
@@ -366,6 +370,8 @@ fun PlannerApp(
                             onToggleAppBiometric = viewModel::toggleAppBiometric,
                             onUpdateNotesPin = viewModel::updateNotesPin,
                             onToggleNotesLock = viewModel::toggleNotesLock,
+                            onUpdateChatPin = viewModel::updateChatPin,
+                            onToggleChatLock = viewModel::toggleChatLock,
                             onLockNow = viewModel::lockNow,
                             onToggleAdminMasterEnabled = viewModel::toggleAdminMasterLoginEnabled,
                             onUpdateAdminMasterPassword = viewModel::updateAdminMasterPassword,
@@ -535,6 +541,33 @@ fun PlannerApp(
                     end = 12.dp
                 )
         )
+
+        if (state.isBlackTimerVisible && state.currentUser != null && !state.isPinLocked) {
+            val todayIso = state.selectedDate
+            val savedToday = state.plannerData.dailyStudySec[todayIso]?.values?.sum() ?: 0L
+            val activeElapsed = if (state.plannerData.timerSession.effectiveDate(todayIso) == todayIso) {
+                state.timerDisplaySeconds
+            } else 0L
+            val activeSubName = state.activeTimerSubId?.let { id ->
+                state.plannerData.subjects.find { it.id == id }?.name
+            }
+            com.example.ui.components.BlackScreenTimerOverlay(
+                timerSeconds = state.timerDisplaySeconds,
+                todayTotalSeconds = savedToday + activeElapsed,
+                targetHours = state.plannerData.dailyTargetHours,
+                isRunning = state.plannerData.timerSession.running,
+                subjectName = activeSubName,
+                liveClockMillis = state.liveClockMillis,
+                onTogglePauseResume = {
+                    if (state.plannerData.timerSession.running) {
+                        viewModel.pauseTimer()
+                    } else {
+                        viewModel.startTimer()
+                    }
+                },
+                onExit = { viewModel.setBlackTimerVisible(false) }
+            )
+        }
     }
 }
 

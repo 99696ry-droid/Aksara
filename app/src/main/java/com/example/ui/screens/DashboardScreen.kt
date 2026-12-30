@@ -27,6 +27,13 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Bedtime
+import androidx.compose.material.icons.filled.CalendarMonth
+import androidx.compose.material.icons.filled.CloudDone
+import androidx.compose.material.icons.filled.CloudOff
+import androidx.compose.material.icons.filled.CloudSync
+import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
@@ -36,6 +43,8 @@ import androidx.compose.material3.DatePickerDefaults
 import androidx.compose.material3.DatePickerDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
@@ -125,6 +134,7 @@ fun DashboardScreen(
     onEditDailyTask: (String, String) -> Unit,
     onDeleteDailyTask: (String) -> Unit,
     onLockApp: () -> Unit,
+    onOpenBlackTimer: () -> Unit = {},
     onShowMessage: (String) -> Unit
 ) {
     val isDark = LocalIsDarkTheme.current
@@ -165,7 +175,8 @@ fun DashboardScreen(
             shadowElevation = 2.dp,
             modifier = Modifier.fillMaxWidth()
         ) {
-            Column(modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp)) {
+            Column(modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)) {
+                val isTimerRunning = data.timerSession.running
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     verticalAlignment = Alignment.CenterVertically,
@@ -188,82 +199,131 @@ fun DashboardScreen(
                             overflow = TextOverflow.Ellipsis
                         )
                     }
-                    Spacer(Modifier.width(6.dp))
                     Row(
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        horizontalArrangement = Arrangement.spacedBy(0.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        val (pillBg, pillTextColor, pillBorder, pillLabel) = when (state.cloudSyncStatus) {
-                            CloudSyncStatus.SYNCED -> listOf(
-                                MaterialTheme.colorScheme.secondaryContainer,
-                                MaterialTheme.colorScheme.onSecondaryContainer,
-                                StatusSuccessBorder,
-                                "☁️ Synced"
-                            )
-                            CloudSyncStatus.ERROR -> listOf(
-                                MaterialTheme.colorScheme.errorContainer,
-                                MaterialTheme.colorScheme.onErrorContainer,
-                                StatusDangerBorder,
-                                "☁️ Offline"
-                            )
-                            CloudSyncStatus.SYNCING -> listOf(
-                                MaterialTheme.colorScheme.tertiaryContainer,
-                                MaterialTheme.colorScheme.onTertiaryContainer,
-                                StatusWarningBorder,
-                                "☁️ Saving..."
-                            )
-                            CloudSyncStatus.CONNECTING -> listOf(
-                                MaterialTheme.colorScheme.tertiaryContainer,
-                                MaterialTheme.colorScheme.onTertiaryContainer,
-                                StatusWarningBorder,
-                                "☁️ Sync..."
-                            )
+                        // Synced data symbol (color reflects live sync status)
+                        val syncIcon = when (state.cloudSyncStatus) {
+                            CloudSyncStatus.SYNCED -> Icons.Filled.CloudDone
+                            CloudSyncStatus.ERROR -> Icons.Filled.CloudOff
+                            CloudSyncStatus.SYNCING, CloudSyncStatus.CONNECTING -> Icons.Filled.CloudSync
                         }
-                        Surface(
-                            color = pillBg as Color,
-                            shape = CircleShape,
-                            border = BorderStroke(1.dp, pillBorder as Color),
-                            modifier = Modifier.clickable {
+                        val syncBg = when (state.cloudSyncStatus) {
+                            CloudSyncStatus.SYNCED -> MaterialTheme.colorScheme.secondaryContainer
+                            CloudSyncStatus.ERROR -> MaterialTheme.colorScheme.errorContainer
+                            CloudSyncStatus.SYNCING, CloudSyncStatus.CONNECTING -> MaterialTheme.colorScheme.tertiaryContainer
+                        }
+                        val syncTint = when (state.cloudSyncStatus) {
+                            CloudSyncStatus.SYNCED -> StatusSuccess
+                            CloudSyncStatus.ERROR -> StatusDanger
+                            CloudSyncStatus.SYNCING, CloudSyncStatus.CONNECTING -> StatusWarning
+                        }
+                        val syncBorder = when (state.cloudSyncStatus) {
+                            CloudSyncStatus.SYNCED -> StatusSuccessBorder
+                            CloudSyncStatus.ERROR -> StatusDangerBorder
+                            CloudSyncStatus.SYNCING, CloudSyncStatus.CONNECTING -> StatusWarningBorder
+                        }
+                        val syncDesc = when (state.cloudSyncStatus) {
+                            CloudSyncStatus.SYNCED -> "Data synced"
+                            CloudSyncStatus.ERROR -> "Cloud offline"
+                            CloudSyncStatus.SYNCING -> "Saving data"
+                            CloudSyncStatus.CONNECTING -> "Syncing data"
+                        }
+                        IconButton(
+                            onClick = {
                                 pendingConfirm = DashboardConfirmRequest(
                                     title = "☁️ Load Cloud Data?",
                                     message = "Load the latest study data from the cloud?"
                                 ) { onManualCloudPull() }
-                            }
+                            },
+                            modifier = Modifier.testTag("dashboard_sync_button")
                         ) {
-                            Text(
-                                text = pillLabel as String,
-                                color = pillTextColor as Color,
-                                fontSize = 11.sp,
-                                fontWeight = FontWeight.Bold,
-                                modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp)
-                            )
-                        }
-                        Surface(
-                            color = MaterialTheme.colorScheme.primaryContainer,
-                            shape = CircleShape,
-                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-                            modifier = Modifier
-                                .clickable {
-                                    pendingConfirm = DashboardConfirmRequest(
-                                        title = "🔒 Lock App Now?",
-                                        message = "Do you want to lock the app right now?",
-                                        confirmLabel = "Yes, Lock"
-                                    ) { onLockApp() }
+                            Surface(
+                                color = syncBg,
+                                shape = CircleShape,
+                                border = BorderStroke(1.dp, syncBorder),
+                                modifier = Modifier.size(32.dp)
+                            ) {
+                                Box(contentAlignment = Alignment.Center) {
+                                    Icon(
+                                        imageVector = syncIcon,
+                                        contentDescription = syncDesc,
+                                        tint = syncTint,
+                                        modifier = Modifier.size(18.dp)
+                                    )
                                 }
-                                .testTag("dashboard_lock_button")
+                            }
+                        }
+
+                        // Glow Screen symbol right beside Lock
+                        val glowBg = if (isTimerRunning) {
+                            Color(0xFF0E1712)
+                        } else {
+                            MaterialTheme.colorScheme.tertiaryContainer
+                        }
+                        val glowTint = if (isTimerRunning) {
+                            Color(0xFF4ADE80)
+                        } else {
+                            StatusWarning
+                        }
+                        val glowBorder = if (isTimerRunning) {
+                            Color(0xFF4ADE80).copy(alpha = 0.7f)
+                        } else {
+                            StatusWarningBorder.copy(alpha = 0.75f)
+                        }
+                        IconButton(
+                            onClick = { onOpenBlackTimer() },
+                            modifier = Modifier.testTag("open_black_timer_btn")
                         ) {
-                            Text(
-                                text = "🔒 Lock",
-                                color = MaterialTheme.colorScheme.onPrimaryContainer,
-                                fontSize = 11.sp,
-                                fontWeight = FontWeight.Bold,
-                                modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp)
-                            )
+                            Surface(
+                                color = glowBg,
+                                shape = CircleShape,
+                                border = BorderStroke(1.dp, glowBorder),
+                                modifier = Modifier.size(32.dp)
+                            ) {
+                                Box(contentAlignment = Alignment.Center) {
+                                    Icon(
+                                        imageVector = Icons.Filled.Bedtime,
+                                        contentDescription = "Glow Screen Timer",
+                                        tint = glowTint,
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                }
+                            }
+                        }
+
+                        // App Lock symbol
+                        IconButton(
+                            onClick = {
+                                pendingConfirm = DashboardConfirmRequest(
+                                    title = "🔒 Lock App Now?",
+                                    message = "Do you want to lock the app right now?",
+                                    confirmLabel = "Yes, Lock"
+                                ) { onLockApp() }
+                            },
+                            modifier = Modifier.testTag("dashboard_lock_button")
+                        ) {
+                            Surface(
+                                color = MaterialTheme.colorScheme.primaryContainer,
+                                shape = CircleShape,
+                                border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.45f)),
+                                modifier = Modifier.size(32.dp)
+                            ) {
+                                Box(contentAlignment = Alignment.Center) {
+                                    Icon(
+                                        imageVector = Icons.Filled.Lock,
+                                        contentDescription = "Lock App",
+                                        tint = MaterialTheme.colorScheme.primary,
+                                        modifier = Modifier.size(17.dp)
+                                    )
+                                }
+                            }
                         }
                     }
                 }
 
-                HorizontalDivider(modifier = Modifier.padding(vertical = 6.dp), color = MaterialTheme.colorScheme.outlineVariant)
+                HorizontalDivider(modifier = Modifier.padding(vertical = 2.dp), color = MaterialTheme.colorScheme.outlineVariant)
 
                 val liveDateStr = PlannerFormatting.formatLiveDate(state.liveClockMillis)
                 val liveTimeStr = PlannerFormatting.formatLiveTime(state.liveClockMillis)
@@ -273,23 +333,47 @@ fun DashboardScreen(
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Column {
-                        Text(liveDateStr, fontWeight = FontWeight.Bold, fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurface)
-                        Text(liveTimeStr, fontWeight = FontWeight.Bold, fontSize = 12.sp, color = MaterialTheme.colorScheme.primary)
-                    }
-                    Surface(
-                        color = MaterialTheme.colorScheme.background,
-                        shape = RoundedCornerShape(8.dp),
-                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-                        modifier = Modifier.clickable { showDateDialog = true }
+                    Text(
+                        text = liveDateStr,
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 13.sp,
+                        color = MaterialTheme.colorScheme.onSurface,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f)
+                    )
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(2.dp)
                     ) {
                         Text(
-                            text = "📅 ${state.selectedDate}",
-                            fontSize = 12.sp,
-                            fontWeight = FontWeight.SemiBold,
-                            color = MaterialTheme.colorScheme.onSurface,
-                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
+                            text = liveTimeStr,
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 12.5.sp,
+                            color = MaterialTheme.colorScheme.primary,
+                            maxLines = 1,
+                            softWrap = false
                         )
+                        IconButton(
+                            onClick = { showDateDialog = true },
+                            modifier = Modifier.testTag("dashboard_calendar_button")
+                        ) {
+                            Surface(
+                                color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.75f),
+                                shape = RoundedCornerShape(9.dp),
+                                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                                modifier = Modifier.size(32.dp)
+                            ) {
+                                Box(contentAlignment = Alignment.Center) {
+                                    Icon(
+                                        imageVector = Icons.Filled.CalendarMonth,
+                                        contentDescription = "Pick Date (${state.selectedDate})",
+                                        tint = MaterialTheme.colorScheme.primary,
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                }
+                            }
+                        }
                     }
                 }
             }
@@ -474,26 +558,7 @@ fun DashboardScreen(
                             }
                         }
 
-                        if (isRunning) {
-                            Surface(
-                                color = MaterialTheme.colorScheme.secondaryContainer,
-                                shape = CircleShape,
-                                border = BorderStroke(1.dp, StatusSuccessBorder)
-                            ) {
-                                Text(
-                                    text = activeTimerLabel?.let { "🔆 $it • Live Running" }
-                                        ?: "🔆 No Subject • Live Running",
-                                    color = MaterialTheme.colorScheme.onSecondaryContainer,
-                                    fontSize = 9.5.sp,
-                                    fontWeight = FontWeight.Bold,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 1.5.dp)
-                                )
-                            }
-                        }
-
-                        // Ultra-Slim Timer Target Strip shifted right under Live Running (full width)
+                        // Ultra-Slim Timer Target Strip (full width)
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()

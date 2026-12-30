@@ -63,6 +63,26 @@ class MainActivity : FragmentActivity() {
                 }
                 onDispose {}
             }
+            val keepAwakeForGlow = uiState.isBlackTimerVisible && uiState.currentUser != null && !uiState.isPinLocked
+            val showOverLockForTimer = uiState.isBlackTimerVisible || uiState.plannerData.timerSession.running
+            DisposableEffect(keepAwakeForGlow, showOverLockForTimer) {
+                if (keepAwakeForGlow) {
+                    window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+                } else {
+                    window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+                }
+                if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.O_MR1) {
+                    setShowWhenLocked(showOverLockForTimer)
+                } else {
+                    @Suppress("DEPRECATION")
+                    if (showOverLockForTimer) {
+                        window.addFlags(WindowManager.LayoutParams.FLAG_SHOW_WHEN_LOCKED)
+                    } else {
+                        window.clearFlags(WindowManager.LayoutParams.FLAG_SHOW_WHEN_LOCKED)
+                    }
+                }
+                onDispose {}
+            }
             TimeTrackerTheme(darkTheme = isDark) {
                 PlannerApp(
                     openChatTrigger = openChatTrigger,

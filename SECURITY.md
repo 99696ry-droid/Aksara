@@ -1,21 +1,13 @@
-# Security Policy
+# AKSARA Security Policy
 
-## Supported Versions
+## Access & Data Protection
+- Only the two authorized accounts (Admin and User) are permitted to access planners, chat messages, and active sessions.
+- Backups and system controls are restricted to the Admin account.
+- Device login limits allow at most 2 active sessions per account (1 Google Sign-In slot + 1 Security Key slot).
+- Hardened Firebase Realtime Database rules are stored in `database.rules.json`. Apply them in **Firebase Console → Realtime Database → Rules** to resolve insecure-rule email alerts.
 
-Use this section to tell people about which versions of your project are
-currently being supported with security updates.
-
-| Version | Supported          |
-| ------- | ------------------ |
-| 5.1.x   | :white_check_mark: |
-| 5.0.x   | :x:                |
-| 4.0.x   | :white_check_mark: |
-| < 4.0   | :x:                |
+## Note on Security Key Sign-In
+When enforcing `auth != null` rules in Firebase Realtime Database, Google Sign-In sessions automatically attach a Firebase ID token. Security Key sessions require Firebase Auth sign-in on the device as well before strict `auth != null` rules are enabled on the live database.
 
 ## Reporting a Vulnerability
-
-Use this section to tell people how to report a vulnerability.
-
-Tell them where to go, how often they can expect to get an update on a
-reported vulnerability, what to expect if the vulnerability is accepted or
-declined, etc.
+Report any security concern directly to the repository owner via a private message or GitHub Security Advisory.

@@ -11,6 +11,7 @@ import com.example.BuildConfig
 import com.example.data.AppUpdateChecker
 import com.example.data.AuthCredentials
 import com.example.data.CallSignalStatus
+import com.example.data.ChatMessage
 import com.example.data.ChatSyncCoordinator
 import com.example.data.FirebaseRtdbClient
 import com.example.data.PlannerFormatting
@@ -199,6 +200,19 @@ class NotificationSyncService : Service() {
                     localChat
                 }
                 var deliveredChanged = false
+                var sentFlagChanged = false
+                val remoteIndexUpdates = mutableMapOf<Int, ChatMessage>()
+                if (!fetchRes.notModified && remoteChat != null) {
+                    remoteChat.messages.forEachIndexed { idx, rm ->
+                        if (rm.sender != activeUser && !rm.delivered) {
+                            remoteIndexUpdates[idx] = rm.copy(
+                                sentToServer = true,
+                                delivered = true,
+                                deliveredAt = if (rm.deliveredAt > 0L) rm.deliveredAt else nowSync
+                            )
+                        }
+                    }
+                }
                 val ackedMessages = merged.messages.map { m ->
                     if (m.sender != activeUser && !m.delivered) {
                         deliveredChanged = true
@@ -208,18 +222,29 @@ class NotificationSyncService : Service() {
                             deliveredAt = if (m.deliveredAt > 0L) m.deliveredAt else nowSync
                         )
                     } else if (!fetchRes.notModified && remoteChat != null && !m.sentToServer && remoteChat.messages.any { it.id == m.id }) {
+                        sentFlagChanged = true
                         m.copy(sentToServer = true)
                     } else m
                 }
-                if (deliveredChanged) {
+                if (deliveredChanged || sentFlagChanged) {
                     merged = merged.copy(messages = ackedMessages, updatedAt = maxOf(nowSync, merged.updatedAt + 1L))
                 }
-                if (!fetchRes.notModified || deliveredChanged) {
+                if (!fetchRes.notModified || deliveredChanged || sentFlagChanged) {
                     storage.saveChatState(merged)
                 }
                 if (deliveredChanged) {
-                    rtdb.saveChatWithETag(merged).onSuccess { newEtag ->
-                        if (!newEtag.isNullOrBlank()) ChatSyncCoordinator.lastChatETag = newEtag
+                    if (remoteIndexUpdates.isNotEmpty()) {
+                        rtdb.patchChatMessageTicks(remoteIndexUpdates, merged.updatedAt)
+                            .onSuccess { ChatSyncCoordinator.lastChatETag = null }
+                            .onFailure {
+                                rtdb.saveChatWithETag(merged).onSuccess { newEtag ->
+                                    if (!newEtag.isNullOrBlank()) ChatSyncCoordinator.lastChatETag = newEtag
+                                }
+                            }
+                    } else {
+                        rtdb.saveChatWithETag(merged).onSuccess { newEtag ->
+                            if (!newEtag.isNullOrBlank()) ChatSyncCoordinator.lastChatETag = newEtag
+                        }
                     }
                 }
 
@@ -228,11 +253,19 @@ class NotificationSyncService : Service() {
                     val unseenIncoming = merged.messages.filter { it.sender != activeUser && !it.seen }
                     val fresh = unseenIncoming.filter { it.id !in notifiedMsgIds }
                     if (fresh.isNotEmpty()) {
+                        val lockChat = storage.loadUserPlanner(activeUser).security.lockChat
+                        val latest = fresh.last()
+                        val previewText = when {
+                            latest.text.isNotBlank() -> latest.text
+                            latest.photo.isNotBlank() -> "Photo"
+                            latest.attachment != null -> "Attachment: ${latest.attachment.name}"
+                            else -> "New message"
+                        }
                         val posted = notifier.showChatMessageNotification(
-                            sender = "AKSARA",
-                            preview = "New message received",
+                            sender = if (lockChat) "AKSARA" else latest.sender,
+                            preview = if (lockChat) "New message received" else previewText,
                             unreadCount = unseenIncoming.size,
-                            isPrivateLockActive = true
+                            isPrivateLockActive = lockChat
                         )
                         if (posted) {
                             storage.saveNotifiedMessageIds(notifiedMsgIds + fresh.map { it.id })
@@ -293,6 +326,21 @@ class NotificationSyncService : Service() {
                 notifier.showRoutineReminderNotification(r.id, r.title, r.formattedTime12h())
                 if (!PlannerNotifier.isCallAudioActiveNow()) {
                     notifier.playRoutineAlarmBurst()
+                }
+            }
+        }
+
+        // Admin-controlled motivational quote notifications (quiet hours 10 PM - 6 AM)
+        val authConfig = storage.loadAuthConfig()
+        val quotes = authConfig.motivationQuotes.filter { it.isNotBlank() }
+        if (authConfig.motivationEnabled && quotes.isNotEmpty() && hh in 6..21 && notifier.hasNotificationPermission()) {
+            val intervalMs = authConfig.motivationIntervalMinutes.coerceIn(30, 1440) * 60_000L
+            val lastAt = storage.loadLastMotivationNotifiedAt()
+            if (now - lastAt >= intervalMs) {
+                val idx = storage.loadLastMotivationQuoteIndex().coerceAtLeast(0) % quotes.size
+                if (notifier.showMotivationNotification(quotes[idx])) {
+                    storage.saveLastMotivationNotifiedAt(now)
+                    storage.saveLastMotivationQuoteIndex((idx + 1) % quotes.size)
                 }
             }
         }

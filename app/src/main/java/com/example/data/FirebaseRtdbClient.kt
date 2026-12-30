@@ -45,9 +45,11 @@ class FirebaseRtdbClient(
         onRemoteChange: suspend (isInitial: Boolean) -> Unit
     ) = withContext(Dispatchers.IO) {
         var backoffMs = 1000L
+        var forceRefreshNext = false
         while (currentCoroutineContext().isActive) {
             val openedAt = System.currentTimeMillis()
-            val url = buildUrl(path)
+            val url = buildUrl(path, forceRefresh = forceRefreshNext)
+            forceRefreshNext = false
             val request = Request.Builder()
                 .url(url)
                 .header("Accept", "text/event-stream")
@@ -61,6 +63,10 @@ class FirebaseRtdbClient(
             var shouldReconnectQuickly = false
             try {
                 call.execute().use { response ->
+                    if (response.code == 401 && Firebase.auth.currentUser != null) {
+                        forceRefreshNext = true
+                        shouldReconnectQuickly = true
+                    }
                     if (!response.isSuccessful) {
                         error("SSE HTTP ${response.code}")
                     }
@@ -73,6 +79,7 @@ class FirebaseRtdbClient(
                         if (line.isEmpty()) {
                             if (eventName == "auth_revoked" || eventName == "cancel") {
                                 shouldReconnectQuickly = eventName == "auth_revoked"
+                                if (eventName == "auth_revoked") forceRefreshNext = true
                                 break
                             }
                             if ((eventName == "put" || eventName == "patch") && hasData) {
@@ -103,17 +110,34 @@ class FirebaseRtdbClient(
         }
     }
 
-    private suspend fun buildUrl(path: String): String {
+    private suspend fun buildUrl(path: String, forceRefresh: Boolean = false): String {
         val trimmedBase = baseUrl.trimEnd('/')
         val trimmedPath = path.trimStart('/')
         val rawUrl = "$trimmedBase/$trimmedPath.json"
         val idToken = runCatching {
-            Firebase.auth.currentUser?.getIdToken(false)?.await()?.token
+            Firebase.auth.currentUser?.getIdToken(forceRefresh)?.await()?.token
         }.getOrNull()?.takeIf { it.isNotBlank() }
         return if (idToken != null) {
             "$rawUrl?auth=${URLEncoder.encode(idToken, "UTF-8")}"
         } else {
             rawUrl
+        }
+    }
+
+    private suspend inline fun <T> executeWithTokenRetry(
+        path: String,
+        buildRequest: (url: String) -> Request,
+        handleResponse: (okhttp3.Response) -> T
+    ): T {
+        val firstUrl = buildUrl(path, forceRefresh = false)
+        client.newCall(buildRequest(firstUrl)).execute().use { response ->
+            if (response.code == 401 && runCatching { Firebase.auth.currentUser }.getOrNull() != null) {
+                val refreshedUrl = buildUrl(path, forceRefresh = true)
+                return client.newCall(buildRequest(refreshedUrl)).execute().use { retryResponse ->
+                    handleResponse(retryResponse)
+                }
+            }
+            return handleResponse(response)
         }
     }
 
@@ -125,88 +149,119 @@ class FirebaseRtdbClient(
 
     suspend fun getJsonWithETag(path: String, ifNoneMatch: String?): Result<ETagJsonResult> = withContext(Dispatchers.IO) {
         runCatching {
-            val builder = Request.Builder()
-                .url(buildUrl(path))
-                .header("X-Firebase-ETag", "true")
-                .get()
-            if (!ifNoneMatch.isNullOrBlank()) {
-                builder.header("If-None-Match", ifNoneMatch)
-            }
-            client.newCall(builder.build()).execute().use { response ->
-                if (response.code == 304) {
-                    return@use ETagJsonResult(notModified = true, etag = ifNoneMatch)
+            executeWithTokenRetry(
+                path = path,
+                buildRequest = { url ->
+                    val builder = Request.Builder()
+                        .url(url)
+                        .header("X-Firebase-ETag", "true")
+                        .get()
+                    if (!ifNoneMatch.isNullOrBlank()) {
+                        builder.header("If-None-Match", ifNoneMatch)
+                    }
+                    builder.build()
+                },
+                handleResponse = { response ->
+                    if (response.code == 304) {
+                        ETagJsonResult(notModified = true, etag = ifNoneMatch)
+                    } else {
+                        if (!response.isSuccessful) {
+                            error("HTTP ${response.code}")
+                        }
+                        val newEtag = response.header("ETag")
+                        val body = response.body?.string()?.trim().orEmpty()
+                        val json = if (body.isEmpty() || body == "null") null else JSONObject(body)
+                        ETagJsonResult(notModified = false, json = json, etag = newEtag)
+                    }
                 }
-                if (!response.isSuccessful) {
-                    error("HTTP ${response.code}")
-                }
-                val newEtag = response.header("ETag")
-                val body = response.body?.string()?.trim().orEmpty()
-                val json = if (body.isEmpty() || body == "null") null else JSONObject(body)
-                ETagJsonResult(notModified = false, json = json, etag = newEtag)
-            }
+            )
         }
     }
 
     suspend fun getJson(path: String, forceNetwork: Boolean = false): Result<JSONObject?> = withContext(Dispatchers.IO) {
         runCatching {
-            val builder = Request.Builder()
-                .url(buildUrl(path))
-                .get()
-            if (forceNetwork) {
-                builder.cacheControl(CacheControl.FORCE_NETWORK)
-                builder.header("Cache-Control", "no-cache")
-            }
-            client.newCall(builder.build()).execute().use { response ->
-                if (!response.isSuccessful) {
-                    error("HTTP ${response.code}")
+            executeWithTokenRetry(
+                path = path,
+                buildRequest = { url ->
+                    val builder = Request.Builder()
+                        .url(url)
+                        .get()
+                    if (forceNetwork) {
+                        builder.cacheControl(CacheControl.FORCE_NETWORK)
+                        builder.header("Cache-Control", "no-cache")
+                    }
+                    builder.build()
+                },
+                handleResponse = { response ->
+                    if (!response.isSuccessful) {
+                        error("HTTP ${response.code}")
+                    }
+                    val body = response.body?.string()?.trim().orEmpty()
+                    if (body.isEmpty() || body == "null") null else JSONObject(body)
                 }
-                val body = response.body?.string()?.trim().orEmpty()
-                if (body.isEmpty() || body == "null") null else JSONObject(body)
-            }
+            )
         }
     }
 
     suspend fun putJsonWithETag(path: String, json: JSONObject): Result<String?> = withContext(Dispatchers.IO) {
         runCatching {
-            val request = Request.Builder()
-                .url(buildUrl(path))
-                .header("X-Firebase-ETag", "true")
-                .put(json.toString().toRequestBody(jsonMediaType))
-                .build()
-            client.newCall(request).execute().use { response ->
-                if (!response.isSuccessful) {
-                    error("HTTP ${response.code}")
+            val payload = json.toString()
+            executeWithTokenRetry(
+                path = path,
+                buildRequest = { url ->
+                    Request.Builder()
+                        .url(url)
+                        .header("X-Firebase-ETag", "true")
+                        .put(payload.toRequestBody(jsonMediaType))
+                        .build()
+                },
+                handleResponse = { response ->
+                    if (!response.isSuccessful) {
+                        error("HTTP ${response.code}")
+                    }
+                    response.header("ETag")
                 }
-                response.header("ETag")
-            }
+            )
         }
     }
 
     suspend fun putJson(path: String, json: JSONObject): Result<Unit> = withContext(Dispatchers.IO) {
         runCatching {
-            val request = Request.Builder()
-                .url(buildUrl(path))
-                .put(json.toString().toRequestBody(jsonMediaType))
-                .build()
-            client.newCall(request).execute().use { response ->
-                if (!response.isSuccessful) {
-                    error("HTTP ${response.code}")
+            val payload = json.toString()
+            executeWithTokenRetry(
+                path = path,
+                buildRequest = { url ->
+                    Request.Builder()
+                        .url(url)
+                        .put(payload.toRequestBody(jsonMediaType))
+                        .build()
+                },
+                handleResponse = { response ->
+                    if (!response.isSuccessful) {
+                        error("HTTP ${response.code}")
+                    }
                 }
-            }
+            )
         }
     }
 
     suspend fun patchJson(path: String, json: JSONObject): Result<Unit> = withContext(Dispatchers.IO) {
         runCatching {
-            val request = Request.Builder()
-                .url(buildUrl(path))
-                .patch(json.toString().toRequestBody(jsonMediaType))
-                .build()
-            client.newCall(request).execute().use { response ->
-                if (!response.isSuccessful) {
-                    error("HTTP ${response.code}")
+            val payload = json.toString()
+            executeWithTokenRetry(
+                path = path,
+                buildRequest = { url ->
+                    Request.Builder()
+                        .url(url)
+                        .patch(payload.toRequestBody(jsonMediaType))
+                        .build()
+                },
+                handleResponse = { response ->
+                    if (!response.isSuccessful) {
+                        error("HTTP ${response.code}")
+                    }
                 }
-            }
+            )
         }
     }
 
@@ -360,15 +415,20 @@ class FirebaseRtdbClient(
 
     suspend fun deletePath(path: String): Result<Unit> = withContext(Dispatchers.IO) {
         runCatching {
-            val request = Request.Builder()
-                .url(buildUrl(path))
-                .delete()
-                .build()
-            client.newCall(request).execute().use { response ->
-                if (!response.isSuccessful && response.code != 404) {
-                    error("HTTP ${response.code}")
+            executeWithTokenRetry(
+                path = path,
+                buildRequest = { url ->
+                    Request.Builder()
+                        .url(url)
+                        .delete()
+                        .build()
+                },
+                handleResponse = { response ->
+                    if (!response.isSuccessful && response.code != 404) {
+                        error("HTTP ${response.code}")
+                    }
                 }
-            }
+            )
         }
     }
 
@@ -415,6 +475,77 @@ class FirebaseRtdbClient(
 
     suspend fun saveAuthConfig(config: AuthConfig): Result<Unit> {
         return putJson("auth/credentials_config", PlannerJsonCodec.authConfigToJson(config))
+    }
+
+    suspend fun fetchDeviceSessions(userName: String): Result<Map<String, DeviceSessionSlot>> {
+        val slug = AuthCredentials.slugOf(userName)
+        return getJson("auth/active_sessions/$slug", forceNetwork = true).map { json ->
+            if (json == null) return@map emptyMap()
+            val out = mutableMapOf<String, DeviceSessionSlot>()
+            val keys = json.keys()
+            while (keys.hasNext()) {
+                val rawKey = keys.next()
+                val slotObj = json.optJSONObject(rawKey) ?: continue
+                val normSlot = DeviceSessionGuard.normalizeSlot(rawKey)
+                val deviceId = slotObj.optString("deviceId", "").trim()
+                val updatedAt = slotObj.optLong("updatedAt", 0L)
+                if (deviceId.isNotBlank()) {
+                    out[normSlot] = DeviceSessionSlot(
+                        method = normSlot,
+                        deviceId = deviceId,
+                        updatedAt = updatedAt
+                    )
+                }
+            }
+            out
+        }
+    }
+
+    suspend fun registerDeviceSession(
+        userName: String,
+        method: String,
+        deviceId: String
+    ): Result<Unit> {
+        val slug = AuthCredentials.slugOf(userName)
+        val slot = DeviceSessionGuard.normalizeSlot(method)
+        val payload = JSONObject().apply {
+            put("method", slot)
+            put("deviceId", deviceId)
+            put("updatedAt", System.currentTimeMillis())
+        }
+        return putJson("auth/active_sessions/$slug/$slot", payload)
+    }
+
+    suspend fun releaseDeviceSession(
+        userName: String,
+        method: String,
+        deviceId: String
+    ): Result<Unit> {
+        val slug = AuthCredentials.slugOf(userName)
+        val slot = DeviceSessionGuard.normalizeSlot(method)
+        val existing = fetchDeviceSessions(userName).getOrNull()?.get(slot)
+        if (existing != null && existing.deviceId.isNotBlank() && existing.deviceId != deviceId) {
+            return Result.success(Unit)
+        }
+        return deletePath("auth/active_sessions/$slug/$slot")
+    }
+
+    suspend fun patchChatMessageTicks(
+        updatesByIndex: Map<Int, ChatMessage>,
+        updatedAt: Long
+    ): Result<Unit> {
+        if (updatesByIndex.isEmpty()) return Result.success(Unit)
+        val patch = JSONObject()
+        updatesByIndex.forEach { (idx, msg) ->
+            patch.put("messages/$idx/sentToServer", true)
+            patch.put("messages/$idx/delivered", msg.delivered || msg.seen)
+            if (msg.deliveredAt > 0L) {
+                patch.put("messages/$idx/deliveredAt", msg.deliveredAt)
+            }
+            patch.put("messages/$idx/seen", msg.seen)
+        }
+        patch.put("updatedAt", updatedAt)
+        return patchJson("chats/shared_dual_chat", patch)
     }
 
     suspend fun saveFullBackup(syncId: String, userName: String, bundle: FullBackupBundle): Result<Unit> {

@@ -79,7 +79,10 @@ fun LoginScreen(
     isAdminLoggingIn: Boolean,
     onGoogleLoginSuccess: (VerifiedGoogleAccount) -> Unit,
     onAdminMasterLogin: (password: String) -> Unit,
-    onLoginError: (String?) -> Unit
+    onLoginError: (String?) -> Unit,
+    pendingMasterGoogleUser: String? = null,
+    onMasterGoogleLoginSuccess: (VerifiedGoogleAccount) -> Unit = onGoogleLoginSuccess,
+    onCancelPendingMasterGoogle: (String?) -> Unit = { onLoginError(it) }
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -106,6 +109,32 @@ fun LoginScreen(
                 }
             },
             scope = scope
+        )
+    }
+
+    LaunchedEffect(pendingMasterGoogleUser) {
+        val targetUser = pendingMasterGoogleUser ?: return@LaunchedEffect
+        showSecurityKeyDialog = false
+        securityKeyInput = ""
+        showSecurityKeyText = false
+        isAuthenticating = true
+        GoogleAuthHelper.onGoogleSignInClicked(
+            context = context,
+            credentialManager = credentialManager,
+            onAuthorized = { account ->
+                isAuthenticating = false
+                onMasterGoogleLoginSuccess(account)
+            },
+            onAuthError = { msg ->
+                isAuthenticating = false
+                onCancelPendingMasterGoogle(msg)
+            },
+            onAuthCancelled = {
+                isAuthenticating = false
+                onCancelPendingMasterGoogle(null)
+            },
+            scope = scope,
+            expectedUser = targetUser
         )
     }
 

@@ -1,0 +1,52 @@
+{
+  "rules": {
+    ".read": false,
+    ".write": false,
+    "app_config": {
+      "version_gate": {
+        ".read": true,
+        ".write": "auth != null && auth.token.email == '99696ry@gmail.com'"
+      }
+    },
+    "auth": {
+      "credentials_config": {
+        ".read": "auth != null && (auth.token.email == '99696ry@gmail.com' || auth.token.email == 'akshanshiy@gmail.com')",
+        ".write": "auth != null && auth.token.email == '99696ry@gmail.com'"
+      },
+      "active_sessions": {
+        "$userSlug": {
+          ".read": "auth != null && (auth.token.email == '99696ry@gmail.com' || ($userSlug == 'akshanshi_yadav' && auth.token.email == 'akshanshiy@gmail.com'))",
+          ".write": "auth != null && (auth.token.email == '99696ry@gmail.com' || ($userSlug == 'akshanshi_yadav' && auth.token.email == 'akshanshiy@gmail.com'))"
+        }
+      }
+    },
+    "planners": {
+      "$syncId": {
+        "rahul_yadav": {
+          ".read": "auth != null && auth.token.email == '99696ry@gmail.com'",
+          ".write": "auth != null && auth.token.email == '99696ry@gmail.com'"
+        },
+        "akshanshi_yadav": {
+          ".read": "auth != null && (auth.token.email == '99696ry@gmail.com' || auth.token.email == 'akshanshiy@gmail.com')",
+          ".write": "auth != null && (auth.token.email == '99696ry@gmail.com' || auth.token.email == 'akshanshiy@gmail.com')"
+        }
+      }
+    },
+    "chats": {
+      ".read": "auth != null && (auth.token.email == '99696ry@gmail.com' || auth.token.email == 'akshanshiy@gmail.com')",
+      ".write": "auth != null && (auth.token.email == '99696ry@gmail.com' || auth.token.email == 'akshanshiy@gmail.com')"
+    },
+    "backups": {
+      "$syncId": {
+        "admin_system": {
+          ".read": "auth != null && auth.token.email == '99696ry@gmail.com'",
+          ".write": "auth != null && auth.token.email == '99696ry@gmail.com'"
+        },
+        "$userSlug": {
+          ".read": "auth != null && (auth.token.email == '99696ry@gmail.com' || ($userSlug == 'akshanshi_yadav' && auth.token.email == 'akshanshiy@gmail.com'))",
+          ".write": "auth != null && (auth.token.email == '99696ry@gmail.com' || ($userSlug == 'akshanshi_yadav' && auth.token.email == 'akshanshiy@gmail.com'))"
+        }
+      }
+    }
+  }
+}

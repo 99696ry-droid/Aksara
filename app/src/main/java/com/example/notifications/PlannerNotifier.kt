@@ -38,10 +38,14 @@ class PlannerNotifier(private val context: Context) {
         const val CHANNEL_CALLS = "aksara_incoming_calls_v4"
         const val CHANNEL_CHAT = "aksara_chat_alerts_v6"
         const val CHANNEL_REMINDERS = "aksara_routine_alarms_v4"
+        const val CHANNEL_GOALS = "aksara_goals_v1"
+        const val CHANNEL_MOTIVATION = "aksara_motivation_v1"
         const val CHANNEL_BACKGROUND_SYNC = "aksara_bg_sync_v1"
         const val NOTIF_ID_CALL = 9101
         const val NOTIF_ID_CHAT = 9102
         const val NOTIF_ID_BG_SYNC = 9103
+        const val NOTIF_ID_TARGET_ACHIEVED = 9104
+        const val NOTIF_ID_MOTIVATION = 9105
         const val NOTIF_ID_REMINDER_BASE = 9200
         const val EXTRA_OPEN_TAB = "open_tab"
         const val TAB_CHAT = "chat"
@@ -51,6 +55,7 @@ class PlannerNotifier(private val context: Context) {
         const val GROUP_CALLS = "aksara_group_calls"
         const val GROUP_CHAT = "aksara_group_chat"
         const val GROUP_ALARMS = "aksara_group_alarms"
+        const val GROUP_GOALS = "aksara_group_goals"
         const val GROUP_SYNC = "aksara_group_sync"
 
         private val toneLock = Any()
@@ -203,6 +208,32 @@ class PlannerNotifier(private val context: Context) {
             setSound(reminderSoundUri, reminderAudioAttr)
         }
 
+        val goalsChannel = NotificationChannel(
+            CHANNEL_GOALS,
+            "Study Target Achievements",
+            NotificationManager.IMPORTANCE_HIGH
+        ).apply {
+            description = "Alerts when you complete your daily study target"
+            enableVibration(true)
+            enableLights(true)
+            setShowBadge(true)
+            lockscreenVisibility = Notification.VISIBILITY_PUBLIC
+            setSound(alertSoundUri, alertAudioAttr)
+        }
+
+        val motivationChannel = NotificationChannel(
+            CHANNEL_MOTIVATION,
+            "Motivational Quotes",
+            NotificationManager.IMPORTANCE_DEFAULT
+        ).apply {
+            description = "Automatic motivational reminders controlled by Admin"
+            enableVibration(false)
+            enableLights(true)
+            setShowBadge(false)
+            lockscreenVisibility = Notification.VISIBILITY_PUBLIC
+            setSound(alertSoundUri, alertAudioAttr)
+        }
+
         val syncChannel = NotificationChannel(
             CHANNEL_BACKGROUND_SYNC,
             "Background Alerts Active",
@@ -219,6 +250,8 @@ class PlannerNotifier(private val context: Context) {
         manager.createNotificationChannel(callChannel)
         manager.createNotificationChannel(chatChannel)
         manager.createNotificationChannel(reminderChannel)
+        manager.createNotificationChannel(goalsChannel)
+        manager.createNotificationChannel(motivationChannel)
         manager.createNotificationChannel(syncChannel)
     }
 
@@ -412,18 +445,24 @@ class PlannerNotifier(private val context: Context) {
     }
 
     fun showChatMessageNotification(
-        @Suppress("UNUSED_PARAMETER") sender: String,
-        @Suppress("UNUSED_PARAMETER") preview: String,
+        sender: String,
+        preview: String,
         unreadCount: Int = 1,
-        @Suppress("UNUSED_PARAMETER") isPrivateLockActive: Boolean = true
+        isPrivateLockActive: Boolean = true
     ): Boolean {
         if (!hasNotificationPermission()) return false
         ensureChannels()
         val msgSound = RingtoneManager.getDefaultUri(RingtoneManager.TYPE_NOTIFICATION)
         val countLabel = if (unreadCount > 1) {
-            "💬 $unreadCount new messages waiting"
+            "$unreadCount new messages waiting"
         } else {
-            "💬 New message received"
+            "New message received"
+        }
+        val titleText = if (isPrivateLockActive || sender.isBlank()) "AKSARA" else sender
+        val bodyText = if (isPrivateLockActive || preview.isBlank()) {
+            countLabel
+        } else {
+            preview.take(160)
         }
         val publicVersion = NotificationCompat.Builder(context, CHANNEL_CHAT)
             .setSmallIcon(R.drawable.ic_stat_aksara)
@@ -432,12 +471,20 @@ class PlannerNotifier(private val context: Context) {
             .build()
 
         val openPi = openChatPendingIntent(102)
+        val style = if (!isPrivateLockActive && sender.isNotBlank() && preview.isNotBlank()) {
+            NotificationCompat.BigTextStyle()
+                .bigText(bodyText)
+                .setSummaryText(if (unreadCount > 1) "$unreadCount unread" else "Message")
+        } else {
+            NotificationCompat.BigTextStyle().bigText(countLabel)
+        }
+
         val chatBuilder = NotificationCompat.Builder(context, CHANNEL_CHAT)
             .setSmallIcon(R.drawable.ic_stat_aksara)
-            .setContentTitle("AKSARA")
-            .setContentText(countLabel)
-            .setSubText(if (unreadCount > 1) "$unreadCount unread" else "Private message")
-            .setStyle(NotificationCompat.BigTextStyle().bigText(countLabel))
+            .setContentTitle(titleText)
+            .setContentText(bodyText)
+            .setSubText(if (unreadCount > 1) "$unreadCount unread" else "AKSARA")
+            .setStyle(style)
             .setPriority(NotificationCompat.PRIORITY_MAX)
             .setCategory(NotificationCompat.CATEGORY_MESSAGE)
             .setGroup(GROUP_CHAT)
@@ -461,6 +508,67 @@ class PlannerNotifier(private val context: Context) {
 
         return runCatching {
             NotificationManagerCompat.from(context).notify(NOTIF_ID_CHAT, notification)
+            true
+        }.getOrDefault(false)
+    }
+
+    fun showTargetAchievedNotification(userName: String, targetLabel: String): Boolean {
+        if (!hasNotificationPermission()) return false
+        ensureChannels()
+        val intent = Intent(context, MainActivity::class.java).apply {
+            flags = Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
+        }
+        val pi = PendingIntent.getActivity(
+            context,
+            9104,
+            intent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+        val firstName = userName.trim().substringBefore(" ").ifBlank { "Champ" }
+        val body = "Great work, $firstName! You reached today's study target ($targetLabel)."
+        val notification = NotificationCompat.Builder(context, CHANNEL_GOALS)
+            .setSmallIcon(R.drawable.ic_stat_aksara)
+            .setContentTitle("Daily Target Achieved!")
+            .setContentText(body)
+            .setStyle(NotificationCompat.BigTextStyle().bigText(body))
+            .setPriority(NotificationCompat.PRIORITY_HIGH)
+            .setCategory(NotificationCompat.CATEGORY_STATUS)
+            .setGroup(GROUP_GOALS)
+            .setAutoCancel(true)
+            .setContentIntent(pi)
+            .build()
+        return runCatching {
+            NotificationManagerCompat.from(context).notify(NOTIF_ID_TARGET_ACHIEVED, notification)
+            true
+        }.getOrDefault(false)
+    }
+
+    fun showMotivationNotification(quote: String): Boolean {
+        val clean = quote.trim()
+        if (clean.isEmpty() || !hasNotificationPermission()) return false
+        ensureChannels()
+        val intent = Intent(context, MainActivity::class.java).apply {
+            flags = Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
+        }
+        val pi = PendingIntent.getActivity(
+            context,
+            9105,
+            intent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+        val notification = NotificationCompat.Builder(context, CHANNEL_MOTIVATION)
+            .setSmallIcon(R.drawable.ic_stat_aksara)
+            .setContentTitle("Stay Focused • Daily Boost")
+            .setContentText(clean)
+            .setStyle(NotificationCompat.BigTextStyle().bigText(clean))
+            .setPriority(NotificationCompat.PRIORITY_DEFAULT)
+            .setCategory(NotificationCompat.CATEGORY_REMINDER)
+            .setGroup(GROUP_GOALS)
+            .setAutoCancel(true)
+            .setContentIntent(pi)
+            .build()
+        return runCatching {
+            NotificationManagerCompat.from(context).notify(NOTIF_ID_MOTIVATION, notification)
             true
         }.getOrDefault(false)
     }

@@ -230,14 +230,25 @@ fun StudyDayScreen(
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             Column(modifier = Modifier.weight(1f)) {
+                                val inspectedDayLabel = remember(state.inspectedCalendarDate, month, year) {
+                                    val parts = state.inspectedCalendarDate.split("-")
+                                    if (parts.size == 3) {
+                                        val d = parts[2].toIntOrNull() ?: 0
+                                        val m = (parts[1].toIntOrNull() ?: (month + 1)) - 1
+                                        val y = parts[0].toIntOrNull() ?: year
+                                        if (d in 1..31 && m in 0..11) "$d ${MONTH_NAMES[m]} $y" else "${MONTH_NAMES[month]} $year"
+                                    } else {
+                                        "${MONTH_NAMES[month]} $year"
+                                    }
+                                }
                                 Text(
-                                    "📅 ${MONTH_NAMES[month]} $year",
+                                    "📅 $inspectedDayLabel",
                                     fontWeight = FontWeight.ExtraBold,
                                     fontSize = 15.sp,
                                     color = MaterialTheme.colorScheme.onPrimaryContainer
                                 )
                                 Text(
-                                    "Daily Report • Tap a date",
+                                    "${MONTH_NAMES[month]} $year • Tap a date",
                                     fontSize = 10.sp,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )

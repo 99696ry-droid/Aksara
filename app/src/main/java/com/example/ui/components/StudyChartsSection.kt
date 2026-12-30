@@ -575,39 +575,25 @@ fun WeeklyStudyGraphCard(
                         color = mutedColor
                     )
                 }
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(2.dp)
+                IconButton(
+                    onClick = {
+                        val reportText = StudyAnalytics.buildWeekReportText(
+                            data = data,
+                            endDateIso = referenceDateIso,
+                            ownerName = data.profile.name.ifBlank { data.owner }
+                        )
+                        sharePlainTextReport(context, "Share Weekly Study Report", reportText)
+                    },
+                    modifier = Modifier
+                        .minimumInteractiveComponentSize()
+                        .testTag("weekly_report_share_btn")
                 ) {
-                    Surface(color = MaterialTheme.colorScheme.surfaceVariant, shape = RoundedCornerShape(8.dp)) {
-                        Text(
-                            text = weekSummaryDisplay,
-                            fontSize = 11.sp,
-                            fontWeight = FontWeight.ExtraBold,
-                            color = titleColor,
-                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
-                        )
-                    }
-                    IconButton(
-                        onClick = {
-                            val reportText = StudyAnalytics.buildWeekReportText(
-                                data = data,
-                                endDateIso = referenceDateIso,
-                                ownerName = data.profile.name.ifBlank { data.owner }
-                            )
-                            sharePlainTextReport(context, "Share Weekly Study Report", reportText)
-                        },
-                        modifier = Modifier
-                            .minimumInteractiveComponentSize()
-                            .testTag("weekly_report_share_btn")
-                    ) {
-                        Icon(
-                            imageVector = Icons.Filled.Share,
-                            contentDescription = "Share weekly report",
-                            tint = titleColor,
-                            modifier = Modifier.size(19.dp)
-                        )
-                    }
+                    Icon(
+                        imageVector = Icons.Filled.Share,
+                        contentDescription = "Share weekly report",
+                        tint = titleColor,
+                        modifier = Modifier.size(19.dp)
+                    )
                 }
             }
 
@@ -624,7 +610,7 @@ fun WeeklyStudyGraphCard(
                 if (activePoint != null) {
                     GraphLegendTile(
                         dotColor = highlightLineColor,
-                        label = "📅 ${activePoint.dateIso.takeLast(5)}",
+                        label = "📅 ${activePoint.dateIso}",
                         value = formatCompactDuration(activePoint.seconds),
                         modifier = Modifier.weight(1f)
                     )
@@ -877,41 +863,27 @@ fun MonthlyStudyGraphCard(
                         color = mutedColor
                     )
                 }
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(2.dp)
+                IconButton(
+                    onClick = {
+                        val reportText = StudyAnalytics.buildMonthReportText(
+                            data = data,
+                            year = year,
+                            monthZeroBased = monthZeroBased,
+                            monthTitle = monthTitle,
+                            ownerName = data.profile.name.ifBlank { data.owner }
+                        )
+                        sharePlainTextReport(monthContext, "Share Monthly Study Report", reportText)
+                    },
+                    modifier = Modifier
+                        .minimumInteractiveComponentSize()
+                        .testTag("monthly_report_share_btn")
                 ) {
-                    Surface(color = MaterialTheme.colorScheme.surfaceVariant, shape = RoundedCornerShape(8.dp)) {
-                        Text(
-                            text = monthSummaryDisplay,
-                            fontSize = 11.sp,
-                            fontWeight = FontWeight.ExtraBold,
-                            color = titleColor,
-                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
-                        )
-                    }
-                    IconButton(
-                        onClick = {
-                            val reportText = StudyAnalytics.buildMonthReportText(
-                                data = data,
-                                year = year,
-                                monthZeroBased = monthZeroBased,
-                                monthTitle = monthTitle,
-                                ownerName = data.profile.name.ifBlank { data.owner }
-                            )
-                            sharePlainTextReport(monthContext, "Share Monthly Study Report", reportText)
-                        },
-                        modifier = Modifier
-                            .minimumInteractiveComponentSize()
-                            .testTag("monthly_report_share_btn")
-                    ) {
-                        Icon(
-                            imageVector = Icons.Filled.Share,
-                            contentDescription = "Share monthly report",
-                            tint = titleColor,
-                            modifier = Modifier.size(19.dp)
-                        )
-                    }
+                    Icon(
+                        imageVector = Icons.Filled.Share,
+                        contentDescription = "Share monthly report",
+                        tint = titleColor,
+                        modifier = Modifier.size(19.dp)
+                    )
                 }
             }
 
@@ -928,7 +900,7 @@ fun MonthlyStudyGraphCard(
                 if (activePoint != null) {
                     GraphLegendTile(
                         dotColor = highlightLineColor,
-                        label = "📅 ${activePoint.dateIso.takeLast(5)}",
+                        label = "📅 ${activePoint.dateIso}",
                         value = formatCompactDuration(activePoint.seconds),
                         modifier = Modifier.weight(1f)
                     )

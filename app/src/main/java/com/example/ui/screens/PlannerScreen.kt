@@ -5,6 +5,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -575,7 +576,7 @@ private fun MasterSubjectCard(
                             contentPadding = PaddingValues(horizontal = 9.dp, vertical = 0.dp),
                             modifier = Modifier
                                 .minimumInteractiveComponentSize()
-                                .heightIn(min = 40.dp)
+                                .heightIn(min = 48.dp)
                                 .testTag("planner_log_score_${sub.id}")
                         ) {
                             Text("📝 Score", fontSize = 10.5.sp, fontWeight = FontWeight.Bold)
@@ -594,7 +595,7 @@ private fun MasterSubjectCard(
                         contentPadding = PaddingValues(horizontal = 10.dp, vertical = 0.dp),
                         modifier = Modifier
                             .minimumInteractiveComponentSize()
-                            .heightIn(min = 40.dp)
+                            .heightIn(min = 48.dp)
                     ) {
                         Text(
                             text = when {
@@ -654,6 +655,46 @@ private fun MasterSubjectCard(
                         modifier = Modifier.padding(horizontal = 6.dp, vertical = 1.dp)
                     )
                 }
+            }
+
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(6.dp)
+                    .clip(CircleShape)
+                    .background(MaterialTheme.colorScheme.surfaceVariant)
+            ) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth((subjectPct / 100f).coerceIn(0f, 1f))
+                        .height(6.dp)
+                        .clip(CircleShape)
+                        .background(if (fullDone) StatusSuccess else MaterialTheme.colorScheme.primary)
+                )
+            }
+
+            if (supportsTestScore) {
+                Surface(
+                    shape = RoundedCornerShape(8.dp),
+                    color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.45f),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Text(
+                        text = "📝 Separate Test / Practice Track • ${itemTests.size} score(s) recorded",
+                        fontSize = 10.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = MaterialTheme.colorScheme.onSecondaryContainer,
+                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                    )
+                }
+            } else {
+                val stepLabels = SubjectItem.stepShortLabelsFor(sub.kind)
+                Text(
+                    text = "3-Step Track: ${stepLabels.joinToString("  •  ")}",
+                    fontSize = 10.sp,
+                    fontWeight = FontWeight.Medium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
             }
 
             if (itemTests.isNotEmpty()) {

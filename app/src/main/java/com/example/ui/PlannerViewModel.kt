@@ -34,6 +34,8 @@ import com.example.data.DailyTaskItem
 import com.example.data.DailyTaskTemplate
 import com.example.data.DayHistory
 import com.example.data.DefaultCivilData
+import com.example.data.DeviceSessionGuard
+import com.example.data.DeviceSessionSlot
 import com.example.data.FirebaseRtdbClient
 import com.example.data.FullBackupBundle
 import com.example.data.GoogleAuthHelper
@@ -145,6 +147,9 @@ data class PlannerUiState(
     val isCheckingUpdate: Boolean = false,
     val loginMethod: String = "google",
     val isAdminLoggingIn: Boolean = false,
+    val pendingMasterGoogleUser: String? = null,
+    val isBlackTimerVisible: Boolean = false,
+    val activeDeviceSlots: Map<String, DeviceSessionSlot> = emptyMap(),
     val lastCloudBackupAt: Long = 0L,
     val isBackupBusy: Boolean = false,
     val toastMessage: String? = null,
@@ -320,6 +325,7 @@ class PlannerViewModel(application: Application) : AndroidViewModel(application)
     }
 
     init {
+        runCatching { storage.cleanupLegacyUnusedPrefs() }
         _uiState.update { it.copy(isNetworkOnline = checkNetworkConnectedNow()) }
         runCatching {
             val cm = getApplication<Application>().getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager
@@ -365,20 +371,22 @@ class PlannerViewModel(application: Application) : AndroidViewModel(application)
         val savedMethod = storage.getActiveSessionMethod()
         val cachedAuth = storage.loadAuthConfig()
         if (verifiedGoogle != null) {
+            val restoredMethod = if (
+                savedMethod == DeviceSessionGuard.SLOT_MASTER &&
+                savedUser == verifiedGoogle.userName &&
+                cachedAuth.adminMasterLoginEnabled
+            ) {
+                DeviceSessionGuard.SLOT_MASTER
+            } else {
+                DeviceSessionGuard.SLOT_GOOGLE
+            }
             storage.saveActiveSessionUser(verifiedGoogle.userName)
-            storage.saveActiveSessionMethod("google")
+            storage.saveActiveSessionMethod(restoredMethod)
             enterSession(
                 userName = verifiedGoogle.userName,
                 freshLogin = false,
                 verifiedEmail = verifiedGoogle.email,
-                loginMethod = "google"
-            )
-        } else if (savedUser != null && savedMethod == "admin_master" && cachedAuth.adminMasterLoginEnabled) {
-            enterSession(
-                userName = savedUser,
-                freshLogin = false,
-                verifiedEmail = AuthCredentials.authorizedEmailOf(savedUser),
-                loginMethod = "admin_master"
+                loginMethod = restoredMethod
             )
         } else {
             storage.saveActiveSessionUser(null)
@@ -616,6 +624,7 @@ class PlannerViewModel(application: Application) : AndroidViewModel(application)
                     val minuteKey = "${today}_${hh}_$mm"
                     if (minuteKey != lastCheckedMinuteKey) {
                         lastCheckedMinuteKey = minuteKey
+                        checkAndNotifyDailyTarget(now)
                         curSnapshot.plannerData.routineReminders.filter { r ->
                             r.enabled && r.hour == hh && r.minute == mm &&
                                 !curSnapshot.plannerData.isRoutineDoneOn(today, r.id)
@@ -641,6 +650,29 @@ class PlannerViewModel(application: Application) : AndroidViewModel(application)
                 checkInactivityLock(now)
             }
         }
+    }
+
+    private fun checkAndNotifyDailyTarget(nowMs: Long = System.currentTimeMillis()) {
+        val state = _uiState.value
+        val user = state.currentUser ?: return
+        val today = PlannerFormatting.todayIso(nowMs)
+        if (storage.loadLastTargetNotifiedDate(user) == today) return
+        val targetSec = (state.plannerData.dailyTargetHours * 3600.0).toLong().coerceAtLeast(1800L)
+        val savedToday = state.plannerData.dailyStudySec[today]?.values?.sum() ?: 0L
+        val activeElapsed = if (state.plannerData.timerSession.effectiveDate(today) == today) {
+            state.plannerData.timerSession.currentSeconds(nowMs)
+        } else 0L
+        if (savedToday + activeElapsed >= targetSec) {
+            val hrs = state.plannerData.dailyTargetHours
+            val label = if (hrs % 1.0 == 0.0) "${hrs.toInt()} Hr" else "$hrs Hr"
+            storage.saveLastTargetNotifiedDate(user, today)
+            notifier.showTargetAchievedNotification(user, label)
+            showToast("🎉 Daily target achieved ($label)!")
+        }
+    }
+
+    fun setBlackTimerVisible(visible: Boolean) {
+        _uiState.update { it.copy(isBlackTimerVisible = visible) }
     }
 
     private suspend fun flushPendingAuthConfig() = withContext(NonCancellable) {
@@ -699,19 +731,32 @@ class PlannerViewModel(application: Application) : AndroidViewModel(application)
     }
 
     fun completeGoogleLogin(account: VerifiedGoogleAccount) {
-        val now = System.currentTimeMillis()
-        lastActivityMillis = now
-        lastPersistedActivityMillis = now
-        storage.saveLastActivityAt(now)
-        storage.saveActiveSessionUser(account.userName)
-        storage.saveActiveSessionMethod("google")
-        enterSession(
-            userName = account.userName,
-            freshLogin = true,
-            verifiedEmail = account.email,
-            loginMethod = "google"
-        )
-        showToast("✅ Welcome ${account.userName}")
+        viewModelScope.launch {
+            val now = System.currentTimeMillis()
+            val slot = DeviceSessionGuard.SLOT_GOOGLE
+            val remoteSlots = runCatching { rtdb.fetchDeviceSessions(account.userName).getOrNull() }.getOrNull()
+            if (remoteSlots != null && !DeviceSessionGuard.isSlotAllowed(remoteSlots[slot], deviceId, now)) {
+                _uiState.update {
+                    it.copy(
+                        loginError = "This Google login slot is already active on another device. Log out there first or use Security Key login."
+                    )
+                }
+                return@launch
+            }
+            lastActivityMillis = now
+            lastPersistedActivityMillis = now
+            storage.saveLastActivityAt(now)
+            storage.saveActiveSessionUser(account.userName)
+            storage.saveActiveSessionMethod(slot)
+            runCatching { rtdb.registerDeviceSession(account.userName, slot, deviceId) }
+            enterSession(
+                userName = account.userName,
+                freshLogin = true,
+                verifiedEmail = account.email,
+                loginMethod = slot
+            )
+            showToast("✅ Welcome ${account.userName}")
+        }
     }
 
     fun loginWithAdminMaster(rawPassword: String) {
@@ -754,22 +799,84 @@ class PlannerViewModel(application: Application) : AndroidViewModel(application)
                 return@launch
             }
             pinAttemptLimiter.reset("admin_master")
-            runCatching { Firebase.auth.signOut() }
-            val now = System.currentTimeMillis()
-            lastActivityMillis = now
-            lastPersistedActivityMillis = now
-            storage.saveLastActivityAt(now)
-            storage.saveActiveSessionUser(targetUser)
-            storage.saveActiveSessionMethod("admin_master")
-            _uiState.update { it.copy(isAdminLoggingIn = false, loginError = null) }
-            enterSession(
-                userName = targetUser,
-                freshLogin = true,
-                verifiedEmail = AuthCredentials.authorizedEmailOf(targetUser),
-                loginMethod = "admin_master"
+
+            // Require matching verified Google Auth session so RTDB cloud sync stays active
+            val currentFbUser = runCatching { Firebase.auth.currentUser }.getOrNull()
+            val matchingVerified = GoogleAuthHelper.verifyAuthorizedFirebaseUserForExpected(
+                user = currentFbUser,
+                expectedUser = targetUser
             )
-            showToast("🛡️ Signed in ($targetUser)")
+            if (matchingVerified == null) {
+                _uiState.update {
+                    it.copy(
+                        isAdminLoggingIn = false,
+                        pendingMasterGoogleUser = targetUser,
+                        loginError = null
+                    )
+                }
+                return@launch
+            }
+
+            finalizeMasterGoogleSession(matchingVerified)
         }
+    }
+
+    fun completeMasterGoogleLogin(account: VerifiedGoogleAccount) {
+        val expectedUser = _uiState.value.pendingMasterGoogleUser
+        if (expectedUser == null || account.userName != expectedUser) {
+            _uiState.update {
+                it.copy(
+                    isAdminLoggingIn = false,
+                    pendingMasterGoogleUser = null,
+                    loginError = "❌ Account does not match the entered Security Key."
+                )
+            }
+            return
+        }
+        viewModelScope.launch {
+            _uiState.update { it.copy(isAdminLoggingIn = true, pendingMasterGoogleUser = null, loginError = null) }
+            finalizeMasterGoogleSession(account)
+        }
+    }
+
+    fun cancelPendingMasterGoogleLogin(errorMessage: String? = null) {
+        _uiState.update {
+            it.copy(
+                isAdminLoggingIn = false,
+                pendingMasterGoogleUser = null,
+                loginError = errorMessage
+            )
+        }
+    }
+
+    private suspend fun finalizeMasterGoogleSession(account: VerifiedGoogleAccount) {
+        val now = System.currentTimeMillis()
+        val slot = DeviceSessionGuard.SLOT_MASTER
+        val remoteSlots = runCatching { rtdb.fetchDeviceSessions(account.userName).getOrNull() }.getOrNull()
+        if (remoteSlots != null && !DeviceSessionGuard.isSlotAllowed(remoteSlots[slot], deviceId, now)) {
+            _uiState.update {
+                it.copy(
+                    isAdminLoggingIn = false,
+                    pendingMasterGoogleUser = null,
+                    loginError = "Security Key slot is already active on another device (max 2 devices: 1 Google + 1 Security Key)."
+                )
+            }
+            return
+        }
+        lastActivityMillis = now
+        lastPersistedActivityMillis = now
+        storage.saveLastActivityAt(now)
+        storage.saveActiveSessionUser(account.userName)
+        storage.saveActiveSessionMethod(slot)
+        runCatching { rtdb.registerDeviceSession(account.userName, slot, deviceId) }
+        _uiState.update { it.copy(isAdminLoggingIn = false, pendingMasterGoogleUser = null, loginError = null) }
+        enterSession(
+            userName = account.userName,
+            freshLogin = true,
+            verifiedEmail = account.email,
+            loginMethod = slot
+        )
+        showToast("🛡️ Signed in (${account.userName})")
     }
 
     fun toggleAdminMasterLoginEnabled(enabled: Boolean) {
@@ -885,6 +992,103 @@ class PlannerViewModel(application: Application) : AndroidViewModel(application)
             flushPendingAuthConfig()
         }
         showToast("🔐 Master Lock Password updated")
+    }
+
+    fun toggleMotivationEnabled(enabled: Boolean) {
+        val state = _uiState.value
+        if (state.currentUser != AuthCredentials.USER_RAHUL) {
+            showToast("🔒 Admin access required")
+            return
+        }
+        val next = state.authConfig.copy(
+            motivationEnabled = enabled,
+            updatedAt = maxOf(System.currentTimeMillis(), state.authConfig.updatedAt + 1L)
+        )
+        storage.saveAuthConfig(next)
+        storage.setPendingAuthConfigPush(true)
+        _uiState.update { it.copy(authConfig = next) }
+        viewModelScope.launch { flushPendingAuthConfig() }
+        showToast(if (enabled) "💡 Motivational alerts turned ON" else "🔕 Motivational alerts turned OFF")
+    }
+
+    fun updateMotivationInterval(minutes: Int) {
+        val state = _uiState.value
+        if (state.currentUser != AuthCredentials.USER_RAHUL) {
+            showToast("🔒 Admin access required")
+            return
+        }
+        val safeMin = minutes.coerceIn(30, 1440)
+        val next = state.authConfig.copy(
+            motivationIntervalMinutes = safeMin,
+            updatedAt = maxOf(System.currentTimeMillis(), state.authConfig.updatedAt + 1L)
+        )
+        storage.saveAuthConfig(next)
+        storage.setPendingAuthConfigPush(true)
+        _uiState.update { it.copy(authConfig = next) }
+        viewModelScope.launch { flushPendingAuthConfig() }
+        showToast("⏱️ Quote reminder set to every ${safeMin / 60}h")
+    }
+
+    fun addMotivationQuote(rawQuote: String) {
+        val state = _uiState.value
+        if (state.currentUser != AuthCredentials.USER_RAHUL) {
+            showToast("🔒 Admin access required")
+            return
+        }
+        val clean = rawQuote.trim()
+        if (clean.length < 6) {
+            showToast("⚠️ Enter a meaningful quote")
+            return
+        }
+        val updatedQuotes = (state.authConfig.motivationQuotes + clean).distinct().take(30)
+        val next = state.authConfig.copy(
+            motivationQuotes = updatedQuotes,
+            updatedAt = maxOf(System.currentTimeMillis(), state.authConfig.updatedAt + 1L)
+        )
+        storage.saveAuthConfig(next)
+        storage.setPendingAuthConfigPush(true)
+        _uiState.update { it.copy(authConfig = next) }
+        viewModelScope.launch { flushPendingAuthConfig() }
+        showToast("✨ Quote added")
+    }
+
+    fun deleteMotivationQuote(quote: String) {
+        val state = _uiState.value
+        if (state.currentUser != AuthCredentials.USER_RAHUL) {
+            showToast("🔒 Admin access required")
+            return
+        }
+        val remaining = state.authConfig.motivationQuotes.filterNot { it == quote }
+        if (remaining.isEmpty()) {
+            showToast("⚠️ Keep at least one quote")
+            return
+        }
+        val next = state.authConfig.copy(
+            motivationQuotes = remaining,
+            updatedAt = maxOf(System.currentTimeMillis(), state.authConfig.updatedAt + 1L)
+        )
+        storage.saveAuthConfig(next)
+        storage.setPendingAuthConfigPush(true)
+        _uiState.update { it.copy(authConfig = next) }
+        viewModelScope.launch { flushPendingAuthConfig() }
+        showToast("🗑️ Quote removed")
+    }
+
+    fun sendTestMotivationQuote() {
+        val state = _uiState.value
+        if (state.currentUser != AuthCredentials.USER_RAHUL) {
+            showToast("🔒 Admin access required")
+            return
+        }
+        val quotes = state.authConfig.motivationQuotes.ifEmpty { AuthConfig.DEFAULT_MOTIVATION_QUOTES }
+        val idx = storage.loadLastMotivationQuoteIndex().coerceAtLeast(0) % quotes.size
+        val sent = notifier.showMotivationNotification(quotes[idx])
+        if (sent) {
+            storage.saveLastMotivationQuoteIndex((idx + 1) % quotes.size)
+            showToast("💡 Test quote notification sent")
+        } else {
+            showToast("⚠️ Enable notification permission first")
+        }
     }
 
     fun setLoginError(message: String?) {
@@ -1005,12 +1209,14 @@ class PlannerViewModel(application: Application) : AndroidViewModel(application)
         NotificationSyncService.stop(getApplication())
         storage.saveActiveSessionUser(null)
         storage.saveActiveSessionMethod(null)
+        val logoutMethod = _uiState.value.loginMethod
         if (user != null) {
             viewModelScope.launch {
                 runCatching { flushPendingPlannerPush(user) }
                 runCatching { flushPendingAuthConfig() }
                 runCatching { flushPendingAutoBackup(user) }
                 runCatching { rtdb.setChatPresence(user, deviceId, open = false) }
+                runCatching { rtdb.releaseDeviceSession(user, logoutMethod, deviceId) }
             }
         }
         _uiState.update {
@@ -1208,6 +1414,16 @@ class PlannerViewModel(application: Application) : AndroidViewModel(application)
                     launch { runCatching { pullPlannerFromCloud(curSyncId, curUser, notify = false) } }
                     launch { runCatching { refreshAuthConfigFromCloud() } }
                     launch { runCatching { syncChatOnce(markSeenIfInChat = canReadChat) } }
+                    if (tick == 1 || tick % 15 == 0) {
+                        launch {
+                            runCatching {
+                                rtdb.registerDeviceSession(curUser, curState.loginMethod, deviceId)
+                                rtdb.fetchDeviceSessions(curUser).onSuccess { slots ->
+                                    _uiState.update { it.copy(activeDeviceSlots = slots) }
+                                }
+                            }
+                        }
+                    }
                     launch {
                         runCatching {
                             rtdb.setChatPresence(
@@ -1677,21 +1893,29 @@ class PlannerViewModel(application: Application) : AndroidViewModel(application)
                 notifier.cancelChatMessageNotification()
                 recordNotifiedMessages(unseenIncoming.map { it.id })
             } else if (freshUnnotified.isNotEmpty() && !canReadChat) {
+                val lockChat = state.plannerData.security.lockChat
+                val latestIncoming = freshUnnotified.last()
+                val previewText = when {
+                    latestIncoming.text.isNotBlank() -> latestIncoming.text
+                    latestIncoming.photo.isNotBlank() -> "Photo"
+                    latestIncoming.attachment != null -> "Attachment: ${latestIncoming.attachment.name}"
+                    else -> "New message"
+                }
                 _uiState.update {
                     it.copy(
                         chatBannerAlert = ChatBannerAlert(
-                            sender = "AKSARA",
-                            preview = "New message received",
+                            sender = if (lockChat) "AKSARA" else latestIncoming.sender,
+                            preview = if (lockChat) "New message received" else previewText,
                             unreadCount = unseenIncoming.size
                         )
                     )
                 }
                 notifier.playInAppMessageChime()
                 val posted = notifier.showChatMessageNotification(
-                    sender = "AKSARA",
-                    preview = "New message received",
+                    sender = if (lockChat) "AKSARA" else latestIncoming.sender,
+                    preview = if (lockChat) "New message received" else previewText,
                     unreadCount = unseenIncoming.size,
-                    isPrivateLockActive = true
+                    isPrivateLockActive = lockChat
                 )
                 if (posted) {
                     recordNotifiedMessages(freshUnnotified.map { it.id })
@@ -1699,9 +1923,26 @@ class PlannerViewModel(application: Application) : AndroidViewModel(application)
             }
 
             var changed = false
+            var sentFlagChanged = false
             val nowTs = System.currentTimeMillis()
             val remoteIds = remote?.messages?.map { it.id }.orEmpty().toSet()
             val hasUnsentLocal = local.messages.any { !it.sentToServer && it.sender == user }
+            val remoteTickPatches = mutableMapOf<Int, ChatMessage>()
+            if (!fetchRes.notModified && remote != null) {
+                remote.messages.forEachIndexed { idx, rm ->
+                    val isFromPartner = rm.sender != user
+                    val needDelivered = isFromPartner && !rm.delivered
+                    val needSeen = markSeenIfInChat && canReadChat && isFromPartner && !rm.seen
+                    if (needDelivered || needSeen) {
+                        remoteTickPatches[idx] = rm.copy(
+                            sentToServer = true,
+                            delivered = true,
+                            deliveredAt = if (rm.deliveredAt > 0L) rm.deliveredAt else nowTs,
+                            seen = rm.seen || needSeen
+                        )
+                    }
+                }
+            }
             val updatedMsgs = merged.messages.map { m ->
                 val isFromPartner = m.sender != user
                 val needDelivered = isFromPartner && !m.delivered
@@ -1709,6 +1950,7 @@ class PlannerViewModel(application: Application) : AndroidViewModel(application)
                 val needSentFlag = !fetchRes.notModified && !m.sentToServer && (m.id in remoteIds || needDelivered || needSeen)
                 if (needDelivered || needSeen || needSentFlag) {
                     if (needDelivered || needSeen) changed = true
+                    if (needSentFlag) sentFlagChanged = true
                     m.copy(
                         sentToServer = true,
                         delivered = m.delivered || needDelivered || needSeen,
@@ -1724,7 +1966,7 @@ class PlannerViewModel(application: Application) : AndroidViewModel(application)
                 messages = updatedMsgs,
                 updatedAt = if (changed) maxOf(nowTs, merged.updatedAt + 1L) else merged.updatedAt
             )
-            if (!fetchRes.notModified || changed) {
+            if (!fetchRes.notModified || changed || sentFlagChanged) {
                 withContext(Dispatchers.IO) { storage.saveChatState(merged) }
             }
             _uiState.update {
@@ -1733,16 +1975,15 @@ class PlannerViewModel(application: Application) : AndroidViewModel(application)
                     chatBannerAlert = if (suppressNotifs || canReadChat || unseenIncoming.isEmpty()) null else it.chatBannerAlert
                 )
             }
-            val cloudNeedsPush = when {
-                fetchRes.notModified -> changed || hasUnsentLocal
+            val structuralPushNeeded = when {
+                fetchRes.notModified -> hasUnsentLocal
                 remote == null -> true
                 else -> local.clearedAt > remote.clearedAt ||
-                    changed ||
                     hasUnsentLocal ||
                     merged.messages.size > remote.messages.size ||
                     merged.deletedMessageIds.size > remote.deletedMessageIds.size
             }
-            if (cloudNeedsPush) {
+            if (structuralPushNeeded) {
                 val uploadPayload = merged.copy(
                     messages = merged.messages.map { if (!it.sentToServer) it.copy(sentToServer = true) else it },
                     updatedAt = maxOf(nowTs, merged.updatedAt + 1L)
@@ -1751,6 +1992,18 @@ class PlannerViewModel(application: Application) : AndroidViewModel(application)
                     if (!newEtag.isNullOrBlank()) ChatSyncCoordinator.lastChatETag = newEtag
                     withContext(Dispatchers.IO) { storage.saveChatState(uploadPayload) }
                     _uiState.update { it.copy(chatState = uploadPayload) }
+                }
+            } else if (changed && remoteTickPatches.isNotEmpty()) {
+                rtdb.patchChatMessageTicks(remoteTickPatches, merged.updatedAt)
+                    .onSuccess { ChatSyncCoordinator.lastChatETag = null }
+                    .onFailure {
+                        rtdb.saveChatWithETag(merged).onSuccess { newEtag ->
+                            if (!newEtag.isNullOrBlank()) ChatSyncCoordinator.lastChatETag = newEtag
+                        }
+                    }
+            } else if (changed) {
+                rtdb.saveChatWithETag(merged).onSuccess { newEtag ->
+                    if (!newEtag.isNullOrBlank()) ChatSyncCoordinator.lastChatETag = newEtag
                 }
             }
         }
@@ -2062,6 +2315,7 @@ class PlannerViewModel(application: Application) : AndroidViewModel(application)
                 )
             )
         }
+        _uiState.update { it.copy(isBlackTimerVisible = false) }
         showToast("↺ Timer reset")
     }
 
@@ -2102,6 +2356,8 @@ class PlannerViewModel(application: Application) : AndroidViewModel(application)
                 )
             )
         }
+        _uiState.update { it.copy(isBlackTimerVisible = false) }
+        checkAndNotifyDailyTarget(now)
         showToast(
             if (subName != null) {
                 "✅ Saved ${PlannerFormatting.formatHMS(secToSave)} for $subName"

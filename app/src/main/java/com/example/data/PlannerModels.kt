@@ -218,8 +218,23 @@ data class AuthConfig(
     val masterLockCustom: Boolean = false,
     val adminMasterLoginEnabled: Boolean = true,
     val userChatNotificationsDisabled: Boolean = false,
+    val motivationEnabled: Boolean = true,
+    val motivationIntervalMinutes: Int = 180,
+    val motivationQuotes: List<String> = DEFAULT_MOTIVATION_QUOTES,
     val updatedAt: Long = 0L
 ) {
+    companion object {
+        val INTERVAL_OPTIONS_MINUTES = listOf(60, 120, 180, 240, 360)
+        val DEFAULT_MOTIVATION_QUOTES = listOf(
+            "Small daily focus beats last-minute panic. Finish today's target!",
+            "One more chapter today makes tomorrow lighter. Stay consistent!",
+            "Your future self is proud of the hours you put in right now.",
+            "Discipline turns study targets into results. Keep going!",
+            "Distractions cost minutes; focus builds your rank. Stay locked in!",
+            "Complete the active task first — momentum takes care of the rest.",
+            "Consistency is your superpower. Hit today's study hours!"
+        )
+    }
     fun effectiveMasterPassword(): String {
         return if (masterPasswordCustom && masterPassword.isNotBlank()) {
             masterPassword.trim()
@@ -2161,6 +2176,11 @@ object PlannerJsonCodec {
             put("masterLockCustom", config.masterLockCustom)
             put("adminMasterLoginEnabled", config.adminMasterLoginEnabled)
             put("userChatNotificationsDisabled", config.userChatNotificationsDisabled)
+            put("motivationEnabled", config.motivationEnabled)
+            put("motivationIntervalMinutes", config.motivationIntervalMinutes.coerceIn(30, 1440))
+            put("motivationQuotes", JSONArray().apply {
+                config.motivationQuotes.filter { it.isNotBlank() }.take(30).forEach { put(it.trim()) }
+            })
             put("updatedAt", config.updatedAt)
         }
     }
@@ -2195,6 +2215,16 @@ object PlannerJsonCodec {
         val masterLockCustom = raw.optBoolean("masterLockCustom", false) && rawMasterLock.isNotEmpty()
         val resolvedMasterLock = if (masterLockCustom) rawMasterLock else AuthCredentials.MASTER_PIN
 
+        val parsedQuotes = buildList {
+            val arr = raw.optJSONArray("motivationQuotes")
+            if (arr != null) {
+                for (i in 0 until arr.length()) {
+                    val q = arr.optString(i, "").trim()
+                    if (q.isNotEmpty()) add(q)
+                }
+            }
+        }.ifEmpty { AuthConfig.DEFAULT_MOTIVATION_QUOTES }
+
         return AuthConfig(
             rahulPassword = if (rahulCustom) rahulRaw else "",
             akshanshiPassword = if (akshanshiCustom) akshanshiRaw else "",
@@ -2210,6 +2240,9 @@ object PlannerJsonCodec {
             masterLockCustom = masterLockCustom,
             adminMasterLoginEnabled = raw.optBoolean("adminMasterLoginEnabled", true),
             userChatNotificationsDisabled = raw.optBoolean("userChatNotificationsDisabled", false),
+            motivationEnabled = raw.optBoolean("motivationEnabled", true),
+            motivationIntervalMinutes = raw.optInt("motivationIntervalMinutes", 180).coerceIn(30, 1440),
+            motivationQuotes = parsedQuotes,
             updatedAt = raw.optLong("updatedAt", 0L)
         )
     }
@@ -2838,5 +2871,39 @@ object StudyTaskPlanner {
             out[pair.first] = pair.second
         }
         return out
+    }
+}
+
+data class DeviceSessionSlot(
+    val method: String = DeviceSessionGuard.SLOT_GOOGLE,
+    val deviceId: String = "",
+    val updatedAt: Long = 0L
+)
+
+object DeviceSessionGuard {
+    const val SLOT_GOOGLE = "google"
+    const val SLOT_MASTER = "admin_master"
+    const val SESSION_TTL_MS = 15L * 60L * 1000L
+
+    fun normalizeSlot(method: String): String {
+        val m = method.trim().lowercase(Locale.ROOT)
+        return if (m.contains("master")) SLOT_MASTER else SLOT_GOOGLE
+    }
+
+    fun isSlotAllowed(
+        existing: DeviceSessionSlot?,
+        incomingDeviceId: String,
+        nowMs: Long = System.currentTimeMillis()
+    ): Boolean {
+        if (existing == null || existing.deviceId.isBlank()) return true
+        if (existing.deviceId == incomingDeviceId) return true
+        return (nowMs - existing.updatedAt) > SESSION_TTL_MS
+    }
+
+    fun countActiveSlots(
+        slots: Map<String, DeviceSessionSlot>,
+        nowMs: Long = System.currentTimeMillis()
+    ): Int {
+        return slots.values.count { it.deviceId.isNotBlank() && (nowMs - it.updatedAt) <= SESSION_TTL_MS }
     }
 }

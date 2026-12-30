@@ -118,6 +118,8 @@ fun AccountScreen(
     onToggleAppBiometric: (Boolean) -> Unit,
     onUpdateNotesPin: (oldOrMasterPin: String, newPin: String, biometricVerified: Boolean) -> Boolean,
     onToggleNotesLock: (enabled: Boolean, oldOrMasterPin: String, biometricVerified: Boolean) -> Boolean,
+    onUpdateChatPin: (oldOrMasterPin: String, newPin: String, biometricVerified: Boolean) -> Boolean,
+    onToggleChatLock: (enabled: Boolean, oldOrMasterPin: String, biometricVerified: Boolean) -> Boolean,
     onLockNow: () -> Unit,
     onToggleAdminMasterEnabled: (Boolean) -> Unit,
     onUpdateAdminMasterPassword: (targetUser: String, newPassword: String) -> Unit,
@@ -507,6 +509,8 @@ fun AccountScreen(
                 onToggleAppBiometric = onToggleAppBiometric,
                 onUpdateNotesPin = onUpdateNotesPin,
                 onToggleNotesLock = onToggleNotesLock,
+                onUpdateChatPin = onUpdateChatPin,
+                onToggleChatLock = onToggleChatLock,
                 onLockAppNow = {
                     pendingConfirm = AccountConfirmRequest(
                         title = "🔒 Lock App Now?",
@@ -516,8 +520,8 @@ fun AccountScreen(
             )
         }
 
-        // 3. Unified Backup & Cloud Sync Card (Category 2: Backup & Sync)
-        item {
+        // 3. Admin-Only Backup & Cloud Sync Card (Auto backup runs silently for both accounts)
+        if (isAdminRahul) item {
             var showBackupPopup by remember { mutableStateOf(false) }
             Surface(
                 shape = RoundedCornerShape(14.dp),
@@ -780,7 +784,7 @@ fun AccountScreen(
                         modifier = Modifier
                             .weight(1f)
                             .minimumInteractiveComponentSize()
-                            .heightIn(min = 40.dp)
+                            .heightIn(min = 48.dp)
                             .testTag("theme_mode_switch")
                     ) {
                         Text(
@@ -811,7 +815,7 @@ fun AccountScreen(
                         modifier = Modifier
                             .weight(1f)
                             .minimumInteractiveComponentSize()
-                            .heightIn(min = 40.dp)
+                            .heightIn(min = 48.dp)
                             .testTag("account_notif_settings_btn")
                     ) {
                         Text(
@@ -835,7 +839,7 @@ fun AccountScreen(
                         modifier = Modifier
                             .weight(1f)
                             .minimumInteractiveComponentSize()
-                            .heightIn(min = 40.dp)
+                            .heightIn(min = 48.dp)
                             .testTag("account_battery_settings_btn")
                     ) {
                         Text(
