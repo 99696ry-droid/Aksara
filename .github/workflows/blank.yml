@@ -45,6 +45,48 @@ jobs:
             base64 -d debug.keystore.base64 > debug.keystore
           fi
 
+      - name: Ensure google-services.json exists
+        env:
+          GOOGLE_SERVICES_JSON: ${{ secrets.GOOGLE_SERVICES_JSON }}
+          GOOGLE_SERVICES_JSON_BASE64: ${{ secrets.GOOGLE_SERVICES_JSON_BASE64 }}
+        run: |
+          python3 - <<'PY'
+          import base64, json, os, sys
+
+          target = "app/google-services.json"
+          if os.path.isfile(target):
+              with open(target, "r", encoding="utf-8") as f:
+                  json.load(f)
+              print("Found valid app/google-services.json in repository.")
+              sys.exit(0)
+
+          raw = (os.environ.get("GOOGLE_SERVICES_JSON") or "").strip()
+          raw_b64 = (os.environ.get("GOOGLE_SERVICES_JSON_BASE64") or "").strip()
+          payload = ""
+
+          if raw:
+              if raw.startswith("{"):
+                  payload = raw
+              else:
+                  payload = base64.b64decode(raw).decode("utf-8")
+          elif raw_b64:
+              payload = base64.b64decode(raw_b64).decode("utf-8")
+          else:
+              print("::error::app/google-services.json is missing. Add GitHub secret GOOGLE_SERVICES_JSON or upload app/google-services.json to the repo.")
+              sys.exit(1)
+
+          data = json.loads(payload)
+          pnum = str(data.get("project_info", {}).get("project_number", ""))
+          if not pnum.isdigit():
+              cleaned = "".join(ch for ch in pnum if ch.isdigit())
+              if cleaned:
+                  data["project_info"]["project_number"] = cleaned
+          with open(target, "w", encoding="utf-8") as f:
+              json.dump(data, f, indent=2)
+              f.write("\n")
+          print("Wrote valid app/google-services.json from GitHub secret.")
+          PY
+
       - name: Run unit tests
         run: ./gradlew :app:testDebugUnitTest --no-daemon
 
@@ -79,7 +121,7 @@ jobs:
             echo "STORE_PASSWORD=android" >> "$GITHUB_ENV"
             echo "KEY_PASSWORD=android" >> "$GITHUB_ENV"
           else
-            echo "::error::No signing keystore available (add STORE_PASSWORD & KEY_PASSWORD secrets or keep debug.keystore.base64)."
+            echo "::error::No signing keystore available."
             exit 1
           fi
 
